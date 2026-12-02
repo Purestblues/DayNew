@@ -411,6 +411,20 @@ class DayNewRepository(
         return desired
     }
 
+    /** Complete exactly the occurrence Focus started with; never toggle a newer repeat back/forward. */
+    fun completeFocusOccurrence(
+        scheduleId: String,
+        expectedDue: String?,
+        expectedStart: String?,
+        now: LocalDateTime = nowProvider(),
+    ): String? = synchronized(stateLock) {
+        val target = _storeFlow.value.schedules.firstOrNull { it.id == scheduleId && !it.del }
+            ?: return@synchronized null
+        if (target.done || target.due != expectedDue || target.start != expectedStart) return@synchronized null
+        // JVM monitors are reentrant; the check and existing HLC/log/repeat mutation share one lock.
+        toggleDone(scheduleId, now)
+    }
+
     fun toggleDone(
         scheduleId: String,
         now: LocalDateTime = nowProvider(),

@@ -9,10 +9,10 @@ namespace DayNew.Services;
 public static class FocusSoundService
 {
     private static readonly Lazy<byte[]> StartChimeWav = new(() =>
-        SynthesizeChime([(523.25, 0.13), (659.25, 0.19)], amplitude: 0.16));
+        SynthesizeChime([(523.25, 0.16), (659.25, 0.24)], amplitude: 0.48));
 
     private static readonly Lazy<byte[]> CompleteChimeWav = new(() =>
-        SynthesizeChime([(523.25, 0.14), (659.25, 0.14), (783.99, 0.28)], amplitude: 0.20));
+        SynthesizeChime([(523.25, 0.18), (659.25, 0.18), (783.99, 0.36)], amplitude: 0.60));
 
     public static void PlayStart() => PlayBytesAsync(StartChimeWav.Value);
 

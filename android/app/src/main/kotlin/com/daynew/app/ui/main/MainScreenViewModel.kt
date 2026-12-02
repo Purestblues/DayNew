@@ -17,6 +17,9 @@ import com.daynew.app.data.TagDraft
 import com.daynew.app.data.TimelineBlockInput
 import com.daynew.app.data.UiPreferencesStore
 import com.daynew.app.data.computeTimelineOverlapLayout
+import com.daynew.app.focus.FocusAction
+import com.daynew.app.focus.FocusController
+import com.daynew.app.focus.FocusUiState
 import com.daynew.app.sync.SyncCoordinator
 import com.daynew.app.sync.SyncExecutionResult
 import com.daynew.app.sync.SyncStatusUi
@@ -53,6 +56,7 @@ enum class AppPage(val title: String) {
     DEADLINES("截止日期"),
     FUTURE("未来事项"),
     TAGS("标签"),
+    FOCUS("专注"),
     SETTINGS("设置"),
 }
 
@@ -200,6 +204,8 @@ data class DayNewUiState(
     val exactAlarmAllowed: Boolean = true,
     val batteryOptimizationIgnored: Boolean = true,
     val pendingImportPreview: ImportPackagePreview? = null,
+    val focus: FocusUiState = FocusUiState(),
+    val focusTasks: List<ScheduleDto> = emptyList(),
 ) {
     val selectedBottomTab: BottomTab?
         get() = BottomTab.entries.firstOrNull { it.page == selectedPage }
@@ -211,6 +217,7 @@ class MainScreenViewModel(
     private val alarmScheduler: ReminderAlarmScheduler? = null,
     private val uiPreferences: UiPreferencesStore? = null,
     private val nowProvider: () -> LocalDateTime = { LocalDateTime.now() },
+    private val focusController: FocusController? = null,
 ) : ViewModel() {
 
     private var toastSequence = 0L
@@ -246,7 +253,7 @@ class MainScreenViewModel(
     private val syncStatusFlow: StateFlow<SyncStatusUi> =
         syncCoordinator?.preferencesStore?.statusFlow ?: MutableStateFlow(SyncStatusUi())
 
-    val uiState: StateFlow<DayNewUiState> = combine(
+    private val businessState = combine(
         repository.storeFlow,
         repository.completionsCountFlow,
         controlsFlow,
@@ -263,6 +270,24 @@ class MainScreenViewModel(
             syncStatus = syncStatusFlow.value,
         ),
     )
+
+    // Timer emissions only copy the derived state; never rebuild timeline layouts every second.
+    val uiState: StateFlow<DayNewUiState> = combine(
+        businessState,
+        focusController?.state ?: MutableStateFlow(FocusUiState()),
+    ) { business, focus -> business.copy(focus = focus) }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = businessState.value.copy(focus = focusController?.state?.value ?: FocusUiState()),
+    )
+
+    fun startFocus(taskId: String?, countdown: Boolean, minutes: Int) {
+        focusController?.start(taskId, countdown, minutes)
+    }
+
+    fun focusAction(sessionId: String, revision: Long, action: FocusAction) {
+        focusController?.act(sessionId, revision, action)
+    }
 
     fun selectPage(page: AppPage) {
         controlsFlow.update { it.copy(page = page) }
@@ -658,6 +683,7 @@ class MainScreenViewModel(
     }
 
     fun refreshPermissionsState() {
+        focusController?.refresh()
         val allowed = alarmScheduler?.canScheduleExactAlarms() ?: true
         val batteryIgnored = alarmScheduler?.isIgnoringBatteryOptimizations() ?: true
         controlsFlow.update {
@@ -999,6 +1025,7 @@ class MainScreenViewModel(
         }
 
         return DayNewUiState(
+            focusTasks = activeSchedules.filter { !it.done }.sortedWith(compareBy({ it.due ?: "9999" }, { it.order })),
             selectedPage = controls.page,
             selectedTagSection = controls.tagSection,
             selectedLane = controls.lane,
@@ -1126,6 +1153,7 @@ class MainScreenViewModel(
             syncCoordinator: SyncCoordinator? = null,
             alarmScheduler: ReminderAlarmScheduler? = null,
             uiPreferences: UiPreferencesStore? = null,
+            focusController: FocusController? = null,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -1135,6 +1163,7 @@ class MainScreenViewModel(
                         syncCoordinator = syncCoordinator,
                         alarmScheduler = alarmScheduler,
                         uiPreferences = uiPreferences,
+                        focusController = focusController,
                     ) as T
                 }
             }

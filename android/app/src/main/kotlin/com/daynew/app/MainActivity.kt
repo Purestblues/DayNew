@@ -8,6 +8,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
 import com.daynew.app.alarm.ReminderNotificationHelper
 import com.daynew.app.data.LaneKind
+import com.daynew.app.focus.FocusAlarm
+import com.daynew.app.ui.main.AppPage
 import com.daynew.app.sync.SyncWorkScheduler
 import com.daynew.app.ui.main.BottomTab
 import com.daynew.app.ui.main.DayNewAppScreen
@@ -30,6 +32,7 @@ class MainActivity : ComponentActivity() {
                 syncCoordinator = app.syncCoordinator,
                 alarmScheduler = app.alarmScheduler,
                 uiPreferences = app.uiPreferences,
+                focusController = app.focusController,
             ),
         )[MainScreenViewModel::class.java]
 
@@ -63,6 +66,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleLaunchIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(FocusAlarm.EXTRA_OPEN_FOCUS, false)) {
+            viewModel.selectPage(AppPage.FOCUS)
+            intent.removeExtra(FocusAlarm.EXTRA_OPEN_FOCUS)
+            return // Focus notifications never route to the schedule editor.
+        }
         val laneName = intent.getStringExtra(EXTRA_OPEN_LANE)
         if (!laneName.isNullOrBlank()) {
             runCatching { LaneKind.valueOf(laneName) }.getOrNull()?.let { lane ->

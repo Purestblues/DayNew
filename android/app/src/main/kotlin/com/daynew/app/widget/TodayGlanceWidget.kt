@@ -8,12 +8,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
@@ -36,6 +39,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.daynew.app.DayNewApplication
 import com.daynew.app.MainActivity
+import com.daynew.app.R
 import com.daynew.app.alarm.ReminderNotificationHelper
 import com.daynew.app.data.LaneKind
 import com.daynew.app.data.LaneRules
@@ -66,6 +70,8 @@ private data class WidgetTaskItem(
 )
 
 class TodayGlanceWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val app = context.applicationContext as? DayNewApplication
         val now = LocalDateTime.now()
@@ -82,7 +88,7 @@ class TodayGlanceWidget : GlanceAppWidget() {
             .sortedWith(compareBy<ScheduleDto> { it.order }.thenBy { it.id })
             .map { WidgetTaskItem(it, isOverdue = false, timeLabel = formatTime(it)) }
 
-        val visibleItems = (overdueItems + todayItems).take(12)
+        val visibleItems = (overdueItems + todayItems).take(16)
         val totalPending = overdueItems.size + todayItems.size
 
         provideContent {
@@ -121,10 +127,14 @@ private fun TodayWidgetContent(
         flags = Intent.FLAG_ACTIVITY_NEW_TASK
     }
 
+    val useTwoColumns = items.size >= 4 && LocalSize.current.width >= 240.dp
+
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
+            .appWidgetBackground()
             .background(NordWidgetColors.surface0)
+            .cornerRadius(R.dimen.widget_corner_radius)
             .padding(12.dp),
     ) {
         Row(
@@ -145,9 +155,10 @@ private fun TodayWidgetContent(
             Spacer(modifier = GlanceModifier.width(6.dp))
             Text(
                 text = "$totalPending",
+                modifier = GlanceModifier.padding(top = 1.dp),
                 style = TextStyle(
                     color = NordWidgetColors.textSecondary,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                 ),
             )
@@ -174,7 +185,7 @@ private fun TodayWidgetContent(
                 modifier = GlanceModifier
                     .size(28.dp)
                     .background(NordWidgetColors.accent)
-                    .cornerRadius(8.dp)
+                    .cornerRadius(11.dp)
                     .clickable(actionStartActivity(quickCreateIntent)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -194,7 +205,7 @@ private fun TodayWidgetContent(
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .background(NordWidgetColors.surface2)
-                    .cornerRadius(8.dp)
+                    .cornerRadius(11.dp)
                     .clickable(actionStartActivity(openAppIntent))
                     .padding(12.dp),
                 contentAlignment = Alignment.Center,
@@ -207,13 +218,40 @@ private fun TodayWidgetContent(
                     ),
                 )
             }
+        } else if (useTwoColumns) {
+            val rows = items.chunked(2)
+            LazyColumn(
+                modifier = GlanceModifier.fillMaxSize(),
+            ) {
+                items(rows, itemId = { it.first().dto.id.hashCode().toLong() }) { rowItems ->
+                    Column(modifier = GlanceModifier.fillMaxWidth()) {
+                        Row(
+                            modifier = GlanceModifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(modifier = GlanceModifier.defaultWeight()) {
+                                TodayWidgetRow(context = context, item = rowItems[0], compact = true)
+                            }
+                            Spacer(modifier = GlanceModifier.width(6.dp))
+                            if (rowItems.size > 1) {
+                                Box(modifier = GlanceModifier.defaultWeight()) {
+                                    TodayWidgetRow(context = context, item = rowItems[1], compact = true)
+                                }
+                            } else {
+                                Spacer(modifier = GlanceModifier.defaultWeight())
+                            }
+                        }
+                        Spacer(modifier = GlanceModifier.height(6.dp))
+                    }
+                }
+            }
         } else {
             LazyColumn(
                 modifier = GlanceModifier.fillMaxSize(),
             ) {
                 items(items, itemId = { it.dto.id.hashCode().toLong() }) { item ->
                     Column(modifier = GlanceModifier.fillMaxWidth()) {
-                        TodayWidgetRow(context = context, item = item)
+                        TodayWidgetRow(context = context, item = item, compact = false)
                         Spacer(modifier = GlanceModifier.height(6.dp))
                     }
                 }
@@ -226,6 +264,7 @@ private fun TodayWidgetContent(
 private fun TodayWidgetRow(
     context: Context,
     item: WidgetTaskItem,
+    compact: Boolean = false,
 ) {
     val editIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -236,13 +275,16 @@ private fun TodayWidgetRow(
         modifier = GlanceModifier
             .fillMaxWidth()
             .background(NordWidgetColors.surface2)
-            .cornerRadius(8.dp)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .cornerRadius(11.dp)
+            .padding(
+                horizontal = if (compact) 8.dp else 10.dp,
+                vertical = if (compact) 7.dp else 8.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = GlanceModifier
-                .size(22.dp)
+                .size(if (compact) 20.dp else 22.dp)
                 .background(if (item.isOverdue) NordWidgetColors.dangerBg else NordWidgetColors.surface3)
                 .cornerRadius(6.dp)
                 .clickable(
@@ -256,12 +298,12 @@ private fun TodayWidgetRow(
                 text = "○",
                 style = TextStyle(
                     color = if (item.isOverdue) NordWidgetColors.danger else NordWidgetColors.accent,
-                    fontSize = 13.sp,
+                    fontSize = if (compact) 12.sp else 13.sp,
                     fontWeight = FontWeight.Bold,
                 ),
             )
         }
-        Spacer(modifier = GlanceModifier.width(8.dp))
+        Spacer(modifier = GlanceModifier.width(if (compact) 6.dp else 8.dp))
         Column(
             modifier = GlanceModifier
                 .defaultWeight()
@@ -272,7 +314,7 @@ private fun TodayWidgetRow(
                 maxLines = 1,
                 style = TextStyle(
                     color = NordWidgetColors.textPrimary,
-                    fontSize = 13.sp,
+                    fontSize = if (compact) 12.sp else 13.sp,
                     fontWeight = FontWeight.Medium,
                 ),
             )
@@ -283,20 +325,21 @@ private fun TodayWidgetRow(
                             text = "逾期",
                             style = TextStyle(
                                 color = NordWidgetColors.danger,
-                                fontSize = 11.sp,
+                                fontSize = if (compact) 10.sp else 11.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
                         )
                         if (item.timeLabel != null) {
-                            Spacer(modifier = GlanceModifier.width(6.dp))
+                            Spacer(modifier = GlanceModifier.width(if (compact) 4.dp else 6.dp))
                         }
                     }
                     if (item.timeLabel != null) {
                         Text(
                             text = item.timeLabel,
+                            maxLines = 1,
                             style = TextStyle(
                                 color = NordWidgetColors.textSecondary,
-                                fontSize = 11.sp,
+                                fontSize = if (compact) 10.sp else 11.sp,
                             ),
                         )
                     }

@@ -5,6 +5,7 @@ import com.daynew.app.alarm.ReminderAlarmScheduler
 import com.daynew.app.alarm.ReminderNotificationHelper
 import com.daynew.app.data.DayNewRepository
 import com.daynew.app.data.UiPreferencesStore
+import com.daynew.app.focus.FocusController
 import com.daynew.app.sync.SyncCoordinator
 import com.daynew.app.sync.SyncPreferencesStore
 import com.daynew.app.sync.SyncWorkScheduler
@@ -39,6 +40,10 @@ class DayNewApplication : Application() {
         DayNewRepository(dataDir = storageDir, scope = appScope)
     }
 
+    val focusController: FocusController by lazy {
+        FocusController(applicationContext, repository, appScope)
+    }
+
     val syncCoordinator: SyncCoordinator by lazy {
         SyncCoordinator(
             appContext = applicationContext,
@@ -60,6 +65,9 @@ class DayNewApplication : Application() {
                 }
             }
         }
+
+        // App-owned focus restoration/observation does not replace reminder/widget/sync callbacks.
+        appScope.launch { focusController.restoreAndRefresh() }
 
         // 首帧之后再于后台 IO 线程重排闹钟、解密 Keystore 同步配置及初始化 WorkManager，避免阻塞冷启动
         appScope.launch {

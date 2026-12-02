@@ -51,6 +51,7 @@ public partial class MainWindow : Window
     private Border? _blockGhost;
     private int _blockDay;
     private int _blockMinutes;
+    private double _blockGrabOffsetY;
     private bool _timelineScrolled;
 
     // 快捷日程预设卡片拖到时间轴直接落盘建日程
@@ -95,6 +96,8 @@ public partial class MainWindow : Window
     private EventHandler? _scrollAnimHandler;
     private DateTime _scrollAnimStart;
     private double _scrollFromH, _scrollToH, _scrollFromV, _scrollToV;
+    private bool _wheelScrolling;
+    private long _wheelScrollLastTick;
 
     private EventHandler? _tagDetailScrollAnimHandler;
     private DateTime _tagDetailScrollAnimStart;
@@ -622,8 +625,12 @@ public partial class MainWindow : Window
 
         if (target is null) return false;
 
-        if (ReferenceEquals(target, BodyScroll)) StopScrollAnimation();
-        else if (ReferenceEquals(target, TagDetailScroll)) StopTagDetailScrollAnimation();
+        if (ReferenceEquals(target, BodyScroll))
+        {
+            ScrollTimelineBy(delta * 0.35, 0);
+            return true;
+        }
+        if (ReferenceEquals(target, TagDetailScroll)) StopTagDetailScrollAnimation();
         target.ScrollToHorizontalOffset(Math.Clamp(target.HorizontalOffset + delta * 0.35, 0, target.ScrollableWidth));
         return true;
     }
@@ -2143,13 +2150,12 @@ public partial class MainWindow : Window
         if (_vm.IsEditorOpen || _vm.IsImportConfirmOpen || _vm.IsSettingsOpen || _vm.IsPresetManagerOpen) return;
         if (BodyScroll is not { } body) return;
 
-        StopScrollAnimation();
-
         var mods = Keyboard.Modifiers;
         // Windows 精密触控板双指捏合发送 Ctrl+MouseWheel，同时保留 Alt+MouseWheel 缩放
         if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0)
         {
             e.Handled = true;
+            StopScrollAnimation();
             var factor = Math.Pow(1.18, e.Delta / 120.0);
             var basePx = _zoomAnimHandler is not null ? _zoomTargetPx : _vm.PxPerHourValue;
             var anchorY = Math.Clamp(e.GetPosition(body).Y, 0, Math.Max(1, body.ViewportHeight));
@@ -2169,16 +2175,64 @@ public partial class MainWindow : Window
         if ((mods & ModifierKeys.Shift) != 0)
         {
             e.Handled = true;
-            body.ScrollToHorizontalOffset(
-                Math.Clamp(body.HorizontalOffset - e.Delta * 0.45, 0, body.ScrollableWidth));
+            ScrollTimelineBy(-e.Delta * 0.45, 0);
             return;
         }
 
-        // 接管普通滚轮 / 触控板双指滑动：WPF ScrollViewer 默认每条消息固定跳 48px，会导致触控板飞出去；
-        // 这里按实际 e.Delta 等比例滚动并降敏，轻滑就跟手。
         e.Handled = true;
-        body.ScrollToVerticalOffset(
-            Math.Clamp(body.VerticalOffset - e.Delta * 0.35, 0, body.ScrollableHeight));
+        ScrollTimelineBy(0, -e.Delta * 0.35);
+    }
+
+    private void ScrollTimelineBy(double horizontal, double vertical)
+    {
+        if (BodyScroll is not { } body) return;
+        StopZoomAnimation();
+        if (!_wheelScrolling)
+        {
+            StopScrollAnimation();
+            _scrollToH = body.HorizontalOffset;
+            _scrollToV = body.VerticalOffset;
+        }
+
+        if (horizontal * (_scrollToH - body.HorizontalOffset) < 0) _scrollToH = body.HorizontalOffset;
+        if (vertical * (_scrollToV - body.VerticalOffset) < 0) _scrollToV = body.VerticalOffset;
+        _scrollToH = Math.Clamp(_scrollToH + horizontal, 0, body.ScrollableWidth);
+        _scrollToV = Math.Clamp(_scrollToV + vertical, 0, body.ScrollableHeight);
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            StopScrollAnimation();
+            body.ScrollToHorizontalOffset(_scrollToH);
+            body.ScrollToVerticalOffset(_scrollToV);
+            return;
+        }
+
+        if (_wheelScrolling) return;
+        _wheelScrolling = true;
+        _wheelScrollLastTick = System.Diagnostics.Stopwatch.GetTimestamp();
+        _scrollAnimHandler = OnWheelScrollFrame;
+        CompositionTarget.Rendering += _scrollAnimHandler;
+    }
+
+    private void OnWheelScrollFrame(object? sender, EventArgs e)
+    {
+        if (!_vm.IsTimeline || !IsVisible || BodyScroll is not { } body)
+        {
+            StopScrollAnimation();
+            return;
+        }
+
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var dt = System.Diagnostics.Stopwatch.GetElapsedTime(_wheelScrollLastTick, now).TotalSeconds;
+        _wheelScrollLastTick = now;
+        _scrollToH = Math.Clamp(_scrollToH, 0, body.ScrollableWidth);
+        _scrollToV = Math.Clamp(_scrollToV, 0, body.ScrollableHeight);
+        var remainingH = _scrollToH - body.HorizontalOffset;
+        var remainingV = _scrollToV - body.VerticalOffset;
+        var done = Math.Abs(remainingH) < 0.5 && Math.Abs(remainingV) < 0.5;
+        var blend = done ? 1 : 1 - Math.Exp(-dt * 32);
+        body.ScrollToHorizontalOffset(body.HorizontalOffset + remainingH * blend);
+        body.ScrollToVerticalOffset(body.VerticalOffset + remainingV * blend);
+        if (done) StopScrollAnimation();
     }
 
     private void StartSmoothZoom(double targetPx, double anchorViewportY)
@@ -2291,6 +2345,7 @@ public partial class MainWindow : Window
 
     private void StopScrollAnimation()
     {
+        _wheelScrolling = false;
         if (_scrollAnimHandler is null) return;
         CompositionTarget.Rendering -= _scrollAnimHandler;
         _scrollAnimHandler = null;
@@ -2821,6 +2876,11 @@ public partial class MainWindow : Window
 
         var src = e.OriginalSource as DependencyObject;
         var p = e.GetPosition(this);
+        if (_vm.IsTimeline && IsInsideElement(p, PageTimeline))
+        {
+            StopScrollAnimation();
+            StopZoomAnimation();
+        }
 
         if (_vm.IsGoalPickerOpen)
         {
@@ -3006,6 +3066,11 @@ public partial class MainWindow : Window
                 var blockElement = FindAncestorTag(src, "block") as FrameworkElement;
                 _pressedBlock = blockElement?.DataContext as TimelineBlockVM;
                 _pressedBlockElement = blockElement;
+                if (_pressedBlock is not null && BodyScroll is { } body)
+                {
+                    var origin = body.TranslatePoint(new Point(0, 0), this);
+                    _blockGrabOffsetY = p.Y - origin.Y + body.VerticalOffset - _pressedBlock.Top;
+                }
 
                 if (_pressedBlock is not null && (topEdge is not null || bottomEdge is not null))
                 {
@@ -4196,7 +4261,8 @@ public partial class MainWindow : Window
         if (_blockGhost is null || _pressedBlock is null) return;
 
         var duration = MainViewModel.DurationMinutes(_pressedBlock.Task);
-        var (day, minutes, left, top) = SnapSlotAt(p, duration, _pressedBlock.Task);
+        var anchor = new Point(p.X, p.Y - _blockGrabOffsetY);
+        var (day, minutes, left, top) = SnapSlotAt(anchor, duration, _pressedBlock.Task);
 
         if (!_blockGhostPlaced)
         {
@@ -4668,6 +4734,7 @@ public partial class MainWindow : Window
     {
         CancelPendingExpand();
         StopZoomAnimation();
+        StopScrollAnimation();
         StopTagDetailScrollAnimation();
         _spacePanKeyDown = false;
         if (_goalPanTarget != GoalCanvasTarget.None) EndGoalCanvasPan();

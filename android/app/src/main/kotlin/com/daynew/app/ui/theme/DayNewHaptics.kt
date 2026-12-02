@@ -1,54 +1,58 @@
 package com.daynew.app.ui.theme
 
 import android.os.Build
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 
-/**
- * 统一分级震动/触感反馈：遵循系统触感开关设置，按语义强度区分轻触、确认、长按、吸附与警示。
- */
+/** Semantic, system-controlled feedback; never vibrate directly or override the user's settings. */
 class DayNewHaptics(private val view: View) {
-    fun tap() {
-        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            HapticFeedbackConstants.CLOCK_TICK
-        } else {
-            HapticFeedbackConstants.KEYBOARD_TAP
-        }
-        view.performHapticFeedback(code)
-    }
+    private var lastFeedbackAt = -NordMotion.Xs.toLong()
 
-    fun confirm() {
-        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            HapticFeedbackConstants.CONFIRM
-        } else {
-            HapticFeedbackConstants.CONTEXT_CLICK
-        }
-        view.performHapticFeedback(code)
-    }
+    fun tap() = perform(
+        HapticFeedbackConstants.VIRTUAL_KEY,
+        HapticFeedbackConstants.KEYBOARD_TAP,
+    )
 
-    fun longPress() {
-        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-    }
+    fun confirm() = perform(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+        else HapticFeedbackConstants.CONTEXT_CLICK,
+        HapticFeedbackConstants.CONTEXT_CLICK,
+    )
 
+    fun longPress() = perform(HapticFeedbackConstants.LONG_PRESS)
+
+    /** Only discrete snap/selection changes call this, never scroll or animation frames. */
     fun tick() {
-        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
-        } else {
-            HapticFeedbackConstants.TEXT_HANDLE_MOVE
-        }
-        view.performHapticFeedback(code)
+        // Also avoid a snap tick immediately following the drag-start long press.
+        if (SystemClock.uptimeMillis() - lastFeedbackAt < NordMotion.Xs) return
+        perform(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+            } else {
+                HapticFeedbackConstants.CLOCK_TICK
+            },
+            HapticFeedbackConstants.CLOCK_TICK,
+        )
     }
 
-    fun reject() {
-        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            HapticFeedbackConstants.REJECT
-        } else {
-            HapticFeedbackConstants.LONG_PRESS
+    fun reject() = perform(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT
+        else HapticFeedbackConstants.LONG_PRESS,
+        HapticFeedbackConstants.LONG_PRESS,
+    )
+
+    private fun perform(primary: Int, fallback: Int = primary) {
+        if (!view.isAttachedToWindow || !view.isHapticFeedbackEnabled) return
+        lastFeedbackAt = SystemClock.uptimeMillis()
+        // No IGNORE_* flags: BOTH attempts respect platform/system haptic preferences.
+        // A successful primary must never be followed by a second pulse.
+        if (!view.performHapticFeedback(primary) && fallback != primary) {
+            view.performHapticFeedback(fallback)
         }
-        view.performHapticFeedback(code)
     }
 }
 

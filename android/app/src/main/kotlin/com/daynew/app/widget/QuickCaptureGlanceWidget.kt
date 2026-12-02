@@ -10,6 +10,7 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -26,6 +27,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.daynew.app.DayNewApplication
+import com.daynew.app.R
 import com.daynew.app.data.LaneKind
 import com.daynew.app.data.LaneRules
 import com.daynew.app.share.ShareToDayNewActivity
@@ -50,17 +52,18 @@ class QuickCaptureGlanceWidget : GlanceAppWidget() {
             Row(
                 modifier = GlanceModifier
                     .fillMaxSize()
+                    .appWidgetBackground()
                     .background(NordWidgetColors.surface2)
-                    .cornerRadius(12.dp)
+                    .cornerRadius(R.dimen.widget_corner_radius)
                     .clickable(actionStartActivity(quickCreateIntent))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = GlanceModifier
-                        .size(30.dp)
+                        .size(32.dp)
                         .background(NordWidgetColors.accent)
-                        .cornerRadius(8.dp),
+                        .cornerRadius(11.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

@@ -122,6 +122,8 @@ import com.daynew.app.ui.components.SimpleNameEditorSheet
 import com.daynew.app.ui.components.TagEditorSheet
 import com.daynew.app.ui.screens.DeadlinesScreen
 import com.daynew.app.ui.screens.EisenhowerScreen
+import com.daynew.app.focus.FocusAction
+import com.daynew.app.ui.screens.FocusScreen
 import com.daynew.app.ui.screens.FutureScreen
 import com.daynew.app.ui.screens.GoalsScreen
 import com.daynew.app.ui.screens.TagsHubScreen
@@ -156,6 +158,7 @@ fun MainScreen(
                 syncCoordinator = app.syncCoordinator,
                 alarmScheduler = app.alarmScheduler,
                 uiPreferences = app.uiPreferences,
+                focusController = app.focusController,
             ),
         )
     } else {
@@ -247,6 +250,8 @@ fun DayNewAppScreen(
             onConfirmImport = viewModel::confirmImport,
             onDismissImportPreview = viewModel::dismissImportPreview,
             onShowToast = viewModel::showToastMessage,
+            onStartFocus = viewModel::startFocus,
+            onFocusAction = viewModel::focusAction,
             modifier = modifier,
         )
     }
@@ -313,6 +318,8 @@ internal fun MainScreenContent(
     onConfirmImport: (Boolean) -> Unit = {},
     onDismissImportPreview: () -> Unit = {},
     onShowToast: (String) -> Unit = {},
+    onStartFocus: (String?, Boolean, Int) -> Unit = { _, _, _ -> },
+    onFocusAction: (String, Long, FocusAction) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalNordPalette.current
@@ -432,6 +439,16 @@ internal fun MainScreenContent(
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DockMenuRow(
+                            title = AppPage.FOCUS.title,
+                            subtitle = if (uiState.focus.session != null) "${uiState.focus.statusText} · ${uiState.focus.clockText}" else "倒计时 · 正计时",
+                            icon = DayNewIcons.Goals,
+                            selected = uiState.selectedPage == AppPage.FOCUS,
+                            onClick = {
+                                onSelectPage(AppPage.FOCUS)
+                                coroutineScope.launch { drawerState.close() }
+                            },
+                        )
                         DockMenuRow(
                             title = AppPage.DEADLINES.title,
                             subtitle = null,
@@ -608,6 +625,15 @@ internal fun MainScreenContent(
                                 onCreatePerson = onOpenCreatePerson,
                                 onOpenEditLocation = onOpenEditLocation,
                                 onCreateLocation = onOpenCreateLocation,
+                            )
+                        }
+                        AppPage.FOCUS -> {
+                            FocusScreen(
+                                state = uiState.focus,
+                                tasks = uiState.focusTasks,
+                                onStart = onStartFocus,
+                                onAction = onFocusAction,
+                                onRefreshPermissions = onRefreshPermissions,
                             )
                         }
                         AppPage.SETTINGS -> {
@@ -895,7 +921,7 @@ internal fun MainScreenContent(
                 animationSpec = tween(durationMillis = 150, easing = NordMotion.Enter),
                 label = "fabExpandProgress",
             )
-            if (uiState.selectedPage != AppPage.SETTINGS && chromeProgress > 0.01f && fabExpandProgress < 0.99f) {
+            if (uiState.selectedPage != AppPage.SETTINGS && uiState.selectedPage != AppPage.FOCUS && chromeProgress > 0.01f && fabExpandProgress < 0.99f) {
                 val fabAction: () -> Unit = when (uiState.selectedPage) {
                     AppPage.OVERVIEW, AppPage.EISENHOWER -> onOpenCreate
                     AppPage.TIMELINE -> {
@@ -909,7 +935,7 @@ internal fun MainScreenContent(
                         TagPageSection.PERSONS -> onOpenCreatePerson
                         TagPageSection.LOCATIONS -> onOpenCreateLocation
                     }
-                    AppPage.SETTINGS -> onOpenCreate
+                    AppPage.SETTINGS, AppPage.FOCUS -> onOpenCreate
                 }
                 val fabDesc = when (uiState.selectedPage) {
                     AppPage.GOALS -> "新建目标"
@@ -1170,7 +1196,7 @@ private fun DockMenuRow(
                 Text(
                     text = subtitle,
                     color = palette.textSecondary,
-                    fontSize = 11.sp,
+                    style = TextStyle(fontSize = 11.sp, fontFeatureSettings = "tnum"),
                 )
             }
         }

@@ -39,6 +39,8 @@ public sealed class TrayService : IDisposable
 
     private TrayMenuWindow? _menuWindow;
     private long _lastMenuTick;
+    private readonly System.Windows.Threading.DispatcherTimer _singleClickTimer = new();
+    private bool _suppressButtonUp;
 
     private readonly Action _onOpen;
     private readonly Action _onToggleWindow;
@@ -68,6 +70,8 @@ public sealed class TrayService : IDisposable
         _getAutoStartEnabled = getAutoStartEnabled;
         _setAutoStartEnabled = setAutoStartEnabled;
         _onExit = onExit;
+        _singleClickTimer.Interval = TimeSpan.FromMilliseconds(GetDoubleClickTime());
+        _singleClickTimer.Tick += OnSingleClick;
 
         _wmTaskbarCreated = RegisterWindowMessage("TaskbarCreated");
 
@@ -102,14 +106,25 @@ public sealed class TrayService : IDisposable
         switch (mouseMsg)
         {
             case WmLButtonUp:
-                Application.Current?.Dispatcher.BeginInvoke(_onToggleWindow);
+                if (_suppressButtonUp)
+                {
+                    _suppressButtonUp = false;
+                    return true;
+                }
+                _singleClickTimer.Stop();
+                _singleClickTimer.Start();
                 return true;
             case WmLButtonDblClk:
+                _singleClickTimer.Stop();
+                // 双击后的第二次抬起不能再触发单击隐藏。
+                _suppressButtonUp = true;
                 Application.Current?.Dispatcher.BeginInvoke(_onOpen);
                 return true;
             case WmRButtonUp:
             case WmContextMenu:
             {
+                _singleClickTimer.Stop();
+                _suppressButtonUp = false;
                 // Win11 下 Explorer 可能紧接着派发 WM_RBUTTONUP 与 WM_CONTEXTMENU，短时间去重防止重复闪开
                 var now = Environment.TickCount64;
                 if (now - _lastMenuTick < 150) return true;
@@ -122,6 +137,12 @@ public sealed class TrayService : IDisposable
             default:
                 return false;
         }
+    }
+
+    private void OnSingleClick(object? sender, EventArgs e)
+    {
+        _singleClickTimer.Stop();
+        if (!_disposed) _onToggleWindow();
     }
 
     public void UpdateTooltip(int todayPending, int overdueCount)
@@ -217,6 +238,8 @@ public sealed class TrayService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _singleClickTimer.Stop();
+        _singleClickTimer.Tick -= OnSingleClick;
 
         CloseActiveMenu();
 
@@ -569,6 +592,9 @@ public sealed class TrayService : IDisposable
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint RegisterWindowMessage(string lpString);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
 
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT lpPoint);

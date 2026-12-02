@@ -2,6 +2,8 @@ package com.daynew.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.DecayAnimationSpec
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.BorderStroke
@@ -13,12 +15,13 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,12 +48,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,11 +64,18 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -80,10 +92,16 @@ import com.daynew.app.ui.main.DayTimelineUi
 import com.daynew.app.ui.main.TimelineBlockUi
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.rememberDayNewHaptics
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -94,7 +112,8 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val HourRowHeight = 56.dp
+private data class TimelineZoomAnchor(val hour: Float, val screenOffset: Float)
+
 private val TimeAxisWidth = 44.dp
 private val TimelineTopNavBarHeight = 53.dp
 private val DayHeaderHeight = 54.dp
@@ -139,6 +158,53 @@ private fun shortWeekdayName(dayOfWeek: DayOfWeek): String = when (dayOfWeek) {
     DayOfWeek.SUNDAY -> "周日"
 }
 
+/** Custom 2-D recognition feeds native ScrollScope sessions, never dispatchRawDelta. */
+private suspend fun panTimeline(
+    days: LazyListState,
+    hours: ScrollState,
+    deltas: ReceiveChannel<Offset>,
+    releaseVelocity: () -> Offset?,
+    decay: DecayAnimationSpec<Float>,
+    onVerticalDelta: (Float) -> Unit,
+) {
+    days.scroll(MutatePriority.UserInput) {
+        val horizontal = this
+        hours.scroll(MutatePriority.UserInput) {
+            for (delta in deltas) {
+                horizontal.scrollBy(-delta.x)
+                val consumedY = scrollBy(-delta.y)
+                if (abs(delta.y) > abs(delta.x) && consumedY != 0f) onVerticalDelta(-consumedY)
+            }
+        }
+    }
+    val velocity = releaseVelocity() ?: return
+    val speed = velocity.getDistance()
+    if (speed == 0f) return
+    // One spline distance along the release direction; independent decays bend a diagonal path.
+    days.scroll {
+        val horizontal = this
+        hours.scroll {
+            val direction = -velocity / speed
+            var canMoveX = direction.x != 0f
+            var canMoveY = direction.y != 0f
+            var previous = 0f
+            AnimationState(initialValue = 0f, initialVelocity = speed).animateDecay(decay) {
+                val distance = value - previous
+                previous = value
+                if (canMoveX) {
+                    val step = distance * direction.x
+                    canMoveX = abs(step - horizontal.scrollBy(step)) <= 0.5f
+                }
+                if (canMoveY) {
+                    val step = distance * direction.y
+                    canMoveY = abs(step - scrollBy(step)) <= 0.5f
+                }
+                if (!canMoveX && !canMoveY) cancelAnimation()
+            }
+        }
+    }
+}
+
 @Composable
 fun TimelineScreen(
     selectedDate: LocalDate,
@@ -165,7 +231,7 @@ fun TimelineScreen(
     val context = LocalContext.current
     val viewConfig = remember(context) { android.view.ViewConfiguration.get(context) }
     val minFlingVelocityPx = viewConfig.scaledMinimumFlingVelocity.toFloat().coerceAtLeast(50f)
-    val maxFlingVelocityPx = viewConfig.scaledMaximumFlingVelocity.toFloat().coerceAtLeast(4000f)
+    val maxFlingVelocityPx = minOf(viewConfig.scaledMaximumFlingVelocity.toFloat(), with(density) { 4000.dp.toPx() })
     val coroutineScope = rememberCoroutineScope()
     val flingDecay = rememberSplineBasedDecay<Float>()
 
@@ -176,17 +242,39 @@ fun TimelineScreen(
     }
     val daysListState = rememberLazyListState(initialFirstVisibleItemIndex = initialDayIndex)
 
-    // 默认纵向定位到早上 08:00 开始
-    val hourRowHeightPx = remember(density) { with(density) { HourRowHeight.toPx() } }
+    // One scale for the axis, grid, blocks, hit testing and drag ghost; saved across recreation.
+    var hourHeight by rememberSaveable { mutableFloatStateOf(TimelineGestureMath.DefaultHourHeight) }
+    val hourRowHeight = hourHeight.dp
+    val hourRowHeightPx = with(density) { hourRowHeight.toPx() }
     val initialScrollPx = remember(density) {
-        with(density) { (DefaultStartHour * HourRowHeight).roundToPx() }
+        with(density) { (DefaultStartHour * hourRowHeight).roundToPx() }
     }
     val verticalScrollState = rememberScrollState(initial = initialScrollPx)
 
     var expandedAllDayDate by remember { mutableStateOf<LocalDate?>(null) }
-    var isPanningOrFlinging by remember { mutableStateOf(false) }
-    var activeFlingJob by remember { mutableStateOf<Job?>(null) }
+    var activeMotionJob by remember { mutableStateOf<Job?>(null) }
+    var zoomAnchor by remember { mutableStateOf<TimelineZoomAnchor?>(null) }
+    var suppressBlockDrag by remember { mutableStateOf(false) }
     val blockDragState = remember { TimelineBlockDragState() }
+
+    fun cancelMotion() {
+        activeMotionJob?.cancel()
+        activeMotionJob = null
+    }
+
+    fun beginZoom() {
+        cancelMotion()
+        // Accessibility/keyboard adjustments have no pointer down to stop native navigation.
+        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            daysListState.stopScroll(MutatePriority.UserInput)
+            verticalScrollState.stopScroll(MutatePriority.UserInput)
+        }
+        val screenOffset = topChromeOffsetPx() - with(density) { topChromeMaxHeightDp.toPx() }
+        zoomAnchor = TimelineZoomAnchor(
+            TimelineGestureMath.anchorHour(verticalScrollState.value.toFloat(), screenOffset, hourRowHeightPx),
+            screenOffset,
+        )
+    }
 
     val currentOnSelectDate by rememberUpdatedState(onSelectDate)
     val currentSelectedDate by rememberUpdatedState(selectedDate)
@@ -195,7 +283,7 @@ fun TimelineScreen(
 
     // 仅在全向滑动/惯性彻底停稳后同步首列日期给 ViewModel，避免滑动期间触发全局重组
     LaunchedEffect(daysListState, anchorDate) {
-        snapshotFlow { (isPanningOrFlinging || daysListState.isScrollInProgress) to daysListState.firstVisibleItemIndex }
+        snapshotFlow { (activeMotionJob != null || daysListState.isScrollInProgress) to daysListState.firstVisibleItemIndex }
             .filter { (busy, _) -> !busy }
             .map { (_, idx) -> anchorDate.plusDays((idx - TimelineCenterIndex).toLong()) }
             .distinctUntilChanged()
@@ -209,15 +297,67 @@ fun TimelineScreen(
     val navHeaderHeightPx = remember(density) { with(density) { TimelineTopNavBarHeight.toPx() } }
     val gridTopInset = topChromeMaxHeightDp + TimelineTopNavBarHeight + DayHeaderHeight
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    LaunchedEffect(hourRowHeightPx, zoomAnchor, gridTopInset, bottomChromeMaxHeightDp) {
+        val anchor = zoomAnchor ?: return@LaunchedEffect
+        val contentHeight = with(density) {
+            (gridTopInset + hourRowHeight * 24 + bottomChromeMaxHeightDp).roundToPx()
+        }
+        // Wait for the new scroll bounds, otherwise zooming in near 24:00 clamps to OLD bounds.
+        snapshotFlow { verticalScrollState.maxValue to verticalScrollState.viewportSize }
+            .first { (max, viewport) -> viewport > 0 && max == (contentHeight - viewport).coerceAtLeast(0) }
+        if (zoomAnchor != anchor) return@LaunchedEffect
+        verticalScrollState.scrollTo(
+            TimelineGestureMath.anchoredScroll(anchor.hour, anchor.screenOffset, hourRowHeightPx).roundToInt(),
+        )
+    }
+
+    Box(modifier = Modifier.fillMaxSize().pointerInput(daysListState, verticalScrollState) {
+        // Initial pass runs before child clicks/long presses. A stop-fling touch cannot open a card.
+        awaitEachGesture {
+            var released = false
+            try {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val wasMoving = activeMotionJob != null || daysListState.isScrollInProgress ||
+                    verticalScrollState.isScrollInProgress
+                cancelMotion()
+                zoomAnchor = null
+                suppressBlockDrag = wasMoving
+                coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    daysListState.stopScroll(MutatePriority.UserInput)
+                    verticalScrollState.stopScroll(MutatePriority.UserInput)
+                }
+                if (wasMoving) down.consume()
+                var multiTouch = false
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    multiTouch = multiTouch || event.changes.count { it.pressed } > 1
+                    if (multiTouch) {
+                        suppressBlockDrag = true
+                        cancelMotion()
+                        zoomAnchor = null
+                        blockDragState.reset()
+                        event.changes.forEach { it.consume() }
+                    }
+                    released = event.changes.none { it.pressed }
+                } while (!released)
+            } finally {
+                if (!released) {
+                    cancelMotion()
+                    zoomAnchor = null
+                    blockDragState.reset()
+                }
+            }
+        }
+    }) {
         // 底层：全屏固定坐标的 24 小时时间表（不随顶底栏收起/展开发生位移动荡）
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val gridViewportWidth = (maxWidth - TimeAxisWidth).coerceAtLeast(180.dp)
             val dayColumnWidth = (gridViewportWidth / 3f).coerceAtLeast(96.dp)
-            val totalGridHeight = HourRowHeight * 24
+            val totalGridHeight = hourRowHeight * 24
 
             Row(modifier = Modifier.fillMaxSize()) {
                 TimelineTimeAxis(
+                    hourRowHeight = hourRowHeight,
                     gridTopInset = gridTopInset,
                     totalGridHeight = totalGridHeight,
                     bottomInset = bottomChromeMaxHeightDp,
@@ -228,107 +368,75 @@ fun TimelineScreen(
                         .background(palette.surface0),
                 )
 
-                // 右侧全向自由滑动多日时间表：过 touchSlop 即支持任意斜向拖动 + 双轴独立惯性，同时给长按时间块让位
+                // Keep the long-press block gesture, but scroll only inside Compose mutation locks.
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .pointerInput(daysListState, verticalScrollState) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                activeFlingJob?.cancel()
-                                activeFlingJob = null
-                                isPanningOrFlinging = false
+                        .pointerInput(daysListState, verticalScrollState, minFlingVelocityPx, maxFlingVelocityPx) {
+                            coroutineScope {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val tracker = VelocityTracker()
+                                    tracker.addPosition(down.uptimeMillis, down.position)
+                                    var total = Offset.Zero
+                                    var axis = TimelineGestureMath.Axis.Free
+                                    var deltas: Channel<Offset>? = null
+                                    var panJob: Job? = null
+                                    var releaseVelocity: Offset? = null
+                                    var released = false
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                            // Ownership loss, another finger or cancellation must NEVER become a fling.
+                                            if (event.changes.size != 1 || change.isConsumed || blockDragState.isDragging) break
+                                            change.historical.forEach { tracker.addPosition(it.uptimeMillis, it.position) }
+                                            tracker.addPosition(change.uptimeMillis, change.position)
+                                            if (!change.pressed) {
+                                                released = true
+                                                if (deltas != null) {
+                                                    change.consume()
+                                                    val raw = tracker.calculateVelocity()
+                                                    val v = TimelineGestureMath.velocity(
+                                                        raw.x, raw.y, axis, minFlingVelocityPx, maxFlingVelocityPx,
+                                                    )
+                                                    releaseVelocity = Offset(v.x, v.y)
+                                                }
+                                                break
+                                            }
 
-                                val velocityTracker = VelocityTracker()
-                                velocityTracker.addPosition(down.uptimeMillis, down.position)
-                                var totalDrag = Offset.Zero
-                                var passedSlop = false
-                                val touchSlop = viewConfiguration.touchSlop
-
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (blockDragState.isDragging || change.isConsumed) {
-                                        break
-                                    }
-                                    if (!change.pressed) {
-                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                        break
-                                    }
-
-                                    val delta = change.positionChange()
-                                    if (!passedSlop) {
-                                        totalDrag += delta
-                                        if (totalDrag.getDistance() > touchSlop && !blockDragState.isDragging) {
-                                            passedSlop = true
-                                            isPanningOrFlinging = true
+                                            var delta = change.positionChange()
+                                            if (deltas == null) {
+                                                total += delta
+                                                if (total.getDistance() <= viewConfiguration.touchSlop) continue
+                                                axis = TimelineGestureMath.axis(total.x, total.y)
+                                                val overSlop = TimelineGestureMath.beyondSlop(total.x, total.y, viewConfiguration.touchSlop)
+                                                delta = Offset(overSlop.x, overSlop.y)
+                                                val channel = Channel<Offset>(Channel.UNLIMITED)
+                                                deltas = channel
+                                                panJob = launch {
+                                                    try {
+                                                        panTimeline(
+                                                            daysListState, verticalScrollState, channel,
+                                                            { releaseVelocity }, flingDecay,
+                                                            { currentOnVerticalScrollDelta(it) },
+                                                        )
+                                                    } finally {
+                                                        channel.cancel()
+                                                        if (activeMotionJob === currentCoroutineContext().job) activeMotionJob = null
+                                                    }
+                                                }
+                                                activeMotionJob = panJob
+                                            }
+                                            val projected = TimelineGestureMath.project(delta.x, delta.y, axis)
                                             change.consume()
-                                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                            daysListState.dispatchRawDelta(-totalDrag.x)
-                                            verticalScrollState.dispatchRawDelta(-totalDrag.y)
-                                            if (abs(totalDrag.y) > abs(totalDrag.x)) {
-                                                currentOnVerticalScrollDelta(totalDrag.y)
-                                            }
+                                            if (deltas.trySend(Offset(projected.x, projected.y)).isFailure) break
                                         }
-                                    } else {
-                                        change.consume()
-                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                        if (delta.x != 0f) {
-                                            daysListState.dispatchRawDelta(-delta.x)
-                                        }
-                                        if (delta.y != 0f) {
-                                            verticalScrollState.dispatchRawDelta(-delta.y)
-                                            if (abs(delta.y) > abs(delta.x)) {
-                                                currentOnVerticalScrollDelta(delta.y)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (passedSlop) {
-                                    val rawVelocity = velocityTracker.calculateVelocity()
-                                    val vx = rawVelocity.x.coerceIn(-maxFlingVelocityPx, maxFlingVelocityPx)
-                                    val vy = rawVelocity.y.coerceIn(-maxFlingVelocityPx, maxFlingVelocityPx)
-                                    activeFlingJob = coroutineScope.launch {
-                                        try {
-                                            coroutineScope {
-                                                if (abs(vx) > minFlingVelocityPx) {
-                                                    launch {
-                                                        var prev = 0f
-                                                        AnimationState(
-                                                            initialValue = 0f,
-                                                            initialVelocity = -vx,
-                                                        ).animateDecay(flingDecay) {
-                                                            val step = value - prev
-                                                            prev = value
-                                                            val consumed = daysListState.dispatchRawDelta(step)
-                                                            if (abs(step - consumed) > 0.5f) {
-                                                                cancelAnimation()
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                if (abs(vy) > minFlingVelocityPx) {
-                                                    launch {
-                                                        var prev = 0f
-                                                        AnimationState(
-                                                            initialValue = 0f,
-                                                            initialVelocity = -vy,
-                                                        ).animateDecay(flingDecay) {
-                                                            val step = value - prev
-                                                            prev = value
-                                                            val consumed = verticalScrollState.dispatchRawDelta(step)
-                                                            if (abs(step - consumed) > 0.5f) {
-                                                                cancelAnimation()
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        } finally {
-                                            isPanningOrFlinging = false
-                                        }
+                                    } finally {
+                                        // Only a clean final up closes the stream and permits decay.
+                                        if (released) deltas?.close() else panJob?.cancel()
+                                        if (!released && activeMotionJob === panJob) activeMotionJob = null
                                     }
                                 }
                             }
@@ -365,6 +473,7 @@ fun TimelineScreen(
                                     gridTopInset = gridTopInset,
                                     totalGridHeight = totalGridHeight,
                                     bottomInset = bottomChromeMaxHeightDp,
+                                    hourRowHeight = hourRowHeight,
                                     hourRowHeightPx = hourRowHeightPx,
                                     nowMinutes = nowMinutes,
                                     navHeaderHeightPx = navHeaderHeightPx,
@@ -376,11 +485,8 @@ fun TimelineScreen(
                                     onCreateAtHour = onCreateAtHour,
                                     onCardClick = onCardClick,
                                     blockDragState = blockDragState,
-                                    onCancelPanFling = {
-                                        activeFlingJob?.cancel()
-                                        activeFlingJob = null
-                                        isPanningOrFlinging = false
-                                    },
+                                    canStartBlockDrag = { !suppressBlockDrag && zoomAnchor == null },
+                                    onCancelPanFling = { cancelMotion() },
                                     onCommitBlockDrag = { id, destDate, startMin ->
                                         currentOnRescheduleBlock(id, destDate, startMin)
                                     },
@@ -393,6 +499,17 @@ fun TimelineScreen(
                 }
             }
         }
+
+        TimelineZoomPill(
+            hourHeight = hourHeight,
+            enabled = !blockDragState.isDragging,
+            onZoomStart = { beginZoom() },
+            onZoom = { next ->
+                if (zoomAnchor != null) hourHeight = TimelineGestureMath.zoomHeight(next)
+            },
+            onStepHaptic = { haptics.tick() },
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).zIndex(6f),
+        )
 
         // 中层：左侧月份角标（跟随顶栏收起/展开同步平移）
         TimelineMonthCornerBadge(
@@ -422,17 +539,15 @@ fun TimelineScreen(
                     anchorDate = anchorDate,
                     today = today,
                     onPrevDay = {
-                        activeFlingJob?.cancel()
-                        activeFlingJob = null
-                        isPanningOrFlinging = false
+                        cancelMotion()
+                        zoomAnchor = null
                         val target = (daysListState.firstVisibleItemIndex - 1).coerceAtLeast(0)
                         coroutineScope.launch { daysListState.animateScrollToItem(target) }
                     },
                     onToday = {
                         haptics.tap()
-                        activeFlingJob?.cancel()
-                        activeFlingJob = null
-                        isPanningOrFlinging = false
+                        cancelMotion()
+                        zoomAnchor = null
                         val nowTime = LocalTime.now()
                         val targetMin = (nowTime.hour * 60 + nowTime.minute - 90).coerceAtLeast(0)
                         val targetScrollPx = ((targetMin / 60f) * hourRowHeightPx)
@@ -444,9 +559,8 @@ fun TimelineScreen(
                         }
                     },
                     onNextDay = {
-                        activeFlingJob?.cancel()
-                        activeFlingJob = null
-                        isPanningOrFlinging = false
+                        cancelMotion()
+                        zoomAnchor = null
                         val target = (daysListState.firstVisibleItemIndex + 1).coerceAtMost(TimelineTotalDays - 1)
                         coroutineScope.launch { daysListState.animateScrollToItem(target) }
                     },
@@ -503,6 +617,98 @@ fun TimelineScreen(
                 }
 
                 HorizontalDivider(thickness = 1.dp, color = palette.borderSubtle)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineZoomPill(
+    hourHeight: Float,
+    enabled: Boolean,
+    onZoomStart: () -> Unit,
+    onZoom: (Float) -> Unit,
+    onStepHaptic: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalNordPalette.current
+    val density = LocalDensity.current
+    val currentHeight by rememberUpdatedState(hourHeight)
+    val currentOnStart by rememberUpdatedState(onZoomStart)
+    val currentOnZoom by rememberUpdatedState(onZoom)
+    val percent = (hourHeight / TimelineGestureMath.DefaultHourHeight * 100).roundToInt()
+    Surface(
+        modifier = modifier.width(48.dp),
+        shape = CircleShape,
+        color = palette.surface2,
+        border = BorderStroke(1.dp, palette.borderSubtle),
+        shadowElevation = 0.dp,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            IconButton(
+                enabled = enabled && hourHeight < TimelineGestureMath.MaxHourHeight,
+                onClick = {
+                    onZoomStart()
+                    onZoom(hourHeight + TimelineGestureMath.ZoomStep)
+                    onStepHaptic()
+                },
+                modifier = Modifier.size(48.dp).semantics { contentDescription = "放大时间轴" },
+            ) {
+                Text("+", color = palette.accent, fontSize = 20.sp)
+            }
+            Column(
+                modifier = Modifier
+                    .size(width = 48.dp, height = 64.dp)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "时间轴缩放，向上拖动放大，向下拖动缩小"
+                        stateDescription = "${percent}%"
+                        progressBarRangeInfo = ProgressBarRangeInfo(
+                            hourHeight, TimelineGestureMath.MinHourHeight..TimelineGestureMath.MaxHourHeight,
+                        )
+                        if (enabled) setProgress { target ->
+                            if (!target.isFinite()) false else {
+                                onZoomStart()
+                                onZoom(TimelineGestureMath.zoomHeight(target))
+                                true
+                            }
+                        }
+                    }
+                    .pointerInput(enabled, density) {
+                        if (!enabled) return@pointerInput
+                        var dragHeight = currentHeight
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                dragHeight = currentHeight
+                                currentOnStart()
+                            },
+                            onVerticalDrag = { change, amount ->
+                                change.consume()
+                                dragHeight = TimelineGestureMath.zoomHeight(dragHeight - amount / density.density)
+                                currentOnZoom(dragHeight)
+                            },
+                        )
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("缩放", color = palette.textSecondary, fontSize = 10.sp)
+                Text(
+                    "${percent}%", color = palette.textPrimary,
+                    style = TextStyle(fontSize = 10.sp, fontFeatureSettings = "tnum"),
+                )
+                Box(Modifier.padding(top = 8.dp).size(width = 16.dp, height = 4.dp)
+                    .clip(CircleShape).background(palette.borderStrong))
+            }
+            IconButton(
+                enabled = enabled && hourHeight > TimelineGestureMath.MinHourHeight,
+                onClick = {
+                    onZoomStart()
+                    onZoom(hourHeight - TimelineGestureMath.ZoomStep)
+                    onStepHaptic()
+                },
+                modifier = Modifier.size(48.dp).semantics { contentDescription = "缩小时间轴" },
+            ) {
+                Text("−", color = palette.accent, fontSize = 20.sp)
             }
         }
     }
@@ -634,6 +840,7 @@ private fun TimelineMonthCornerBadge(
 
 @Composable
 private fun TimelineTimeAxis(
+    hourRowHeight: Dp,
     gridTopInset: Dp,
     totalGridHeight: Dp,
     bottomInset: Dp,
@@ -644,31 +851,22 @@ private fun TimelineTimeAxis(
     Box(
         modifier = modifier.verticalScroll(verticalScrollState, enabled = false),
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(gridTopInset + totalGridHeight + bottomInset),
         ) {
-            Spacer(modifier = Modifier.height(gridTopInset))
             for (hour in 0..23) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(HourRowHeight)
+                // Absolute offsets avoid accumulating 24 independently rounded row heights.
+                Text(
+                    text = "%02d:00".format(Locale.ROOT, hour),
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .offset(y = gridTopInset + hourRowHeight * hour)
                         .padding(top = 4.dp, end = 6.dp),
-                    contentAlignment = Alignment.TopEnd,
-                ) {
-                    Text(
-                        text = "%02d:00".format(Locale.ROOT, hour),
-                        color = palette.textSecondary,
-                        style = TextStyle(
-                            fontSize = 10.5.sp,
-                            fontFeatureSettings = "tnum",
-                        ),
-                    )
-                }
+                    color = palette.textSecondary,
+                    style = TextStyle(fontSize = 10.5.sp, fontFeatureSettings = "tnum"),
+                )
             }
-            Spacer(modifier = Modifier.height(bottomInset))
         }
     }
 }
@@ -684,6 +882,7 @@ private fun TimelineDayColumn(
     gridTopInset: Dp,
     totalGridHeight: Dp,
     bottomInset: Dp,
+    hourRowHeight: Dp,
     hourRowHeightPx: Float,
     nowMinutes: Int,
     navHeaderHeightPx: Float,
@@ -693,6 +892,7 @@ private fun TimelineDayColumn(
     onCreateAtHour: (LocalDate, Int) -> Unit,
     onCardClick: (String) -> Unit,
     blockDragState: TimelineBlockDragState,
+    canStartBlockDrag: () -> Boolean,
     onCancelPanFling: () -> Unit,
     onCommitBlockDrag: (String, LocalDate, Int) -> Unit,
     onDragStartHaptic: () -> Unit,
@@ -704,6 +904,7 @@ private fun TimelineDayColumn(
     val allDayCount = dayData.allDaySchedules.size
     val dow = shortWeekdayName(date.dayOfWeek)
     val currentOnCreateAtHour by rememberUpdatedState(onCreateAtHour)
+    val currentCanStartBlockDrag by rememberUpdatedState(canStartBlockDrag)
     val gridLineColor = palette.borderSubtle
 
     Box(
@@ -754,9 +955,9 @@ private fun TimelineDayColumn(
                 val isDraggedSource = blockDragState.isDragging &&
                     blockDragState.draggingBlock?.card?.id == block.card.id &&
                     blockDragState.sourceDate == date
-                val startY = (block.startMinutes / 60f) * HourRowHeight
+                val startY = (block.startMinutes / 60f) * hourRowHeight
                 val durationMin = (block.endMinutes - block.startMinutes).coerceAtLeast(24)
-                val blockHeight = ((durationMin / 60f) * HourRowHeight).coerceAtLeast(26.dp)
+                val blockHeight = ((durationMin / 60f) * hourRowHeight).coerceAtLeast(26.dp)
                 val colWidth = blockUsableWidth / block.columnCount
                 val offsetX = colWidth * block.columnIndex + 2.dp
                 val accentColor = parseHexColor(block.card.goalColorHex, palette.accent)
@@ -779,9 +980,10 @@ private fun TimelineDayColumn(
                             height = blockHeight - 2.dp,
                         )
                         .graphicsLayer { alpha = if (isDraggedSource) 0.25f else 1f }
-                        .pointerInput(block.card.id, date, hourRowHeightPx, dayColumnWidthPx) {
+                        .pointerInput(block.card.id, date, block.startMinutes, block.endMinutes, hourRowHeightPx, dayColumnWidthPx) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
+                                    if (!currentCanStartBlockDrag()) return@detectDragGesturesAfterLongPress
                                     onCancelPanFling()
                                     onDragStartHaptic()
                                     val duration = (block.endMinutes - block.startMinutes).coerceAtLeast(15)
@@ -860,7 +1062,7 @@ private fun TimelineDayColumn(
                             )
                             if (blockHeight >= 46.dp && block.card.timeLabel != null) {
                                 Text(
-                                    text = block.card.timeLabel,
+                                    text = block.card.timeLabel.orEmpty(),
                                     color = if (block.card.dto.done) palette.textDisabled else accentColor,
                                     style = TextStyle(
                                         fontSize = 10.sp,
@@ -880,8 +1082,8 @@ private fun TimelineDayColumn(
                 val previewStart = blockDragState.previewStartMinutes
                 val previewDuration = blockDragState.durationMinutes.coerceAtLeast(24)
                 val previewEnd = (previewStart + blockDragState.durationMinutes).coerceAtMost(24 * 60 - 1)
-                val ghostY = (previewStart / 60f) * HourRowHeight
-                val ghostHeight = ((previewDuration / 60f) * HourRowHeight).coerceAtLeast(26.dp)
+                val ghostY = (previewStart / 60f) * hourRowHeight
+                val ghostHeight = ((previewDuration / 60f) * hourRowHeight).coerceAtLeast(26.dp)
                 val ghostTimeLabel = "${formatMinutesClock(previewStart)} - ${formatMinutesClock(previewEnd)}"
 
                 Surface(
@@ -930,7 +1132,7 @@ private fun TimelineDayColumn(
 
             // 今天显示当前时刻线
             if (isToday) {
-                val nowY = (nowMinutes / 60f) * HourRowHeight
+                val nowY = (nowMinutes / 60f) * hourRowHeight
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
