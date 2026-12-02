@@ -2,6 +2,8 @@ package com.daynew.app.focus
 
 import com.daynew.sync.ScheduleDto
 import kotlinx.serialization.Serializable
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @Serializable
@@ -26,6 +28,9 @@ data class FocusSession(
     val running: Boolean = true,
     val expiryNotified: Boolean = false,
     val rebootPaused: Boolean = false,
+    val autoFollow: Boolean = false,
+    val startedEpochMs: Long = 0L,
+    val scheduleTimeRange: String? = null,
 ) {
     fun elapsedAt(nowElapsedMs: Long): Long = accumulatedMs +
         if (running) (nowElapsedMs - anchorElapsedMs).coerceAtLeast(0) else 0
@@ -33,6 +38,10 @@ data class FocusSession(
     fun isOvertime(nowElapsedMs: Long): Boolean = durationMs?.let { elapsedAt(nowElapsedMs) >= it } ?: false
 
     fun accepts(sessionId: String, expectedRevision: Long): Boolean = id == sessionId && revision == expectedRevision
+
+    fun withTitle(nextTitle: String): FocusSession = copy(
+        title = nextTitle.ifBlank { "自由专注" },
+    )
 
     fun pause(nowElapsedMs: Long): FocusSession = copy(
         revision = revision + 1,
@@ -90,9 +99,18 @@ data class FocusUiState(
     val elapsedMs: Long = 0,
     val notificationAllowed: Boolean = true,
     val exactAlarmAllowed: Boolean = true,
+    val promotedNotificationAllowed: Boolean = true,
     val notice: String? = null,
 ) {
     val overtime: Boolean get() = session?.durationMs?.let { elapsedMs >= it } ?: false
+    val isFreeMode: Boolean get() = session != null && session.task == null
+    val isCountdown: Boolean get() = session?.durationMs != null
+    val progress: Float
+        get() {
+            val duration = session?.durationMs ?: return 0f
+            if (duration <= 0L) return 0f
+            return (elapsedMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+        }
     val clockText: String get() {
         val duration = session?.durationMs
         val millis = if (duration == null) elapsedMs else if (overtime) elapsedMs - duration else duration - elapsedMs
@@ -101,6 +119,38 @@ data class FocusUiState(
         return if (seconds >= 3600) String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
         else String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
     }
+    val modeLabel: String
+        get() {
+            val s = session ?: return "空闲"
+            return when {
+                s.autoFollow -> if (overtime) "日程已到时" else "自动跟随日程"
+                s.task == null -> "自由专注 · 正计时"
+                s.durationMs != null -> if (overtime) "倒计时已结束" else "倒计时专注"
+                else -> "正计时专注"
+            }
+        }
+    val subStatusText: String
+        get() {
+            val s = session ?: return "时段日程到点自动计时，或随时开启自由专注"
+            if (!s.running) return "已暂停"
+            val duration = s.durationMs
+            if (overtime && duration != null) {
+                val overSec = ((elapsedMs - duration) / 1000L).coerceAtLeast(0L)
+                val overText = if (overSec >= 3600) {
+                    String.format(Locale.ROOT, "%d:%02d:%02d", overSec / 3600, overSec / 60 % 60, overSec % 60)
+                } else {
+                    String.format(Locale.ROOT, "%02d:%02d", overSec / 60, overSec % 60)
+                }
+                return "已超时 $overText"
+            }
+            if (s.autoFollow && !s.scheduleTimeRange.isNullOrBlank()) return s.scheduleTimeRange
+            if (duration != null) {
+                return "目标 ${((duration + FocusSession.MINUTE_MS - 1) / FocusSession.MINUTE_MS).coerceAtLeast(1)} 分钟"
+            }
+            val started = if (s.startedEpochMs > 0L) s.startedEpochMs else System.currentTimeMillis()
+            val hhmm = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(started))
+            return "开始于 $hhmm"
+        }
     val statusText: String get() = when {
         session == null -> "准备开始"
         !session.running -> if (overtime) "超时 · 已暂停" else "已暂停"

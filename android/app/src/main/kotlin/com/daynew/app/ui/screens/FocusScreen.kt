@@ -8,18 +8,26 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -27,6 +35,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,24 +48,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.daynew.app.focus.FocusAction
 import com.daynew.app.focus.FocusSession
 import com.daynew.app.focus.FocusUiState
+import com.daynew.app.ui.components.parseHexColor
+import com.daynew.app.ui.main.ScheduleCardUi
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.rememberDayNewHaptics
-import com.daynew.sync.ScheduleDto
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FocusScreen(
     state: FocusUiState,
-    tasks: List<ScheduleDto>,
-    onStart: (String?, Boolean, Int) -> Unit,
+    candidates: List<ScheduleCardUi>,
+    onStartFree: (String) -> Unit,
+    onStartTask: (String, Int?, Boolean) -> Unit,
+    onUpdateFreeTitle: (String) -> Unit,
+    onCompleteFreeToSchedule: (FocusSession) -> Unit,
     onAction: (String, Long, FocusAction) -> Unit,
     onRefreshPermissions: () -> Unit,
     modifier: Modifier = Modifier,
@@ -64,191 +80,566 @@ fun FocusScreen(
     val palette = LocalNordPalette.current
     val haptics = rememberDayNewHaptics()
     val context = LocalContext.current
-    var countdown by rememberSaveable { mutableStateOf(true) }
-    var minutesText by rememberSaveable { mutableStateOf("25") }
-    var selectedTaskId by rememberSaveable { mutableStateOf<String?>(null) }
-    var pickingTask by remember { mutableStateOf(false) }
+    var idleFreeTitle by rememberSaveable { mutableStateOf("") }
     var completing by remember { mutableStateOf<FocusSession?>(null) }
-    val selectedTask = tasks.firstOrNull { it.id == selectedTaskId }
-    val minutes = minutesText.toIntOrNull()
     val session = state.session
     val numbers = TextStyle(fontFeatureSettings = "tnum")
+
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         onRefreshPermissions()
     }
     LaunchedEffect(Unit) { onRefreshPermissions() }
 
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("一次，只做一件事", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        Text("到期只提醒，不会自动完成任务。", color = palette.textSecondary, fontSize = 14.sp)
+        Text(
+            text = "今日时段日程到点自动开始倒计时；不定时长的工作可随时开启自由正计时",
+            color = palette.textSecondary,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+        )
+
+        // 1. 主计时英雄卡（全面对齐 PC 端 FocusPageTemplate）
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(10.dp),
             color = palette.surface2,
             border = BorderStroke(1.dp, palette.borderSubtle),
             shadowElevation = 0.dp,
         ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (session == null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FocusButton("倒计时", modifier = Modifier.weight(1f), selected = countdown) { countdown = true }
-                        FocusButton("正计时", modifier = Modifier.weight(1f), selected = !countdown) { countdown = false }
+            if (session != null) {
+                var runningFreeTitle by remember(session.id) {
+                    mutableStateOf(
+                        if (session.title == "自由专注" || session.title == "自由正计时") "" else session.title,
+                    )
+                }
+                val dotColor = when {
+                    state.overtime -> palette.warning
+                    !session.running -> palette.textDisabled
+                    else -> palette.accent
+                }
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    // 状态胶囊 + 副状态
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(palette.surface3)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor),
+                            )
+                            Text(
+                                text = state.modeLabel,
+                                color = palette.textSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Text(
+                            text = state.subStatusText,
+                            color = if (state.overtime) palette.warning else palette.textSecondary,
+                            style = numbers.copy(fontSize = 12.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    OutlinedButton(
-                        onClick = { haptics.tap(); pickingTask = true },
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                    ) { Text(selectedTask?.title ?: if (countdown) "选择一个任务" else "自由正计时 · 可选择任务") }
-                    if (countdown) {
+
+                    // 标题区（自由模式支持直接输入更新标题）
+                    if (state.isFreeMode) {
                         OutlinedTextField(
-                            value = minutesText,
-                            onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) minutesText = it },
-                            label = { Text("专注分钟数（5–180）", style = numbers) },
-                            textStyle = numbers,
+                            value = runningFreeTitle,
+                            onValueChange = {
+                                runningFreeTitle = it
+                                onUpdateFreeTitle(it)
+                            },
+                            placeholder = {
+                                Text(
+                                    text = "输入正在做的事（可选，结束时将自动带入日程卡片）",
+                                    color = palette.textDisabled,
+                                    fontSize = 12.5.sp,
+                                )
+                            },
                             singleLine = true,
-                            isError = minutes == null || minutes !in 5..180,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            shape = RoundedCornerShape(6.dp),
+                            textStyle = TextStyle(
+                                color = palette.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = palette.surface1,
+                                unfocusedContainerColor = palette.surface1,
+                                focusedBorderColor = palette.accent,
+                                unfocusedBorderColor = palette.borderSubtle,
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                         )
+                    } else {
+                        Text(
+                            text = session.title,
+                            color = palette.textPrimary,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 26.sp,
+                        )
                     }
-                    FocusButton(
-                        text = if (countdown) "开始倒计时" else "开始正计时",
-                        selected = true,
-                        enabled = !countdown || (selectedTask != null && minutes != null && minutes in 5..180),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        onStart(selectedTask?.id, countdown, minutes ?: 25)
-                    }
-                    if (!countdown && selectedTask == null) {
-                        Text("自由计时结束后不创建任务。", color = palette.textSecondary, fontSize = 12.sp)
-                    }
-                } else {
-                    Text(session.title, color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    Text(state.statusText, color = if (state.overtime) palette.warning else palette.textSecondary)
+
+                    // 大号等宽数字时钟
                     Text(
-                        state.clockText,
-                        style = numbers.copy(fontSize = 48.sp, fontWeight = FontWeight.Medium),
-                        color = palette.textPrimary,
+                        text = if (state.overtime && state.isCountdown) "+${state.clockText}" else state.clockText,
+                        style = numbers.copy(fontSize = 46.sp, fontWeight = FontWeight.SemiBold),
+                        color = if (state.overtime) palette.warning else palette.textPrimary,
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     )
-                    session.durationMs?.let {
-                        Text("目标 ${it / FocusSession.MINUTE_MS} 分钟 · 超时不会停止计时", style = numbers, color = palette.textSecondary)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FocusButton(
-                            if (session.running) "暂停" else "继续",
-                            selected = true,
-                            modifier = Modifier.weight(1f),
+
+                    // 倒计时进度条
+                    if (state.isCountdown) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(palette.surface3),
                         ) {
-                            onAction(session.id, session.revision, if (session.running) FocusAction.PAUSE else FocusAction.RESUME)
-                        }
-                        if (session.durationMs != null) {
-                            FocusButton(
-                                "+5 分钟",
-                                enabled = session.durationMs < 180 * FocusSession.MINUTE_MS,
-                                modifier = Modifier.weight(1f),
-                            ) { onAction(session.id, session.revision, FocusAction.EXTEND) }
+                            if (state.progress > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(state.progress)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(if (state.overtime) palette.warning else palette.accent),
+                                )
+                            }
                         }
                     }
-                    FocusButton(
-                        if (session.task == null) "结束自由计时" else "停止计时（不完成任务）",
+
+                    // 操作条：暂停/继续、+5 分钟、标为完成/结束并存为日程、跳过/结束
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                    ) { onAction(session.id, session.revision, FocusAction.STOP) }
-                    if (session.task != null) {
-                        FocusButton("完成任务并结束", modifier = Modifier.fillMaxWidth()) { completing = session }
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FocusGhostButton(
+                            text = if (session.running) "暂停" else "继续",
+                            onClick = {
+                                haptics.tap()
+                                onAction(
+                                    session.id,
+                                    session.revision,
+                                    if (session.running) FocusAction.PAUSE else FocusAction.RESUME,
+                                )
+                            },
+                        )
+                        if (state.isCountdown) {
+                            FocusGhostButton(
+                                text = "+5 分钟",
+                                enabled = (session.durationMs ?: 0L) < 180 * FocusSession.MINUTE_MS,
+                                onClick = {
+                                    haptics.tap()
+                                    onAction(session.id, session.revision, FocusAction.EXTEND)
+                                },
+                            )
+                        }
+                        FocusPrimaryButton(
+                            text = if (state.isFreeMode) "结束并存为日程" else "标为完成",
+                            onClick = {
+                                if (state.isFreeMode) {
+                                    haptics.confirm()
+                                    onCompleteFreeToSchedule(session)
+                                } else {
+                                    haptics.tap()
+                                    completing = session
+                                }
+                            },
+                        )
+                        FocusSubtleTextButton(
+                            text = if (session.autoFollow) "跳过" else "结束",
+                            onClick = {
+                                haptics.tap()
+                                onAction(session.id, session.revision, FocusAction.STOP)
+                            },
+                        )
                     }
+
                     if (session.rebootPaused) {
                         Text(
-                            "设备已重启或无法确认启动标识，已暂停。仅保留上次操作时保存的累计时长，未估算中断期间的时间；可点击继续。",
+                            text = "设备已重启或无法确认启动标识，已暂停。仅保留上次操作时保存的累计时长，可点击「继续」。",
                             color = palette.warning,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
+            } else {
+                // 空闲状态：自由专注入口（对齐 PC 端空闲英雄卡）
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(palette.surface3)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "自由专注 · 正计时",
+                                color = palette.accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Text(
+                            text = "当前时段暂无自动跟随日程",
+                            color = palette.textSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
+
+                    Text(
+                        text = "想一口气完成一项不定时长的工作？直接开始正计时，结束时弹出日程卡片并自动保存为已完成。",
+                        color = palette.textSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+
+                    OutlinedTextField(
+                        value = idleFreeTitle,
+                        onValueChange = { idleFreeTitle = it },
+                        placeholder = {
+                            Text(
+                                text = "准备专注做什么？（可留空，结束时再填）",
+                                color = palette.textDisabled,
+                                fontSize = 13.sp,
+                            )
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(color = palette.textPrimary, fontSize = 14.sp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                haptics.tap()
+                                val title = idleFreeTitle
+                                idleFreeTitle = ""
+                                onStartFree(title)
+                            },
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = palette.surface1,
+                            unfocusedContainerColor = palette.surface1,
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.borderSubtle,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "00:00",
+                            style = numbers.copy(fontSize = 34.sp, fontWeight = FontWeight.SemiBold),
+                            color = palette.textDisabled,
+                        )
+                        FocusPrimaryButton(
+                            text = "开始自由专注",
+                            onClick = {
+                                haptics.tap()
+                                val title = idleFreeTitle
+                                idleFreeTitle = ""
+                                onStartFree(title)
+                            },
                         )
                     }
                 }
             }
         }
-        state.notice?.let { Text(it, color = palette.textSecondary, fontSize = 14.sp) }
-        if (!state.notificationAllowed) {
-            Text("专注通知未开启：计时不受影响，但后台到期不会弹出提醒。", color = palette.warning, fontSize = 14.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    FocusButton("允许通知", modifier = Modifier.weight(1f)) {
-                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
-                FocusButton("通知设置", modifier = Modifier.weight(1f)) {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                    }
-                }
-            }
-        }
-        if (!state.exactAlarmAllowed && (session?.durationMs != null || (session == null && countdown))) {
-            Text("未开启精确闹钟：将使用非精确闹钟，后台到期提醒可能延迟。", color = palette.warning, fontSize = 14.sp)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                FocusButton("精确闹钟设置") {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
-                    }
-                }
-            }
-        }
-    }
 
-    if (pickingTask) {
-        var query by remember { mutableStateOf("") }
-        val filtered = remember(tasks, query) { tasks.filter { it.title.contains(query, ignoreCase = true) } }
-        AlertDialog(
-            onDismissRequest = { pickingTask = false },
-            containerColor = palette.surface4,
-            shape = RoundedCornerShape(12.dp),
-            title = { Text("选择专注任务") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(query, { query = it }, label = { Text("搜索任务") }, singleLine = true)
-                    if (!countdown) {
-                        FocusButton("不关联任务 · 自由正计时", modifier = Modifier.fillMaxWidth()) {
-                            selectedTaskId = null
-                            pickingTask = false
+        // 2. 今日待专注日程（对齐 PC 端左列卡片 + 快选按钮）
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = palette.surface2,
+            border = BorderStroke(1.dp, palette.borderSubtle),
+            shadowElevation = 0.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "今日待专注日程",
+                        color = palette.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "${candidates.size} 项",
+                        color = palette.textSecondary,
+                        style = numbers.copy(fontSize = 12.sp),
+                    )
+                }
+
+                if (candidates.isEmpty()) {
+                    Text(
+                        text = "今天暂无未完成日程，可以直接在上方开启「自由专注」",
+                        color = palette.textSecondary,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                } else {
+                    candidates.forEach { card ->
+                        val hasRange = !card.dto.start.isNullOrBlank() && !card.dto.end.isNullOrBlank()
+                        val meta = listOfNotNull(
+                            card.timeLabel,
+                            card.goalTitle,
+                            card.tags.firstOrNull()?.name,
+                        ).joinToString(" · ")
+                        val goalColor = card.goalColorHex?.let { parseHexColor(it, palette.accent) }
+
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = palette.surface3,
+                            border = BorderStroke(1.dp, palette.borderSubtle),
+                            shadowElevation = 0.dp,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (goalColor != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(goalColor),
+                                                )
+                                            }
+                                            Text(
+                                                text = card.dto.title,
+                                                color = palette.textPrimary,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (meta.isNotBlank()) {
+                                            Text(
+                                                text = meta,
+                                                color = palette.textSecondary,
+                                                style = numbers.copy(fontSize = 11.5.sp),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+
+                                    if (hasRange) {
+                                        FocusQuickChipButton(
+                                            text = "开始专注",
+                                            accent = true,
+                                            enabled = session == null,
+                                            onClick = {
+                                                haptics.tap()
+                                                onStartTask(card.id, null, false)
+                                            },
+                                        )
+                                    }
+                                }
+
+                                if (!hasRange) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            FocusQuickChipButton(
+                                                text = "25分",
+                                                accent = false,
+                                                enabled = session == null,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    onStartTask(card.id, 25, false)
+                                                },
+                                            )
+                                            FocusQuickChipButton(
+                                                text = "45分",
+                                                accent = false,
+                                                enabled = session == null,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    onStartTask(card.id, 45, false)
+                                                },
+                                            )
+                                            FocusQuickChipButton(
+                                                text = "正计时",
+                                                accent = true,
+                                                enabled = session == null,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    onStartTask(card.id, null, true)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                    LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(filtered, key = { it.id }) { task ->
-                            OutlinedButton(
-                                onClick = { haptics.tap(); selectedTaskId = task.id; pickingTask = false },
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                            ) {
-                                Column(Modifier.fillMaxWidth()) {
-                                    Text(task.title, color = palette.textPrimary)
-                                    Text(
-                                        listOfNotNull(task.due ?: "不定日期", task.start).joinToString(" · "),
-                                        style = numbers.copy(fontSize = 12.sp),
-                                        color = palette.textSecondary,
+                }
+            }
+        }
+
+        // 3. 系统提示与权限引导区（通知 / 精确闹钟 / 灵动岛实时活动）
+        state.notice?.let {
+            Text(text = it, color = palette.textSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+        if (!state.notificationAllowed ||
+            !state.exactAlarmAllowed ||
+            (Build.VERSION.SDK_INT >= 36 && !state.promotedNotificationAllowed)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                color = palette.surface2,
+                border = BorderStroke(1.dp, palette.borderSubtle),
+                shadowElevation = 0.dp,
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "后台提醒与灵动岛权限",
+                        color = palette.textPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (!state.notificationAllowed) {
+                        Text(
+                            text = "通知未开启：计时不受影响，但无法显示后台提醒与灵动岛实时计时。",
+                            color = palette.warning,
+                            fontSize = 12.5.sp,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                FocusGhostButton("允许通知", modifier = Modifier.weight(1f)) {
+                                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
+                            FocusGhostButton("通知设置", modifier = Modifier.weight(1f)) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                                     )
                                 }
                             }
                         }
-                        if (filtered.isEmpty()) item { Text("没有匹配的待办任务", color = palette.textSecondary) }
+                    }
+                    if (Build.VERSION.SDK_INT >= 36 && !state.promotedNotificationAllowed) {
+                        Text(
+                            text = "实时活动（灵动岛）尚未授权：开启后专注计时可在状态栏胶囊中实时显示。",
+                            color = palette.textSecondary,
+                            fontSize = 12.5.sp,
+                        )
+                        FocusGhostButton("开启实时活动权限") {
+                            val openedPromotion = runCatching {
+                                context.startActivity(
+                                    Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                                )
+                            }.isSuccess
+                            if (!openedPromotion) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (!state.exactAlarmAllowed) {
+                        Text(
+                            text = "精确闹钟未授权：后台倒计时到期提醒可能略有延迟。",
+                            color = palette.warning,
+                            fontSize = 12.5.sp,
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            FocusGhostButton("精确闹钟设置") {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                            Uri.parse("package:${context.packageName}"),
+                                        ),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { pickingTask = false }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("取消") }
-            },
-        )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
     }
+
     completing?.let { target ->
         AlertDialog(
             onDismissRequest = { completing = null },
             containerColor = palette.surface4,
             shape = RoundedCornerShape(12.dp),
             title = { Text("完成这次任务？") },
-            text = { Text("将完成「${target.title}」并结束计时。重复任务会推进到下一期；只想结束专注请使用“停止计时”。") },
+            text = { Text("将完成「${target.title}」并结束计时。重复任务会推进到下一期；只想结束专注请使用“结束”。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -258,34 +649,106 @@ fun FocusScreen(
                         completing = null
                     },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) { Text("完成任务") }
+                ) { Text("标为完成") }
             },
             dismissButton = {
-                TextButton(onClick = { completing = null }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("取消") }
+                TextButton(
+                    onClick = { completing = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) { Text("取消") }
             },
         )
     }
 }
 
 @Composable
-private fun FocusButton(
+private fun FocusPrimaryButton(
     text: String,
     modifier: Modifier = Modifier,
-    selected: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val palette = LocalNordPalette.current
-    val haptics = rememberDayNewHaptics()
     Button(
-        onClick = { haptics.tap(); onClick() },
+        onClick = onClick,
         enabled = enabled,
-        modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        modifier = modifier.defaultMinSize(minHeight = 40.dp),
         shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, if (selected) palette.accent else palette.borderSubtle),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) palette.accent else palette.surface3,
-            contentColor = if (selected) palette.onAccent else palette.textPrimary,
+            containerColor = palette.accent,
+            contentColor = palette.onAccent,
         ),
-    ) { Text(text, style = TextStyle(fontFeatureSettings = "tnum")) }
+    ) {
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(fontFeatureSettings = "tnum"))
+    }
+}
+
+@Composable
+private fun FocusGhostButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val palette = LocalNordPalette.current
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.defaultMinSize(minHeight = 40.dp),
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, palette.borderSubtle),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = palette.surface3,
+            contentColor = palette.textPrimary,
+        ),
+    ) {
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, style = TextStyle(fontFeatureSettings = "tnum"))
+    }
+}
+
+@Composable
+private fun FocusSubtleTextButton(
+    text: String,
+    onClick: () -> Unit,
+) {
+    val palette = LocalNordPalette.current
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+        shape = RoundedCornerShape(6.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(text, color = palette.textSecondary, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun FocusQuickChipButton(
+    text: String,
+    accent: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = LocalNordPalette.current
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.defaultMinSize(minHeight = 34.dp),
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, palette.borderSubtle),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = palette.surface2,
+            contentColor = if (accent) palette.accent else palette.textPrimary,
+        ),
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
+    }
 }

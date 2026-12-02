@@ -19,6 +19,7 @@ import com.daynew.app.data.UiPreferencesStore
 import com.daynew.app.data.computeTimelineOverlapLayout
 import com.daynew.app.focus.FocusAction
 import com.daynew.app.focus.FocusController
+import com.daynew.app.focus.FocusSession
 import com.daynew.app.focus.FocusUiState
 import com.daynew.app.sync.SyncCoordinator
 import com.daynew.app.sync.SyncExecutionResult
@@ -43,8 +44,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.io.OutputStream
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
 
@@ -63,8 +66,9 @@ enum class AppPage(val title: String) {
 enum class BottomTab(val title: String, val page: AppPage) {
     OVERVIEW("概览", AppPage.OVERVIEW),
     TIMELINE("视图", AppPage.TIMELINE),
-    EISENHOWER("艾森豪威尔看板", AppPage.EISENHOWER),
-    GOALS("目标", AppPage.GOALS),
+    FOCUS("专注", AppPage.FOCUS),
+    EISENHOWER("四象限", AppPage.EISENHOWER),
+    DEADLINES("截止日期", AppPage.DEADLINES),
 }
 
 enum class TagPageSection(val title: String) {
@@ -206,6 +210,7 @@ data class DayNewUiState(
     val pendingImportPreview: ImportPackagePreview? = null,
     val focus: FocusUiState = FocusUiState(),
     val focusTasks: List<ScheduleDto> = emptyList(),
+    val focusCandidateCards: List<ScheduleCardUi> = emptyList(),
 ) {
     val selectedBottomTab: BottomTab?
         get() = BottomTab.entries.firstOrNull { it.page == selectedPage }
@@ -283,6 +288,59 @@ class MainScreenViewModel(
 
     fun startFocus(taskId: String?, countdown: Boolean, minutes: Int) {
         focusController?.start(taskId, countdown, minutes)
+    }
+
+    fun startFreeFocus(title: String) {
+        focusController?.startFreeFocus(title)
+    }
+
+    fun startTaskFocus(taskId: String, minutes: Int?, stopwatch: Boolean) {
+        focusController?.startTaskFocus(taskId, minutes, stopwatch)
+    }
+
+    fun updateFocusTitle(title: String) {
+        focusController?.updateFreeTitle(title)
+    }
+
+    fun completeFreeFocusToSchedule(session: FocusSession) {
+        val endDt = nowProvider()
+        val startDt = if (session.startedEpochMs > 0L) {
+            Instant.ofEpochMilli(session.startedEpochMs).atZone(ZoneId.systemDefault()).toLocalDateTime()
+        } else {
+            endDt.minusMinutes(1)
+        }
+        val date = startDt.toLocalDate()
+        var startMin = (startDt.hour * 60 + startDt.minute).coerceIn(0, 24 * 60 - 2)
+        var endMin = if (endDt.toLocalDate() == date) {
+            (endDt.hour * 60 + endDt.minute).coerceAtMost(24 * 60 - 1)
+        } else {
+            24 * 60 - 1
+        }
+        if (endMin <= startMin) {
+            endMin = (startMin + 1).coerceAtMost(24 * 60 - 1)
+            if (endMin <= startMin) startMin = (endMin - 1).coerceAtLeast(0)
+        }
+        val startText = "%02d:%02d".format(Locale.ROOT, startMin / 60, startMin % 60)
+        val endText = "%02d:%02d".format(Locale.ROOT, endMin / 60, endMin % 60)
+        val prefillTitle = if (session.title == "自由专注" || session.title == "自由正计时") "" else session.title
+
+        focusController?.act(session.id, session.revision, FocusAction.STOP)
+        controlsFlow.update {
+            it.copy(
+                draft = ScheduleDraft(
+                    createTitle = "自由专注转存日程",
+                    title = prefillTitle,
+                    lane = LaneKind.TODAY,
+                    initialLane = LaneKind.TODAY,
+                    hasDueDate = true,
+                    useExactDate = true,
+                    dueDate = date,
+                    startText = startText,
+                    endText = endText,
+                    markDoneOnSave = true,
+                )
+            )
+        }
     }
 
     fun focusAction(sessionId: String, revision: Long, action: FocusAction) {
@@ -466,6 +524,9 @@ class MainScreenViewModel(
         val draft = controlsFlow.value.draft ?: return
         val now = nowProvider()
         val saved = repository.upsertSchedule(draft, now)
+        if (draft.markDoneOnSave && !saved.done) {
+            repository.toggleDone(saved.id, now)
+        }
         val nextLane = LaneRules.laneFor(saved, now)
         val savedDate = DeadlineRules.parseDue(saved.due).date
         controlsFlow.update { state ->
@@ -475,7 +536,13 @@ class MainScreenViewModel(
                 timelineDate = if (state.page == AppPage.TIMELINE && savedDate != null) savedDate else state.timelineDate,
             )
         }
-        showToast(if (draft.id == null) "已新建「${saved.title}」" else "已保存「${saved.title}」")
+        showToast(
+            when {
+                draft.markDoneOnSave -> "已保存并完成「${saved.title}」"
+                draft.id == null -> "已新建「${saved.title}」"
+                else -> "已保存「${saved.title}」"
+            }
+        )
     }
 
     fun deleteEditing() {
@@ -1024,8 +1091,20 @@ class MainScreenViewModel(
             )
         }
 
+        val focusCandidateCards = activeSchedules
+            .asSequence()
+            .filter { !it.done && DeadlineRules.parseDue(it.due).date == today }
+            .sortedWith(
+                compareBy<ScheduleDto> { it.start.isNullOrBlank() }
+                    .thenBy { it.start ?: "99:99" }
+                    .thenBy { it.order }
+            )
+            .mapNotNull { cardById[it.id] }
+            .toList()
+
         return DayNewUiState(
             focusTasks = activeSchedules.filter { !it.done }.sortedWith(compareBy({ it.due ?: "9999" }, { it.order })),
+            focusCandidateCards = focusCandidateCards,
             selectedPage = controls.page,
             selectedTagSection = controls.tagSection,
             selectedLane = controls.lane,

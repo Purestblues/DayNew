@@ -73,4 +73,24 @@ class TimelineGestureMathTest {
         assertEquals(1003f, back, 0.001f)
         assertEquals(0f, TimelineGestureMath.anchoredScroll(0f, 0f, 180f), 0f)
     }
+
+    @Test fun pinchZoomScalesFromStartHeightAndClamps() {
+        assertEquals(112f, TimelineGestureMath.pinchZoomHeight(56f, 100f, 200f), 0.001f)
+        assertEquals(42f, TimelineGestureMath.pinchZoomHeight(56f, 200f, 150f), 0.001f)
+        assertEquals(180f, TimelineGestureMath.pinchZoomHeight(100f, 100f, 500f), 0.001f)
+        assertEquals(36f, TimelineGestureMath.pinchZoomHeight(56f, 200f, 20f), 0.001f)
+        assertEquals(56f, TimelineGestureMath.pinchZoomHeight(56f, 0f, 150f), 0.001f)
+        assertEquals(56f, TimelineGestureMath.pinchZoomHeight(56f, 100f, 0f), 0.001f)
+    }
+
+    @Test fun zoomFractionAndHeightRoundTripAcrossRange() {
+        assertEquals(0f, TimelineGestureMath.zoomFraction(20f), 0.0001f)
+        assertEquals(1f, TimelineGestureMath.zoomFraction(250f), 0.0001f)
+        assertEquals(36f, TimelineGestureMath.heightFromZoomFraction(-0.5f), 0.0001f)
+        assertEquals(180f, TimelineGestureMath.heightFromZoomFraction(1.5f), 0.0001f)
+        for (h in listOf(36f, 56f, 92f, 140f, 180f)) {
+            val f = TimelineGestureMath.zoomFraction(h)
+            assertEquals(h, TimelineGestureMath.heightFromZoomFraction(f), 0.001f)
+        }
+    }
 }

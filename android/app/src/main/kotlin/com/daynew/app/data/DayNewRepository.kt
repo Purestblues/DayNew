@@ -54,6 +54,7 @@ data class ScheduleDraft(
     val tagIds: List<String> = emptyList(),
     val personIds: List<String> = emptyList(),
     val locationIds: List<String> = emptyList(),
+    val markDoneOnSave: Boolean = false,
 )
 
 data class GoalDraft(

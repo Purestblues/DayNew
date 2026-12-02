@@ -437,6 +437,28 @@ object DayNewIcons {
         }
     }
 
+    val Focus: ImageVector by lazy {
+        vector("Focus") {
+            path(
+                stroke = StrokeBrush,
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(9.5f, 3f)
+                lineTo(14.5f, 3f)
+                moveTo(12f, 3f)
+                lineTo(12f, 5.5f)
+                moveTo(12f, 21f)
+                arcTo(7.5f, 7.5f, 0f, true, true, 12f, 6f)
+                arcTo(7.5f, 7.5f, 0f, true, true, 12f, 21f)
+                close()
+                moveTo(12f, 13.5f)
+                lineTo(15.2f, 10.3f)
+            }
+        }
+    }
+
     private inline fun vector(
         name: String,
         block: ImageVector.Builder.() -> Unit,

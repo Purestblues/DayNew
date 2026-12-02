@@ -5,7 +5,12 @@ import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.rememberSplineBasedDecay
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -15,7 +20,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +69,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -98,6 +103,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -110,6 +116,7 @@ import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private data class TimelineZoomAnchor(val hour: Float, val screenOffset: Float)
@@ -256,6 +263,23 @@ fun TimelineScreen(
     var zoomAnchor by remember { mutableStateOf<TimelineZoomAnchor?>(null) }
     var suppressBlockDrag by remember { mutableStateOf(false) }
     val blockDragState = remember { TimelineBlockDragState() }
+    var zoomPillVisible by remember { mutableStateOf(false) }
+    var zoomPillHideToken by remember { mutableIntStateOf(0) }
+
+    fun showZoomPill() {
+        zoomPillVisible = true
+        zoomPillHideToken += 1
+    }
+
+    LaunchedEffect(Unit) {
+        showZoomPill()
+    }
+
+    LaunchedEffect(zoomPillVisible, zoomPillHideToken) {
+        if (!zoomPillVisible) return@LaunchedEffect
+        delay(5_000L)
+        zoomPillVisible = false
+    }
 
     fun cancelMotion() {
         activeMotionJob?.cancel()
@@ -296,6 +320,10 @@ fun TimelineScreen(
 
     val navHeaderHeightPx = remember(density) { with(density) { TimelineTopNavBarHeight.toPx() } }
     val gridTopInset = topChromeMaxHeightDp + TimelineTopNavBarHeight + DayHeaderHeight
+    val currentHourHeight by rememberUpdatedState(hourHeight)
+    val currentHourRowHeightPx by rememberUpdatedState(hourRowHeightPx)
+    val currentGridTopInsetPx = with(density) { gridTopInset.toPx() }
+    val latestGridTopInsetPx by rememberUpdatedState(currentGridTopInsetPx)
 
     LaunchedEffect(hourRowHeightPx, zoomAnchor, gridTopInset, bottomChromeMaxHeightDp) {
         val anchor = zoomAnchor ?: return@LaunchedEffect
@@ -312,7 +340,8 @@ fun TimelineScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().pointerInput(daysListState, verticalScrollState) {
-        // Initial pass runs before child clicks/long presses. A stop-fling touch cannot open a card.
+        // Initial pass runs before child clicks/long presses. A stop-fling touch cannot open a card,
+        // and two-finger gestures drive continuous pinch-zoom anchored at the pinch centroid.
         awaitEachGesture {
             var released = false
             try {
@@ -328,17 +357,58 @@ fun TimelineScreen(
                 }
                 if (wasMoving) down.consume()
                 var multiTouch = false
+                var pinchPairIds: Set<PointerId>? = null
+                var pinchStartSpan = 0f
+                var pinchStartHeight = currentHourHeight
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    multiTouch = multiTouch || event.changes.count { it.pressed } > 1
-                    if (multiTouch) {
+                    val pressedChanges = event.changes.filter { it.pressed }
+                    if (pressedChanges.size >= 2) {
+                        multiTouch = true
+                        suppressBlockDrag = true
+                        showZoomPill()
+                        cancelMotion()
+                        blockDragState.reset()
+                        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            daysListState.stopScroll(MutatePriority.UserInput)
+                            verticalScrollState.stopScroll(MutatePriority.UserInput)
+                        }
+                        val p0 = pressedChanges[0]
+                        val p1 = pressedChanges[1]
+                        val pairIds = setOf(p0.id, p1.id)
+                        val span = hypot(p1.position.x - p0.position.x, p1.position.y - p0.position.y)
+                        val centroidY = (p0.position.y + p1.position.y) * 0.5f
+                        if (pinchPairIds != pairIds) {
+                            if (span > 10f) {
+                                pinchPairIds = pairIds
+                                pinchStartSpan = span
+                                pinchStartHeight = currentHourHeight
+                                val screenOffset = centroidY - latestGridTopInsetPx
+                                zoomAnchor = TimelineZoomAnchor(
+                                    TimelineGestureMath.anchorHour(
+                                        verticalScrollState.value.toFloat(),
+                                        screenOffset,
+                                        currentHourRowHeightPx,
+                                    ),
+                                    screenOffset,
+                                )
+                            }
+                        } else if (pinchStartSpan > 10f && span > 10f) {
+                            hourHeight = TimelineGestureMath.pinchZoomHeight(
+                                pinchStartHeight,
+                                pinchStartSpan,
+                                span,
+                            )
+                        }
+                        event.changes.forEach { it.consume() }
+                    } else if (multiTouch) {
+                        pinchPairIds = null
                         suppressBlockDrag = true
                         cancelMotion()
-                        zoomAnchor = null
                         blockDragState.reset()
                         event.changes.forEach { it.consume() }
                     }
-                    released = event.changes.none { it.pressed }
+                    released = pressedChanges.isEmpty()
                 } while (!released)
             } finally {
                 if (!released) {
@@ -500,16 +570,26 @@ fun TimelineScreen(
             }
         }
 
-        TimelineZoomPill(
-            hourHeight = hourHeight,
-            enabled = !blockDragState.isDragging,
-            onZoomStart = { beginZoom() },
-            onZoom = { next ->
-                if (zoomAnchor != null) hourHeight = TimelineGestureMath.zoomHeight(next)
-            },
-            onStepHaptic = { haptics.tick() },
+        AnimatedVisibility(
+            visible = zoomPillVisible,
+            enter = fadeIn(tween(150)) + slideInHorizontally(tween(150)) { it / 2 },
+            exit = fadeOut(tween(180)) + slideOutHorizontally(tween(180)) { it / 2 },
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).zIndex(6f),
-        )
+        ) {
+            TimelineZoomPill(
+                hourHeight = hourHeight,
+                enabled = !blockDragState.isDragging,
+                onZoomStart = {
+                    showZoomPill()
+                    beginZoom()
+                },
+                onZoom = { next ->
+                    showZoomPill()
+                    if (zoomAnchor != null) hourHeight = TimelineGestureMath.zoomHeight(next)
+                },
+                onStepHaptic = { haptics.tick() },
+            )
+        }
 
         // 中层：左侧月份角标（跟随顶栏收起/展开同步平移）
         TimelineMonthCornerBadge(
@@ -633,10 +713,19 @@ private fun TimelineZoomPill(
 ) {
     val palette = LocalNordPalette.current
     val density = LocalDensity.current
-    val currentHeight by rememberUpdatedState(hourHeight)
     val currentOnStart by rememberUpdatedState(onZoomStart)
     val currentOnZoom by rememberUpdatedState(onZoom)
+    val currentOnStepHaptic by rememberUpdatedState(onStepHaptic)
     val percent = (hourHeight / TimelineGestureMath.DefaultHourHeight * 100).roundToInt()
+    val fraction = TimelineGestureMath.zoomFraction(hourHeight)
+    val defaultFraction = remember {
+        TimelineGestureMath.zoomFraction(TimelineGestureMath.DefaultHourHeight)
+    }
+    val trackZoneHeight = 140.dp
+    val trackHeight = 120.dp
+    val trackPad = (trackZoneHeight - trackHeight) / 2
+    val thumbHeight = 10.dp
+
     Surface(
         modifier = modifier.width(48.dp),
         shape = CircleShape,
@@ -644,7 +733,10 @@ private fun TimelineZoomPill(
         border = BorderStroke(1.dp, palette.borderSubtle),
         shadowElevation = 0.dp,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = Modifier.padding(vertical = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             IconButton(
                 enabled = enabled && hourHeight < TimelineGestureMath.MaxHourHeight,
                 onClick = {
@@ -652,15 +744,26 @@ private fun TimelineZoomPill(
                     onZoom(hourHeight + TimelineGestureMath.ZoomStep)
                     onStepHaptic()
                 },
-                modifier = Modifier.size(48.dp).semantics { contentDescription = "放大时间轴" },
+                modifier = Modifier
+                    .size(width = 48.dp, height = 42.dp)
+                    .semantics { contentDescription = "放大时间轴" },
             ) {
                 Text("+", color = palette.accent, fontSize = 20.sp)
             }
-            Column(
+            Text(
+                text = "${percent}%",
+                color = palette.textPrimary,
+                style = TextStyle(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
+            )
+            Box(
                 modifier = Modifier
-                    .size(width = 48.dp, height = 64.dp)
+                    .size(width = 48.dp, height = trackZoneHeight)
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "时间轴缩放，向上拖动放大，向下拖动缩小"
+                        contentDescription = "时间轴缩放滑块，向上拖动或点按上方放大，向下缩小"
                         stateDescription = "${percent}%"
                         progressBarRangeInfo = ProgressBarRangeInfo(
                             hourHeight, TimelineGestureMath.MinHourHeight..TimelineGestureMath.MaxHourHeight,
@@ -675,29 +778,79 @@ private fun TimelineZoomPill(
                     }
                     .pointerInput(enabled, density) {
                         if (!enabled) return@pointerInput
-                        var dragHeight = currentHeight
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                dragHeight = currentHeight
-                                currentOnStart()
-                            },
-                            onVerticalDrag = { change, amount ->
-                                change.consume()
-                                dragHeight = TimelineGestureMath.zoomHeight(dragHeight - amount / density.density)
-                                currentOnZoom(dragHeight)
-                            },
-                        )
+                        val padPx = with(density) { trackPad.toPx() }
+                        val trackPx = with(density) { trackHeight.toPx() }.coerceAtLeast(1f)
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            currentOnStart()
+                            fun updateFromY(y: Float): Float {
+                                val nextFraction = (1f - (y - padPx) / trackPx).coerceIn(0f, 1f)
+                                val nextHeight = TimelineGestureMath.heightFromZoomFraction(nextFraction)
+                                currentOnZoom(nextHeight)
+                                return nextHeight
+                            }
+                            updateFromY(down.position.y)
+                            currentOnStepHaptic()
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                if (change.positionChange() != Offset.Zero) {
+                                    change.consume()
+                                    updateFromY(change.position.y)
+                                }
+                            }
+                        }
                     },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
             ) {
-                Text("缩放", color = palette.textSecondary, fontSize = 10.sp)
-                Text(
-                    "${percent}%", color = palette.textPrimary,
-                    style = TextStyle(fontSize = 10.sp, fontFeatureSettings = "tnum"),
+                // 轨道底槽 + 底部已填充段 + 100% 基准刻度线
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(width = 24.dp, height = trackHeight),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .width(4.dp)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(palette.surface3)
+                            .border(0.5.dp, palette.borderSubtle, CircleShape),
+                    )
+                    if (fraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .width(4.dp)
+                                .height(trackHeight * fraction)
+                                .clip(CircleShape)
+                                .background(palette.accent.copy(alpha = 0.55f)),
+                        )
+                    }
+                    // 默认 100% 刻度短线（方便双指捏合或滑动后快速对齐标准比例）
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .offset(y = -(trackHeight * defaultFraction - 0.75.dp))
+                            .width(12.dp)
+                            .height(1.5.dp)
+                            .clip(CircleShape)
+                            .background(palette.borderStrong),
+                    )
+                }
+                // 当前缩放比例滑块指示器
+                val thumbTopOffset = trackPad + trackHeight * (1f - fraction) - thumbHeight / 2
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset(y = thumbTopOffset)
+                        .size(width = 22.dp, height = thumbHeight)
+                        .clip(CircleShape)
+                        .background(palette.accent)
+                        .border(1.5.dp, palette.surface1, CircleShape),
                 )
-                Box(Modifier.padding(top = 8.dp).size(width = 16.dp, height = 4.dp)
-                    .clip(CircleShape).background(palette.borderStrong))
             }
             IconButton(
                 enabled = enabled && hourHeight > TimelineGestureMath.MinHourHeight,
@@ -706,7 +859,9 @@ private fun TimelineZoomPill(
                     onZoom(hourHeight - TimelineGestureMath.ZoomStep)
                     onStepHaptic()
                 },
-                modifier = Modifier.size(48.dp).semantics { contentDescription = "缩小时间轴" },
+                modifier = Modifier
+                    .size(width = 48.dp, height = 42.dp)
+                    .semantics { contentDescription = "缩小时间轴" },
             ) {
                 Text("−", color = palette.accent, fontSize = 20.sp)
             }

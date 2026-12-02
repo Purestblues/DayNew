@@ -149,10 +149,25 @@ class MainScreenViewModelTest {
         assertEquals(AppPage.OVERVIEW, vm.uiState.value.selectedPage)
         assertEquals(BottomTab.OVERVIEW, vm.uiState.value.selectedBottomTab)
 
+        vm.selectTab(BottomTab.FOCUS)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(AppPage.FOCUS, vm.uiState.value.selectedPage)
+        assertEquals(BottomTab.FOCUS, vm.uiState.value.selectedBottomTab)
+
         vm.selectTab(BottomTab.EISENHOWER)
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(AppPage.EISENHOWER, vm.uiState.value.selectedPage)
         assertEquals(BottomTab.EISENHOWER, vm.uiState.value.selectedBottomTab)
+
+        vm.selectTab(BottomTab.DEADLINES)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(AppPage.DEADLINES, vm.uiState.value.selectedPage)
+        assertEquals(BottomTab.DEADLINES, vm.uiState.value.selectedBottomTab)
+
+        vm.selectPage(AppPage.GOALS)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(AppPage.GOALS, vm.uiState.value.selectedPage)
+        assertEquals(null, vm.uiState.value.selectedBottomTab)
 
         vm.selectPage(AppPage.TAGS)
         testDispatcher.scheduler.advanceUntilIdle()

@@ -123,6 +123,7 @@ import com.daynew.app.ui.components.TagEditorSheet
 import com.daynew.app.ui.screens.DeadlinesScreen
 import com.daynew.app.ui.screens.EisenhowerScreen
 import com.daynew.app.focus.FocusAction
+import com.daynew.app.focus.FocusSession
 import com.daynew.app.ui.screens.FocusScreen
 import com.daynew.app.ui.screens.FutureScreen
 import com.daynew.app.ui.screens.GoalsScreen
@@ -251,6 +252,10 @@ fun DayNewAppScreen(
             onDismissImportPreview = viewModel::dismissImportPreview,
             onShowToast = viewModel::showToastMessage,
             onStartFocus = viewModel::startFocus,
+            onStartFreeFocus = viewModel::startFreeFocus,
+            onStartTaskFocus = viewModel::startTaskFocus,
+            onUpdateFocusTitle = viewModel::updateFocusTitle,
+            onCompleteFreeFocusToSchedule = viewModel::completeFreeFocusToSchedule,
             onFocusAction = viewModel::focusAction,
             modifier = modifier,
         )
@@ -319,6 +324,10 @@ internal fun MainScreenContent(
     onDismissImportPreview: () -> Unit = {},
     onShowToast: (String) -> Unit = {},
     onStartFocus: (String?, Boolean, Int) -> Unit = { _, _, _ -> },
+    onStartFreeFocus: (String) -> Unit = {},
+    onStartTaskFocus: (String, Int?, Boolean) -> Unit = { _, _, _ -> },
+    onUpdateFocusTitle: (String) -> Unit = {},
+    onCompleteFreeFocusToSchedule: (FocusSession) -> Unit = {},
     onFocusAction: (String, Long, FocusAction) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
@@ -440,22 +449,12 @@ internal fun MainScreenContent(
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         DockMenuRow(
-                            title = AppPage.FOCUS.title,
-                            subtitle = if (uiState.focus.session != null) "${uiState.focus.statusText} · ${uiState.focus.clockText}" else "倒计时 · 正计时",
-                            icon = DayNewIcons.Goals,
-                            selected = uiState.selectedPage == AppPage.FOCUS,
-                            onClick = {
-                                onSelectPage(AppPage.FOCUS)
-                                coroutineScope.launch { drawerState.close() }
-                            },
-                        )
-                        DockMenuRow(
-                            title = AppPage.DEADLINES.title,
+                            title = AppPage.GOALS.title,
                             subtitle = null,
-                            icon = DayNewIcons.Deadline,
-                            selected = uiState.selectedPage == AppPage.DEADLINES,
+                            icon = DayNewIcons.Goals,
+                            selected = uiState.selectedPage == AppPage.GOALS,
                             onClick = {
-                                onSelectPage(AppPage.DEADLINES)
+                                onSelectPage(AppPage.GOALS)
                                 coroutineScope.launch { drawerState.close() }
                             },
                         )
@@ -630,8 +629,11 @@ internal fun MainScreenContent(
                         AppPage.FOCUS -> {
                             FocusScreen(
                                 state = uiState.focus,
-                                tasks = uiState.focusTasks,
-                                onStart = onStartFocus,
+                                candidates = uiState.focusCandidateCards,
+                                onStartFree = onStartFreeFocus,
+                                onStartTask = onStartTaskFocus,
+                                onUpdateFreeTitle = onUpdateFocusTitle,
+                                onCompleteFreeToSchedule = onCompleteFreeFocusToSchedule,
                                 onAction = onFocusAction,
                                 onRefreshPermissions = onRefreshPermissions,
                             )
@@ -838,14 +840,16 @@ internal fun MainScreenContent(
                             val icon = when (tab) {
                                 BottomTab.OVERVIEW -> DayNewIcons.Overview
                                 BottomTab.TIMELINE -> DayNewIcons.Timeline
+                                BottomTab.FOCUS -> DayNewIcons.Focus
                                 BottomTab.EISENHOWER -> DayNewIcons.Catalog
-                                BottomTab.GOALS -> DayNewIcons.Goals
+                                BottomTab.DEADLINES -> DayNewIcons.Deadline
                             }
                             val overdueCount = if (tab == BottomTab.OVERVIEW) {
                                 uiState.lanePendingCounts[LaneKind.OVERDUE] ?: 0
                             } else {
                                 0
                             }
+                            val hasActiveFocus = tab == BottomTab.FOCUS && uiState.focus.session != null
                             val isSelected = uiState.selectedPage == tab.page
                             NavigationBarItem(
                                 selected = isSelected,
@@ -879,6 +883,18 @@ internal fun MainScreenContent(
                                                 modifier = Modifier.size(21.dp),
                                             )
                                         }
+                                    } else if (hasActiveFocus) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(containerColor = palette.accent)
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = tab.title,
+                                                modifier = Modifier.size(21.dp),
+                                            )
+                                        }
                                     } else {
                                         Icon(
                                             imageVector = icon,
@@ -890,7 +906,7 @@ internal fun MainScreenContent(
                                 label = {
                                     Text(
                                         text = tab.title,
-                                        fontSize = if (tab == BottomTab.EISENHOWER) 10.sp else 11.sp,
+                                        fontSize = 11.sp,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis,

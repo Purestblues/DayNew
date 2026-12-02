@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
 import com.daynew.app.data.DayNewRepository
+import com.daynew.sync.DeadlineRules
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -15,6 +16,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalTime
 import java.util.UUID
 
 /** One application-owned session. UI ticks render a clock; they never advance or persist it. */
@@ -31,6 +35,7 @@ class FocusController(
     private val mutex = Mutex()
     private var initialized = false
     private var session: FocusSession? = null
+    private var dismissedAutoKey: Triple<String, String?, String?>? = null
     private var notice: String? = null
     private var alarmHint: String? = null
     private val _state = MutableStateFlow(FocusUiState())
@@ -44,6 +49,7 @@ class FocusController(
                 serialized {
                     initialize()
                     validateTask()
+                    tryAutoFollow()
                     publish()
                 }
             }
@@ -54,6 +60,8 @@ class FocusController(
                 serialized {
                     initialize()
                     reconcileExpiry()
+                    tryAutoFollow()
+                    if (session?.running == true) alarm.syncLiveNotification(session)
                     publish()
                 }
             }
@@ -61,30 +69,112 @@ class FocusController(
     }
 
     fun start(taskId: String?, countdown: Boolean, minutes: Int) {
+        if (taskId == null) {
+            startFreeFocus("")
+        } else {
+            startTaskFocus(taskId, customMinutes = if (countdown) minutes else null, stopwatch = !countdown)
+        }
+    }
+
+    fun startFreeFocus(title: String) {
         scope.launch {
             serialized {
                 initialize()
                 if (session != null) {
-                    notice = "请先停止当前计时，再开始新的专注"
-                    publish()
-                    return@serialized
-                }
-                val task = taskId?.let(repository::getScheduleById)
-                if ((taskId != null && (task == null || task.done)) || (countdown && task == null)) {
-                    notice = "请选择一个尚未完成的任务；自由专注可使用正计时"
+                    notice = "请先结束当前专注，再开启新的专注"
                     publish()
                     return@serialized
                 }
                 notice = null
                 val next = FocusSession(
                     id = UUID.randomUUID().toString(),
-                    task = task?.let { FocusOccurrence(it.id, it.due, it.start) },
-                    title = task?.title ?: "自由正计时",
-                    durationMs = if (countdown) minutes.coerceIn(5, 180) * FocusSession.MINUTE_MS else null,
+                    task = null,
+                    title = title.trim().ifBlank { "自由专注" },
+                    durationMs = null,
                     anchorElapsedMs = SystemClock.elapsedRealtime(),
                     bootCount = bootCount,
+                    startedEpochMs = System.currentTimeMillis(),
                 )
                 commit(next)
+            }
+        }
+    }
+
+    fun startTaskFocus(taskId: String, customMinutes: Int?, stopwatch: Boolean) {
+        scope.launch {
+            serialized {
+                initialize()
+                if (session != null) {
+                    notice = "请先结束当前专注，再开启新的专注"
+                    publish()
+                    return@serialized
+                }
+                val task = repository.getScheduleById(taskId)
+                if (task == null || task.done) {
+                    notice = "该日程已完成或不存在，无法开启专注"
+                    publish()
+                    return@serialized
+                }
+                notice = null
+                dismissedAutoKey = null
+                val nowTime = LocalTime.now()
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val startClock = DeadlineRules.tryParseClock(task.start)
+                val endClock = DeadlineRules.tryParseClock(task.end)
+                val rangeText = if (startClock != null && endClock != null && endClock.isAfter(startClock)) {
+                    "${task.start} – ${task.end}"
+                } else {
+                    null
+                }
+                val durationMs: Long?
+                val accumulatedMs: Long
+                if (stopwatch) {
+                    durationMs = null
+                    accumulatedMs = 0L
+                } else if (customMinutes != null) {
+                    durationMs = customMinutes.coerceIn(1, 180) * FocusSession.MINUTE_MS
+                    accumulatedMs = 0L
+                } else if (startClock != null && endClock != null && endClock.isAfter(startClock)) {
+                    val total = Duration.between(startClock, endClock).toMillis().coerceAtLeast(FocusSession.MINUTE_MS)
+                    durationMs = total
+                    val isToday = DeadlineRules.parseDue(task.due).date == LocalDate.now()
+                    accumulatedMs = if (isToday && !nowTime.isBefore(startClock) && nowTime.isBefore(endClock)) {
+                        Duration.between(startClock, nowTime).toMillis().coerceIn(0L, total)
+                    } else {
+                        0L
+                    }
+                } else {
+                    durationMs = 25 * FocusSession.MINUTE_MS
+                    accumulatedMs = 0L
+                }
+                val next = FocusSession(
+                    id = UUID.randomUUID().toString(),
+                    task = FocusOccurrence(task.id, task.due, task.start),
+                    title = task.title.ifBlank { "未命名日程" },
+                    durationMs = durationMs,
+                    accumulatedMs = accumulatedMs,
+                    anchorElapsedMs = nowElapsed,
+                    bootCount = bootCount,
+                    startedEpochMs = System.currentTimeMillis(),
+                    scheduleTimeRange = rangeText,
+                )
+                commit(next)
+            }
+        }
+    }
+
+    fun updateFreeTitle(title: String) {
+        scope.launch {
+            serialized {
+                initialize()
+                val current = session ?: return@serialized
+                if (current.task != null) return@serialized
+                val updated = current.withTitle(title)
+                if (updated == current) return@serialized
+                runtime.save(updated)
+                session = updated
+                alarm.syncLiveNotification(updated)
+                publish()
             }
         }
     }
@@ -103,7 +193,16 @@ class FocusController(
         val now = SystemClock.elapsedRealtime()
         when (action) {
             FocusAction.STOP -> {
-                notice = if (current.task == null) "自由计时已结束，未创建任务" else "计时已停止，任务保持未完成"
+                if (current.autoFollow && current.task != null) {
+                    dismissedAutoKey = Triple(current.task.id, current.task.due, current.task.start)
+                }
+                notice = if (current.task == null) {
+                    "自由计时已结束"
+                } else if (current.autoFollow) {
+                    "已跳过「${current.title}」本次自动专注"
+                } else {
+                    "计时已停止，任务保持未完成"
+                }
                 commit(null)
             }
             FocusAction.COMPLETE -> {
@@ -126,6 +225,7 @@ class FocusController(
             }
         }
         reconcileExpiry()
+        tryAutoFollow()
         publish()
     }
 
@@ -137,7 +237,9 @@ class FocusController(
         initialize()
         validateTask()
         reconcileExpiry()
+        tryAutoFollow()
         session?.let { alarmHint = alarm.schedule(it) }
+        alarm.syncLiveNotification(session)
         publish()
     }
 
@@ -154,10 +256,17 @@ class FocusController(
             commit(restored)
         }
         initialized = true
-        if (session == null) alarm.clearNotification()
+        if (session == null) {
+            alarm.clearNotification()
+            alarm.clearLiveNotification()
+        }
         validateTask()
         reconcileExpiry()
-        session?.let { alarmHint = alarm.schedule(it) }
+        tryAutoFollow()
+        session?.let {
+            alarmHint = alarm.schedule(it)
+            alarm.syncLiveNotification(it)
+        }
         publish()
     }
 
@@ -168,6 +277,43 @@ class FocusController(
             notice = "关联任务已完成、移除或日期/开始时间已改变，计时已停止"
             commit(null)
         }
+    }
+
+    private fun tryAutoFollow() {
+        if (session != null) return
+        val today = LocalDate.now()
+        val nowTime = LocalTime.now()
+        val candidate = repository.currentStore().schedules
+            .asSequence()
+            .filter { !it.del && !it.done && DeadlineRules.parseDue(it.due).date == today }
+            .mapNotNull { item ->
+                val startClock = DeadlineRules.tryParseClock(item.start) ?: return@mapNotNull null
+                val endClock = DeadlineRules.tryParseClock(item.end) ?: return@mapNotNull null
+                if (!endClock.isAfter(startClock)) return@mapNotNull null
+                if (nowTime.isBefore(startClock) || !nowTime.isBefore(endClock)) return@mapNotNull null
+                Triple(item, startClock, endClock)
+            }
+            .sortedWith(compareBy({ it.second }, { it.first.order }, { it.first.id }))
+            .firstOrNull() ?: return
+        val (task, startClock, endClock) = candidate
+        val key = Triple(task.id, task.due, task.start)
+        if (key == dismissedAutoKey) return
+        val total = Duration.between(startClock, endClock).toMillis().coerceAtLeast(FocusSession.MINUTE_MS)
+        val elapsed = Duration.between(startClock, nowTime).toMillis().coerceIn(0L, total)
+        val next = FocusSession(
+            id = UUID.randomUUID().toString(),
+            task = FocusOccurrence(task.id, task.due, task.start),
+            title = task.title.ifBlank { "未命名日程" },
+            durationMs = total,
+            accumulatedMs = elapsed,
+            anchorElapsedMs = SystemClock.elapsedRealtime(),
+            bootCount = bootCount,
+            autoFollow = true,
+            startedEpochMs = System.currentTimeMillis(),
+            scheduleTimeRange = "${task.start} – ${task.end}",
+        )
+        notice = null
+        commit(next)
     }
 
     private fun reconcileExpiry() {
@@ -188,6 +334,7 @@ class FocusController(
         alarm.clearNotification()
         session = next
         alarmHint = next?.let(alarm::schedule)
+        alarm.syncLiveNotification(next)
         publish()
     }
 
@@ -198,6 +345,7 @@ class FocusController(
             elapsedMs = current?.elapsedAt(SystemClock.elapsedRealtime()) ?: 0,
             notificationAllowed = alarm.notificationAllowed(),
             exactAlarmAllowed = alarm.exactAllowed(),
+            promotedNotificationAllowed = alarm.promotedAllowed(),
             notice = listOfNotNull(notice, alarmHint).joinToString("\n").ifBlank { null },
         )
     }

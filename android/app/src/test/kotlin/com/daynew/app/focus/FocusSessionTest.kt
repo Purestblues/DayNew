@@ -103,4 +103,30 @@ class FocusSessionTest {
         assertEquals("01:00", FocusUiState(countdown, 360_000).clockText)
         assertEquals("1:01:01", FocusUiState(timer(null), 3_661_000).clockText)
     }
+
+    @Test
+    fun `ui state labels and progress match desktop focus semantics`() {
+        val auto = timer(20 * FocusSession.MINUTE_MS).copy(
+            task = FocusOccurrence("t1", "2026-12-02", "08:00"),
+            autoFollow = true,
+            title = "高数课",
+            scheduleTimeRange = "08:00 – 08:20",
+        )
+        val runningUi = FocusUiState(auto, 10 * FocusSession.MINUTE_MS)
+        assertEquals("自动跟随日程", runningUi.modeLabel)
+        assertEquals("08:00 – 08:20", runningUi.subStatusText)
+        assertEquals(0.5f, runningUi.progress, 0.001f)
+        assertFalse(runningUi.isFreeMode)
+
+        val overtimeUi = FocusUiState(auto, 22 * FocusSession.MINUTE_MS)
+        assertEquals("日程已到时", overtimeUi.modeLabel)
+        assertEquals("已超时 02:00", overtimeUi.subStatusText)
+        assertEquals(1f, overtimeUi.progress, 0.001f)
+
+        val free = timer(null).withTitle("")
+        assertEquals("自由专注", free.title)
+        val freeUi = FocusUiState(free, 30_000)
+        assertTrue(freeUi.isFreeMode)
+        assertEquals("自由专注 · 正计时", freeUi.modeLabel)
+    }
 }

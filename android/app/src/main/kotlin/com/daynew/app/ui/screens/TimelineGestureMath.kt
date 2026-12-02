@@ -43,6 +43,17 @@ internal object TimelineGestureMath {
 
     fun zoomHeight(height: Float) = height.coerceIn(MinHourHeight, MaxHourHeight)
 
+    fun pinchZoomHeight(startHeight: Float, startSpan: Float, currentSpan: Float): Float {
+        if (startSpan <= 0f || currentSpan <= 0f) return zoomHeight(startHeight)
+        return zoomHeight(startHeight * (currentSpan / startSpan))
+    }
+
+    fun zoomFraction(height: Float): Float =
+        ((zoomHeight(height) - MinHourHeight) / (MaxHourHeight - MinHourHeight)).coerceIn(0f, 1f)
+
+    fun heightFromZoomFraction(fraction: Float): Float =
+        zoomHeight(MinHourHeight + fraction.coerceIn(0f, 1f) * (MaxHourHeight - MinHourHeight))
+
     // screenOffset = visible grid top - content grid top; includes collapsed chrome.
     fun anchorHour(scroll: Float, screenOffset: Float, hourHeightPx: Float): Float =
         (scroll + screenOffset) / hourHeightPx
