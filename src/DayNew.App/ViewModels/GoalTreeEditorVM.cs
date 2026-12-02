@@ -228,13 +228,19 @@ public sealed class GoalTreeEditorVM : ObservableObject
         ResetViewport();
     }
 
-    public void Close()
+    /// <summary>清空编辑/悬停/连线等瞬时交互态，但保留当前绑定的 Goal，便于退场动画期间画面不白屏。</summary>
+    public void ClearTransientInteractionState()
     {
         if (Goal is not null) ClearAllInlineStates(Goal);
         ClearLinkMode();
         CancelPortDrag();
         CancelConnectMenu();
         SelectNodeOnly(null);
+    }
+
+    public void Close()
+    {
+        ClearTransientInteractionState();
         Goal = null;
     }
 
@@ -253,7 +259,7 @@ public sealed class GoalTreeEditorVM : ObservableObject
         }
     }
 
-    public void ResetViewport()
+    public void ResetViewport(double? viewportWidth = null, double? viewportHeight = null)
     {
         if (Goal is null)
         {
@@ -263,8 +269,8 @@ public sealed class GoalTreeEditorVM : ObservableObject
             return;
         }
 
-        const double availW = 900;
-        const double availH = 390;
+        var availW = viewportWidth is > 100 ? viewportWidth.Value : 900.0;
+        var availH = viewportHeight is > 100 ? viewportHeight.Value : 390.0;
         var fitX = availW / Math.Max(1, Goal.CanvasWidth);
         var fitY = availH / Math.Max(1, Goal.CanvasHeight);
         Zoom = Math.Clamp(Math.Min(1.0, Math.Min(fitX, fitY)), 0.5, 1.0);

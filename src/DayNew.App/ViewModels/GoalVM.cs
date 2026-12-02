@@ -592,12 +592,40 @@ public sealed class GoalEdgeVM : ObservableObject
         var dist = chord.Length;
 
         var opposing = Vector.Multiply(outDir, chord) < 0 || Vector.Multiply(inDir, -chord) < 0;
-        var handle = opposing
-            ? Math.Clamp(dist * 0.42 + 44.0, 56.0, 175.0)
-            : Math.Clamp(dist * 0.46, 36.0, 155.0);
+        var outIsHoriz = fromSide is GoalPortSide.Left or GoalPortSide.Right;
+        var inIsHoriz = toSide is GoalPortSide.Left or GoalPortSide.Right;
 
-        var baseC1 = start + outDir * handle;
-        var baseC2 = end + inDir * handle;
+        double handle1;
+        double handle2;
+        if (!opposing && outIsHoriz && inIsHoriz)
+        {
+            // 左右连接时，控制柄按水平跨度缩放，避免大垂直落差时曲线冲出列通道
+            var spanX = Math.Abs(chord.X);
+            var h = Math.Clamp(spanX * 0.48, 24.0, 96.0);
+            handle1 = h;
+            handle2 = h;
+        }
+        else if (!opposing && !outIsHoriz && !inIsHoriz)
+        {
+            var spanY = Math.Abs(chord.Y);
+            var h = Math.Clamp(spanY * 0.48, 24.0, 96.0);
+            handle1 = h;
+            handle2 = h;
+        }
+        else if (!opposing)
+        {
+            handle1 = Math.Clamp((outIsHoriz ? Math.Abs(chord.X) : Math.Abs(chord.Y)) * 0.46, 24.0, 88.0);
+            handle2 = Math.Clamp((inIsHoriz ? Math.Abs(chord.X) : Math.Abs(chord.Y)) * 0.46, 24.0, 88.0);
+        }
+        else
+        {
+            var h = Math.Clamp(dist * 0.42 + 44.0, 56.0, 175.0);
+            handle1 = h;
+            handle2 = h;
+        }
+
+        var baseC1 = start + outDir * handle1;
+        var baseC2 = end + inDir * handle2;
 
         // 水平近似对齐且反向连接时先给一个轻微弧度防止穿心
         if (opposing && Math.Abs(chord.Y) < 28 && (fromSide is GoalPortSide.Left or GoalPortSide.Right))
@@ -682,7 +710,7 @@ public sealed class GoalEdgeVM : ObservableObject
                 }
                 else
                 {
-                    var padRect = new Rect(node.X - 10, node.Y - 10, node.Width + 20, node.Height + 20);
+                    var padRect = new Rect(node.X - 6, node.Y - 6, node.Width + 12, node.Height + 12);
                     if (padRect.Contains(pt)) { hits++; break; }
                 }
             }
@@ -1426,10 +1454,17 @@ public sealed class GoalVM : ObservableObject
         IsCompleted = completed;
     }
 
-    /// <summary>按 DAG 最长路径做自动分层布局，保证根节点在最左、下游逐层向右展开。</summary>
+    /// <summary>按 DAG 分层 + 主父生成树垂直分区做自动排版，父节点居中对齐其子树，消除同层重叠与跨枝绕线。</summary>
     public void AutoLayout()
     {
         EnsureValidEdges();
+
+        // 自动排版统一使用自适应左右端口，保证分支从左向右干净展开
+        foreach (var edge in Edges)
+        {
+            edge.FromSide = GoalPortSide.Auto;
+            edge.ToSide = GoalPortSide.Auto;
+        }
 
         var layerById = new Dictionary<string, int>(StringComparer.Ordinal)
         {
@@ -1459,60 +1494,166 @@ public sealed class GoalVM : ObservableObject
         }
 
         var maxLayer = layerById.Values.DefaultIfEmpty(0).Max();
-        var columns = new List<GoalNodeVM>[maxLayer + 1];
-        for (var i = 0; i <= maxLayer; i++) columns[i] = new List<GoalNodeVM>();
+        var nodeIndexOrder = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            [GoalNodeVM.RootId] = -1
+        };
+        for (var i = 0; i < Nodes.Count; i++)
+            nodeIndexOrder[Nodes[i].Id] = i;
 
-        columns[0].Add(RootNode);
+        // 为每个非根节点选定主父节点（优先层差最小的归属边），构成生成树用于垂直分区
+        var childrenMap = new Dictionary<string, List<GoalNodeVM>>(StringComparer.Ordinal)
+        {
+            [GoalNodeVM.RootId] = new List<GoalNodeVM>()
+        };
+        foreach (var node in Nodes)
+            childrenMap[node.Id] = new List<GoalNodeVM>();
+
+        var primaryParentById = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var node in Nodes)
+        {
+            var nodeLayer = layerById[node.Id];
+            var bestParent = Edges
+                .Where(e => e.ToId == node.Id && layerById.TryGetValue(e.FromId, out var pl) && pl < nodeLayer)
+                .OrderBy(e => nodeLayer - layerById[e.FromId])
+                .ThenBy(e => e.Kind == GoalEdgeKind.Belong ? 0 : 1)
+                .ThenBy(e => nodeIndexOrder.GetValueOrDefault(e.FromId, int.MaxValue))
+                .FirstOrDefault()?.FromId ?? GoalNodeVM.RootId;
+
+            primaryParentById[node.Id] = bestParent;
+            childrenMap[bestParent].Add(node);
+        }
+
+        // 先按直系子节点数 + 既有顺序排序各分支，并在同父内保持稳定
+        var subtreeSpan = new Dictionary<string, double>(StringComparer.Ordinal);
+        const double padX = 24;
+        const double padY = 24;
+        const double colStep = 236;
+        const double rowGap = 20;
+        const double branchGap = 28;
+
+        int CountDescendants(string id)
+        {
+            var kids = childrenMap[id];
+            var total = kids.Count;
+            foreach (var k in kids) total += CountDescendants(k.Id);
+            return total;
+        }
+
+        var descCount = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var id in childrenMap.Keys)
+            descCount[id] = CountDescendants(id);
+
+        // 对有多父连接的子节点，按其所有父节点位置的重心与原有顺序排列，降低交叉
+        foreach (var parentId in childrenMap.Keys.ToList())
+        {
+            var kids = childrenMap[parentId];
+            if (kids.Count <= 1) continue;
+
+            kids.Sort((a, b) =>
+            {
+                var aOrder = nodeIndexOrder.GetValueOrDefault(a.Id, 0);
+                var bOrder = nodeIndexOrder.GetValueOrDefault(b.Id, 0);
+                return aOrder.CompareTo(bOrder);
+            });
+        }
+
+        double ComputeSubtreeHeight(GoalNodeVM node)
+        {
+            var kids = childrenMap[node.Id];
+            if (kids.Count == 0)
+            {
+                subtreeSpan[node.Id] = node.Height;
+                return node.Height;
+            }
+
+            double sum = 0;
+            for (var i = 0; i < kids.Count; i++)
+            {
+                var childH = ComputeSubtreeHeight(kids[i]);
+                sum += childH;
+                if (i > 0)
+                {
+                    var needBranchGap = node.IsRoot && (descCount[kids[i - 1].Id] > 0 || descCount[kids[i].Id] > 0);
+                    sum += needBranchGap ? branchGap : rowGap;
+                }
+            }
+
+            var span = Math.Max(node.Height, sum);
+            subtreeSpan[node.Id] = span;
+            return span;
+        }
+
+        ComputeSubtreeHeight(RootNode);
+
+        void PlaceSubtree(GoalNodeVM node, double topY)
+        {
+            var x = padX + layerById[node.Id] * colStep;
+            node.X = x;
+
+            var kids = childrenMap[node.Id];
+            if (kids.Count == 0)
+            {
+                node.Y = topY;
+                return;
+            }
+
+            double childrenHeight = 0;
+            for (var i = 0; i < kids.Count; i++)
+            {
+                childrenHeight += subtreeSpan[kids[i].Id];
+                if (i > 0)
+                {
+                    var needBranchGap = node.IsRoot && (descCount[kids[i - 1].Id] > 0 || descCount[kids[i].Id] > 0);
+                    childrenHeight += needBranchGap ? branchGap : rowGap;
+                }
+            }
+
+            var cursorY = topY + Math.Max(0, (node.Height - childrenHeight) / 2.0);
+            for (var i = 0; i < kids.Count; i++)
+            {
+                var child = kids[i];
+                PlaceSubtree(child, cursorY);
+                cursorY += subtreeSpan[child.Id];
+                if (i + 1 < kids.Count)
+                {
+                    var needBranchGap = node.IsRoot && (descCount[child.Id] > 0 || descCount[kids[i + 1].Id] > 0);
+                    cursorY += needBranchGap ? branchGap : rowGap;
+                }
+            }
+
+            // 父节点垂直居中于直接子节点群中心，实现视觉对称
+            var firstCenter = kids[0].Y + kids[0].Height / 2.0;
+            var lastCenter = kids[^1].Y + kids[^1].Height / 2.0;
+            node.Y = (firstCenter + lastCenter - node.Height) / 2.0;
+        }
+
+        PlaceSubtree(RootNode, padY);
+
+        // 安全兜底：同层内若出现任何紧凑/重叠情况，自上而下按最小行距推开
         for (var layer = 1; layer <= maxLayer; layer++)
         {
-            var nodesInLayer = Nodes.Where(n => layerById[n.Id] == layer).ToList();
-            if (layer == 1)
-            {
-                columns[layer].AddRange(nodesInLayer);
-            }
-            else
-            {
-                // 按父节点在上一层的顺序排序，减少交叉线
-                var orderMap = new Dictionary<string, double>(StringComparer.Ordinal);
-                for (var prev = 0; prev < layer; prev++)
-                {
-                    for (var idx = 0; idx < columns[prev].Count; idx++)
-                        orderMap[columns[prev][idx].Id] = idx;
-                }
+            var col = Nodes
+                .Where(n => layerById[n.Id] == layer)
+                .OrderBy(n => n.Y)
+                .ThenBy(n => nodeIndexOrder.GetValueOrDefault(n.Id, 0))
+                .ToList();
 
-                columns[layer].AddRange(nodesInLayer.OrderBy(n =>
-                {
-                    var parentScores = Edges
-                        .Where(e => e.ToId == n.Id && orderMap.ContainsKey(e.FromId))
-                        .Select(e => orderMap[e.FromId])
-                        .ToList();
-                    return parentScores.Count > 0 ? parentScores.Average() : double.MaxValue;
-                }));
+            for (var i = 1; i < col.Count; i++)
+            {
+                var minTop = col[i - 1].Y + col[i - 1].Height + rowGap;
+                if (col[i].Y < minTop)
+                    col[i].Y = minTop;
             }
         }
 
-        const double padX = 20;
-        const double padY = 26;
-        const double colStep = 198;
-        const double rowStep = 66;
-
-        var maxRows = Math.Max(1, columns.Max(c => c.Count));
-        var totalHeight = (maxRows - 1) * rowStep + GoalNodeVM.HeightWithDue;
-
-        for (var layer = 0; layer <= maxLayer; layer++)
+        // 若推开后整体最小 Y 偏离 padY，做一次统一偏移对齐
+        var minY = AllCanvasNodes.Min(n => n.Y);
+        if (Math.Abs(minY - padY) > 0.5)
         {
-            var col = columns[layer];
-            if (col.Count == 0) continue;
-
-            var colHeight = (col.Count - 1) * rowStep + GoalNodeVM.HeightWithDue;
-            var startY = padY + (totalHeight - colHeight) / 2.0;
-            var x = padX + layer * colStep;
-
-            for (var i = 0; i < col.Count; i++)
-            {
-                col[i].X = x;
-                col[i].Y = startY + i * rowStep;
-            }
+            var shiftY = padY - minY;
+            foreach (var n in AllCanvasNodes)
+                n.Y += shiftY;
         }
 
         UpdateLayoutBoundsAndEdges(maxLayer);

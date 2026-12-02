@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,6 +10,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using DayNew.Core;
 using DayNew.Services;
@@ -102,6 +104,18 @@ public partial class MainWindow : Window
     private EventHandler? _tagDetailScrollAnimHandler;
     private DateTime _tagDetailScrollAnimStart;
     private double _tagDetailScrollFromH, _tagDetailScrollToH;
+    private readonly SmoothScrollController _smoothScroller = new();
+    private bool _isGoalTreeFullscreen;
+    private int _goalTreeFsAnimSeq;
+
+    // 目标树编辑器画布平滑惯性平移
+    private EventHandler? _treePanRenderHandler;
+    private double _treePanTargetX, _treePanTargetY;
+    private double _treePanVelX, _treePanVelY;
+    private double _treePanPrevMouseX, _treePanPrevMouseY;
+    private long _treePanLastSampleTick;
+    private long _treePanLastFrameTick;
+    private bool _treePanCoastMode;
 
     // 视图平滑缩放（Alt+滚轮 / 档位按钮）
     private EventHandler? _zoomAnimHandler;
@@ -264,6 +278,35 @@ public partial class MainWindow : Window
             _timelineScrolled = true;
             Dispatcher.BeginInvoke(new Action(ScrollToToday), DispatcherPriority.Loaded);
         }
+
+        // 首帧展示后在后台静默预热时间轴和搜索框模板，消除首次切换或 Ctrl+K 的实例化卡顿
+        Dispatcher.BeginInvoke(new Action(PrewarmDeferredTemplates), DispatcherPriority.Background);
+    }
+
+    private void PrewarmDeferredTemplates()
+    {
+        if (_cleanedUp) return;
+
+        if (!_vm.IsTimeline)
+        {
+            EnsurePageTemplateLoaded(PageKind.Timeline);
+            _vm.RefreshTimelineBrushes();
+        }
+
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (_cleanedUp) return;
+            EnsureTemplateLoaded(SearchBodyHost, "SearchBodyTemplate");
+            EnsureTemplateLoaded(GoalTreeEditorBodyHost, "GoalTreeEditorBodyTemplate");
+        }), DispatcherPriority.ContextIdle);
+    }
+
+    private void EnsureTemplateLoaded(ContentControl host, string templateKey)
+    {
+        var desired = (ControlTemplate)FindResource(templateKey);
+        if (ReferenceEquals(host.Template, desired)) return;
+        host.Template = desired;
+        host.ApplyTemplate();
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
@@ -360,6 +403,7 @@ public partial class MainWindow : Window
     private TextBox? SearchInputBox => FindTemplateChild<TextBox>(SearchBodyHost, "SearchInputBox");
     private PasswordBox? WebDavPasswordBox => FindTemplateChild<PasswordBox>(SettingsBodyHost, "WebDavPasswordBox");
     private TextBox? PresetTitleBox => FindTemplateChild<TextBox>(PresetManagerBodyHost, "PresetTitleBox");
+    private Button? TreeEditorFullscreenBtn => FindTemplateChild<Button>(GoalTreeEditorBodyHost, "TreeEditorFullscreenBtn");
     private Border? TreeEditorViewport => FindTemplateChild<Border>(GoalTreeEditorBodyHost, "TreeEditorViewport");
     private Border? TreeEditorConnectMenu => FindTemplateChild<Border>(GoalTreeEditorBodyHost, "TreeEditorConnectMenu");
     private Border? GoalPickerViewport => FindTemplateChild<Border>(GoalPickerBodyHost, "GoalPickerViewport");
@@ -415,9 +459,27 @@ public partial class MainWindow : Window
                 TagDetailBodyHost, "TagDetailBodyTemplate",
                 _vm.IsTagDetailOpen, () => _vm.IsTagDetailOpen);
         else if (e.PropertyName == nameof(MainViewModel.IsGoalTreeEditorOpen))
-            AnimateModalVisibility(GoalTreeEditorLayer, GoalTreeEditorScrim, GoalTreeEditorDialog, GoalTreeEditorScale, GoalTreeEditorShift,
-                GoalTreeEditorBodyHost, "GoalTreeEditorBodyTemplate",
-                _vm.IsGoalTreeEditorOpen, () => _vm.IsGoalTreeEditorOpen);
+        {
+            if (_vm.IsGoalTreeEditorOpen)
+            {
+                SetGoalTreeFullscreen(false, animate: false);
+                AnimateModalVisibility(GoalTreeEditorLayer, GoalTreeEditorScrim, GoalTreeEditorDialog, GoalTreeEditorScale, GoalTreeEditorShift,
+                    GoalTreeEditorBodyHost, "GoalTreeEditorBodyTemplate",
+                    true, () => _vm.IsGoalTreeEditorOpen, keepTemplate: true);
+                UpdateTreeEditorFullscreenButtonVisual();
+            }
+            else
+            {
+                StopTreePanAnimation();
+                AnimateModalVisibility(GoalTreeEditorLayer, GoalTreeEditorScrim, GoalTreeEditorDialog, GoalTreeEditorScale, GoalTreeEditorShift,
+                    GoalTreeEditorBodyHost, "GoalTreeEditorBodyTemplate",
+                    false, () => _vm.IsGoalTreeEditorOpen, keepTemplate: true, onClosed: () =>
+                    {
+                        SetGoalTreeFullscreen(false, animate: false);
+                        _vm.FinalizeGoalTreeEditorClosed();
+                    });
+            }
+        }
         else if (e.PropertyName == nameof(MainViewModel.IsGoalPickerOpen))
             AnimateModalVisibility(GoalPickerLayer, GoalPickerScrim, GoalPickerDialog, GoalPickerScale, GoalPickerShift,
                 GoalPickerBodyHost, "GoalPickerBodyTemplate",
@@ -425,7 +487,7 @@ public partial class MainWindow : Window
         else if (e.PropertyName == nameof(MainViewModel.IsSearchOpen))
             AnimateModalVisibility(SearchLayer, SearchScrim, SearchDialog, SearchScale, SearchShift,
                 SearchBodyHost, "SearchBodyTemplate",
-                _vm.IsSearchOpen, () => _vm.IsSearchOpen);
+                _vm.IsSearchOpen, () => _vm.IsSearchOpen, keepTemplate: true);
     }
 
     private void OnDeadlinePickerPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -482,6 +544,11 @@ public partial class MainWindow : Window
 
         if (msg == WmNcLButtonDblClk && wParam.ToInt64() == HtCaption && ResizeMode != ResizeMode.NoResize)
         {
+            if (_vm.IsGoalTreeEditorOpen && _isGoalTreeFullscreen)
+            {
+                handled = true;
+                return IntPtr.Zero;
+            }
             ToggleMaximizeRestore();
             handled = true;
             return IntPtr.Zero;
@@ -575,10 +642,11 @@ public partial class MainWindow : Window
         if (target is not null)
         {
             e.Handled = true;
+            var smooth = !IsTouchpadFineWheel(e.Delta);
             if (wantHorizontal)
-                target.ScrollToHorizontalOffset(Math.Clamp(target.HorizontalOffset + offsetDelta * 0.38, 0, target.ScrollableWidth));
+                _smoothScroller.ScrollBy(target, offsetDelta * 0.38, 0, smooth);
             else
-                target.ScrollToVerticalOffset(Math.Clamp(target.VerticalOffset + offsetDelta * 0.35, 0, target.ScrollableHeight));
+                _smoothScroller.ScrollBy(target, 0, offsetDelta * 0.35, smooth);
             return;
         }
 
@@ -593,7 +661,7 @@ public partial class MainWindow : Window
         if (_vm.IsGoalTreeEditorOpen && IsInsideElement(pos, TreeEditorViewport))
         {
             _vm.GoalTreeEditor.CancelConnectMenu();
-            _vm.GoalTreeEditor.PanX -= delta * 0.50;
+            PanTreeEditorBy(-delta * 0.50, 0, smooth: !IsTouchpadFineWheel(delta));
             return true;
         }
 
@@ -631,7 +699,7 @@ public partial class MainWindow : Window
             return true;
         }
         if (ReferenceEquals(target, TagDetailScroll)) StopTagDetailScrollAnimation();
-        target.ScrollToHorizontalOffset(Math.Clamp(target.HorizontalOffset + delta * 0.35, 0, target.ScrollableWidth));
+        _smoothScroller.ScrollBy(target, delta * 0.35, 0, smooth: !IsTouchpadFineWheel(delta));
         return true;
     }
 
@@ -865,7 +933,8 @@ public partial class MainWindow : Window
         CloseFocusDurationPicker();
         _vm.DeadlinePicker.Close();
         _vm.CloseGoalPicker();
-        _vm.CloseGoalTreeEditor();
+        SetGoalTreeFullscreen(false, animate: false);
+        _vm.CloseGoalTreeEditor(immediate: true);
         _vm.CancelImportConfirm();
         _vm.CloseSearch();
         _vm.CloseSettings();
@@ -888,6 +957,8 @@ public partial class MainWindow : Window
         StopScrollAnimation();
         StopTagDetailScrollAnimation();
         StopZoomAnimation();
+        StopTreePanAnimation();
+        _smoothScroller.StopAll();
 
         _vm.PropertyChanged -= OnViewModelPropertyChanged;
         _vm.Focus.PropertyChanged -= OnFocusPropertyChanged;
@@ -952,7 +1023,8 @@ public partial class MainWindow : Window
     {
         _vm.DeadlinePicker.Close();
         _vm.CloseGoalPicker();
-        _vm.CloseGoalTreeEditor();
+        SetGoalTreeFullscreen(false, animate: false);
+        _vm.CloseGoalTreeEditor(immediate: true);
         _vm.CancelImportConfirm();
         _vm.CloseSettings();
         _vm.ClosePresetManager();
@@ -968,7 +1040,8 @@ public partial class MainWindow : Window
         CloseFocusDurationPicker();
         _vm.DeadlinePicker.Close();
         _vm.CloseGoalPicker();
-        _vm.CloseGoalTreeEditor();
+        SetGoalTreeFullscreen(false, animate: false);
+        _vm.CloseGoalTreeEditor(immediate: true);
         _vm.CancelImportConfirm();
         _vm.CloseSettings();
         _vm.ClosePresetManager();
@@ -984,7 +1057,8 @@ public partial class MainWindow : Window
         CloseFocusDurationPicker();
         _vm.DeadlinePicker.Close();
         _vm.CloseGoalPicker();
-        _vm.CloseGoalTreeEditor();
+        SetGoalTreeFullscreen(false, animate: false);
+        _vm.CloseGoalTreeEditor(immediate: true);
         _vm.CancelImportConfirm();
         _vm.CloseSettings();
         _vm.ClosePresetManager();
@@ -1618,6 +1692,108 @@ public partial class MainWindow : Window
 
     private void GoalTreeEditorClose_Click(object sender, RoutedEventArgs e) => _vm.CloseGoalTreeEditor();
 
+    private void GoalTreeEditorFullscreen_Click(object sender, RoutedEventArgs e)
+    {
+        SetGoalTreeFullscreen(!_isGoalTreeFullscreen, animate: true);
+    }
+
+    private void SetGoalTreeFullscreen(bool fullscreen, bool animate = true)
+    {
+        _isGoalTreeFullscreen = fullscreen;
+        var seq = ++_goalTreeFsAnimSeq;
+
+        if (WindowChrome.GetWindowChrome(this) is { } chrome)
+            chrome.CaptionHeight = fullscreen && _vm.IsGoalTreeEditorOpen ? 0 : 38;
+
+        GoalTreeEditorDialog.BeginAnimation(WidthProperty, null);
+        GoalTreeEditorDialog.BeginAnimation(HeightProperty, null);
+
+        var canAnimate = animate
+            && SystemParameters.ClientAreaAnimation
+            && GoalTreeEditorLayer.Visibility == Visibility.Visible
+            && GoalTreeEditorDialog.ActualWidth > 0
+            && GoalTreeEditorDialog.ActualHeight > 0;
+
+        if (!canAnimate)
+        {
+            ApplyGoalTreeBoundsImmediate(fullscreen);
+            UpdateTreeEditorFullscreenButtonVisual();
+            return;
+        }
+
+        var fromW = GoalTreeEditorDialog.ActualWidth;
+        var fromH = GoalTreeEditorDialog.ActualHeight;
+        GoalTreeEditorDialog.HorizontalAlignment = HorizontalAlignment.Center;
+        GoalTreeEditorDialog.VerticalAlignment = VerticalAlignment.Center;
+        GoalTreeEditorDialog.Margin = new Thickness(0);
+        GoalTreeEditorDialog.Width = fromW;
+        GoalTreeEditorDialog.Height = fromH;
+
+        GoalTreeEditorShadow.Visibility = Visibility.Collapsed;
+
+        double targetW;
+        double targetH;
+        if (fullscreen)
+        {
+            targetW = Math.Max(940, RootLayout.ActualWidth > 0 ? RootLayout.ActualWidth : ActualWidth);
+            targetH = Math.Max(630, RootLayout.ActualHeight > 0 ? RootLayout.ActualHeight : ActualHeight);
+        }
+        else
+        {
+            targetW = 940;
+            targetH = 630;
+            GoalTreeEditorSurface.CornerRadius = new CornerRadius(12);
+            GoalTreeEditorSurface.BorderThickness = new Thickness(1);
+        }
+
+        var wAnim = new DoubleAnimation(fromW, targetW, Motion.M) { EasingFunction = Motion.EaseOut };
+        var hAnim = new DoubleAnimation(fromH, targetH, Motion.M) { EasingFunction = Motion.EaseOut };
+        wAnim.Completed += (_, _) =>
+        {
+            if (seq != _goalTreeFsAnimSeq || _cleanedUp) return;
+            GoalTreeEditorDialog.BeginAnimation(WidthProperty, null);
+            GoalTreeEditorDialog.BeginAnimation(HeightProperty, null);
+            ApplyGoalTreeBoundsImmediate(_isGoalTreeFullscreen);
+        };
+
+        GoalTreeEditorDialog.BeginAnimation(WidthProperty, wAnim);
+        GoalTreeEditorDialog.BeginAnimation(HeightProperty, hAnim);
+        UpdateTreeEditorFullscreenButtonVisual();
+    }
+
+    private void ApplyGoalTreeBoundsImmediate(bool fullscreen)
+    {
+        if (fullscreen)
+        {
+            GoalTreeEditorDialog.Width = double.NaN;
+            GoalTreeEditorDialog.Height = double.NaN;
+            GoalTreeEditorDialog.HorizontalAlignment = HorizontalAlignment.Stretch;
+            GoalTreeEditorDialog.VerticalAlignment = VerticalAlignment.Stretch;
+            GoalTreeEditorDialog.Margin = new Thickness(0);
+            GoalTreeEditorShadow.Visibility = Visibility.Collapsed;
+            GoalTreeEditorSurface.CornerRadius = new CornerRadius(0);
+            GoalTreeEditorSurface.BorderThickness = new Thickness(0);
+        }
+        else
+        {
+            GoalTreeEditorDialog.Width = 940;
+            GoalTreeEditorDialog.Height = 630;
+            GoalTreeEditorDialog.HorizontalAlignment = HorizontalAlignment.Center;
+            GoalTreeEditorDialog.VerticalAlignment = VerticalAlignment.Center;
+            GoalTreeEditorDialog.Margin = new Thickness(0);
+            GoalTreeEditorShadow.Visibility = Visibility.Visible;
+            GoalTreeEditorSurface.CornerRadius = new CornerRadius(12);
+            GoalTreeEditorSurface.BorderThickness = new Thickness(1);
+        }
+    }
+
+    private void UpdateTreeEditorFullscreenButtonVisual()
+    {
+        if (TreeEditorFullscreenBtn is not { } btn) return;
+        btn.Content = _isGoalTreeFullscreen ? "\uE73F" : "\uE740";
+        btn.ToolTip = _isGoalTreeFullscreen ? "退出全屏" : "全屏编辑";
+    }
+
     private void GoalTreeEditorScrim_Click(object sender, MouseButtonEventArgs e) => _vm.CloseGoalTreeEditor();
 
     private void TreeEditorDeadline_Click(object sender, RoutedEventArgs e)
@@ -1654,7 +1830,13 @@ public partial class MainWindow : Window
         => _vm.GoalTreeEditor.DeleteSelected();
 
     private void TreeEditorResetView_Click(object sender, RoutedEventArgs e)
-        => _vm.GoalTreeEditor.ResetViewport();
+    {
+        StopTreePanAnimation();
+        if (TreeEditorViewport is { ActualWidth: > 100, ActualHeight: > 100 } vp)
+            _vm.GoalTreeEditor.ResetViewport(vp.ActualWidth, vp.ActualHeight);
+        else
+            _vm.GoalTreeEditor.ResetViewport();
+    }
 
     private void TreeEditorConnectBelong_Click(object sender, RoutedEventArgs e)
         => _vm.GoalTreeEditor.ConfirmConnectMenu(GoalEdgeKind.Belong);
@@ -1669,16 +1851,18 @@ public partial class MainWindow : Window
         if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0 ||
             (mods == ModifierKeys.None && !IsTouchpadFineWheel(e.Delta)))
         {
+            StopTreePanAnimation();
             var factor = Math.Pow(1.14, e.Delta / 120.0);
             _vm.GoalTreeEditor.ZoomAt(factor, e.GetPosition(TreeEditorViewport));
             return;
         }
 
         _vm.GoalTreeEditor.CancelConnectMenu();
+        var smooth = !IsTouchpadFineWheel(e.Delta);
         if ((mods & ModifierKeys.Shift) != 0)
-            _vm.GoalTreeEditor.PanX += e.Delta * 0.45;
+            PanTreeEditorBy(e.Delta * 0.45, 0, smooth);
         else
-            _vm.GoalTreeEditor.PanY += e.Delta * 0.55;
+            PanTreeEditorBy(0, e.Delta * 0.55, smooth);
     }
 
     private void TreeEditorNode_MouseEnter(object sender, MouseEventArgs e)
@@ -2064,28 +2248,28 @@ public partial class MainWindow : Window
         if (!_vm.IsTagDetailOpen || _vm.IsEditorOpen || TagDetailScroll is not { } scroll) return;
 
         var offsetDelta = -e.Delta;
+        var smooth = !IsTouchpadFineWheel(e.Delta);
         if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0)
         {
             var inner = FindScrollableAncestor(e.OriginalSource as DependencyObject, horizontal: false, offsetDelta, stopAt: scroll);
             if (inner is not null)
             {
                 e.Handled = true;
-                inner.ScrollToVerticalOffset(
-                    Math.Clamp(inner.VerticalOffset + offsetDelta * 0.35, 0, inner.ScrollableHeight));
+                _smoothScroller.ScrollBy(inner, 0, offsetDelta * 0.35, smooth);
                 return;
             }
         }
 
         StopTagDetailScrollAnimation();
         e.Handled = true;
-        scroll.ScrollToHorizontalOffset(
-            Math.Clamp(scroll.HorizontalOffset + offsetDelta * 0.40, 0, scroll.ScrollableWidth));
+        _smoothScroller.ScrollBy(scroll, offsetDelta * 0.40, 0, smooth);
     }
 
     private void ScrollTagDetailToToday(bool animate)
     {
         StopTagDetailScrollAnimation();
         if (_vm.TagDetailDays.Count == 0 || TagDetailScroll is not { } scroll) return;
+        _smoothScroller.Stop(scroll);
 
         scroll.UpdateLayout();
 
@@ -2167,8 +2351,7 @@ public partial class MainWindow : Window
         if (PresetsScroll is { } presets && IsInsideElement(e.GetPosition(this), presets) && presets.ScrollableWidth > 0)
         {
             e.Handled = true;
-            presets.ScrollToHorizontalOffset(
-                Math.Clamp(presets.HorizontalOffset - e.Delta * 0.35, 0, presets.ScrollableWidth));
+            _smoothScroller.ScrollBy(presets, -e.Delta * 0.35, 0, smooth: !IsTouchpadFineWheel(e.Delta));
             return;
         }
 
@@ -2735,8 +2918,16 @@ public partial class MainWindow : Window
                 _goalPanStartY = card.ViewPanY;
                 break;
             case GoalCanvasTarget.TreeEditor:
+                StopTreePanAnimation();
                 _goalPanStartX = _vm.GoalTreeEditor.PanX;
                 _goalPanStartY = _vm.GoalTreeEditor.PanY;
+                _treePanTargetX = _goalPanStartX;
+                _treePanTargetY = _goalPanStartY;
+                _treePanVelX = 0;
+                _treePanVelY = 0;
+                _treePanPrevMouseX = p.X;
+                _treePanPrevMouseY = p.Y;
+                _treePanLastSampleTick = Stopwatch.GetTimestamp();
                 break;
             case GoalCanvasTarget.Picker:
                 _goalPanStartX = _vm.GoalPicker.PanX;
@@ -2760,8 +2951,21 @@ public partial class MainWindow : Window
                 _goalPanCard.ViewPanY = _goalPanStartY + dy;
                 break;
             case GoalCanvasTarget.TreeEditor:
-                _vm.GoalTreeEditor.PanX = _goalPanStartX + dx;
-                _vm.GoalTreeEditor.PanY = _goalPanStartY + dy;
+                var now = Stopwatch.GetTimestamp();
+                var sampleDt = Stopwatch.GetElapsedTime(_treePanLastSampleTick, now).TotalSeconds;
+                if (sampleDt > 0.002)
+                {
+                    var instVx = (p.X - _treePanPrevMouseX) / sampleDt;
+                    var instVy = (p.Y - _treePanPrevMouseY) / sampleDt;
+                    _treePanVelX = _treePanVelX * 0.45 + instVx * 0.55;
+                    _treePanVelY = _treePanVelY * 0.45 + instVy * 0.55;
+                    _treePanPrevMouseX = p.X;
+                    _treePanPrevMouseY = p.Y;
+                    _treePanLastSampleTick = now;
+                }
+                _treePanTargetX = _goalPanStartX + dx;
+                _treePanTargetY = _goalPanStartY + dy;
+                StartTreePanAnimation(coast: false);
                 break;
             case GoalCanvasTarget.Picker:
                 _vm.GoalPicker.PanX = _goalPanStartX + dx;
@@ -2774,11 +2978,107 @@ public partial class MainWindow : Window
     {
         if (_goalPanTarget == GoalCanvasTarget.None) return;
 
+        var wasTreeEditor = _goalPanTarget == GoalCanvasTarget.TreeEditor;
         _goalPanTarget = GoalCanvasTarget.None;
         _goalPanCard = null;
         UpdatePanCursor();
         if (IsMouseCaptured) ReleaseMouseCapture();
         Mouse.Capture(null);
+
+        if (wasTreeEditor && SystemParameters.ClientAreaAnimation)
+        {
+            var sinceLastMove = Stopwatch.GetElapsedTime(_treePanLastSampleTick, Stopwatch.GetTimestamp()).TotalSeconds;
+            if (sinceLastMove < 0.06)
+            {
+                var speed = Math.Sqrt(_treePanVelX * _treePanVelX + _treePanVelY * _treePanVelY);
+                if (speed > 80)
+                {
+                    var throwX = Math.Clamp(_treePanVelX * 0.14, -260, 260);
+                    var throwY = Math.Clamp(_treePanVelY * 0.14, -260, 260);
+                    _treePanTargetX += throwX;
+                    _treePanTargetY += throwY;
+                    StartTreePanAnimation(coast: true);
+                }
+            }
+        }
+    }
+
+    private void PanTreeEditorBy(double dx, double dy, bool smooth)
+    {
+        if (!smooth || !SystemParameters.ClientAreaAnimation)
+        {
+            StopTreePanAnimation();
+            _vm.GoalTreeEditor.PanX += dx;
+            _vm.GoalTreeEditor.PanY += dy;
+            return;
+        }
+
+        var baseX = _treePanRenderHandler is not null ? _treePanTargetX : _vm.GoalTreeEditor.PanX;
+        var baseY = _treePanRenderHandler is not null ? _treePanTargetY : _vm.GoalTreeEditor.PanY;
+        if (dx * (baseX - _vm.GoalTreeEditor.PanX) < 0) baseX = _vm.GoalTreeEditor.PanX;
+        if (dy * (baseY - _vm.GoalTreeEditor.PanY) < 0) baseY = _vm.GoalTreeEditor.PanY;
+        _treePanTargetX = baseX + dx;
+        _treePanTargetY = baseY + dy;
+        StartTreePanAnimation(coast: true);
+    }
+
+    private void StartTreePanAnimation(bool coast)
+    {
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            _vm.GoalTreeEditor.PanX = _treePanTargetX;
+            _vm.GoalTreeEditor.PanY = _treePanTargetY;
+            StopTreePanAnimation();
+            return;
+        }
+
+        _treePanCoastMode = coast;
+        if (_treePanRenderHandler is not null) return;
+        _treePanLastFrameTick = Stopwatch.GetTimestamp();
+        _treePanRenderHandler = OnTreePanAnimationFrame;
+        CompositionTarget.Rendering += _treePanRenderHandler;
+    }
+
+    private void OnTreePanAnimationFrame(object? sender, EventArgs e)
+    {
+        if (!_vm.IsGoalTreeEditorOpen || _cleanedUp)
+        {
+            StopTreePanAnimation();
+            return;
+        }
+
+        var now = Stopwatch.GetTimestamp();
+        var dt = Math.Clamp(Stopwatch.GetElapsedTime(_treePanLastFrameTick, now).TotalSeconds, 0.001, 0.05);
+        _treePanLastFrameTick = now;
+
+        var curX = _vm.GoalTreeEditor.PanX;
+        var curY = _vm.GoalTreeEditor.PanY;
+        var remX = _treePanTargetX - curX;
+        var remY = _treePanTargetY - curY;
+
+        if (Math.Abs(remX) < 0.35 && Math.Abs(remY) < 0.35)
+        {
+            _vm.GoalTreeEditor.PanX = _treePanTargetX;
+            _vm.GoalTreeEditor.PanY = _treePanTargetY;
+            if (_goalPanTarget != GoalCanvasTarget.TreeEditor)
+                StopTreePanAnimation();
+            return;
+        }
+
+        var rate = _treePanCoastMode ? 16.0 : 42.0;
+        var blend = 1.0 - Math.Exp(-dt * rate);
+        _vm.GoalTreeEditor.PanX = curX + remX * blend;
+        _vm.GoalTreeEditor.PanY = curY + remY * blend;
+    }
+
+    private void StopTreePanAnimation()
+    {
+        _treePanCoastMode = false;
+        _treePanVelX = 0;
+        _treePanVelY = 0;
+        if (_treePanRenderHandler is null) return;
+        CompositionTarget.Rendering -= _treePanRenderHandler;
+        _treePanRenderHandler = null;
     }
 
     private void BeginPan(Point p, bool rightButton)
@@ -2850,6 +3150,14 @@ public partial class MainWindow : Window
 
     private void OnPreviewDown(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is DependencyObject downSrc)
+        {
+            if (FindAncestorOfType<ScrollBar>(downSrc) is { } sb && FindAncestorOfType<ScrollViewer>(sb) is { } ownerScroll)
+                _smoothScroller.Stop(ownerScroll);
+            if (_vm.IsGoalTreeEditorOpen && IsInsideElement(e.GetPosition(this), TreeEditorViewport))
+                StopTreePanAnimation();
+        }
+
         _pressedGoal = null;
         _pressedGoalPageCard = null;
         _pressedGoalPageItem = null;
@@ -4829,25 +5137,33 @@ public partial class MainWindow : Window
         Motion.AnimateOpacity(page, 1, Motion.M);
     }
 
+    private static T? FindAncestorOfType<T>(DependencyObject? origin) where T : DependencyObject
+    {
+        var d = origin;
+        while (d is not null)
+        {
+            if (d is T match) return match;
+            d = GetParentNode(d);
+        }
+        return null;
+    }
+
     private void AnimateModalVisibility(
         Grid layer,
         Border scrim,
-        Border dialog,
+        FrameworkElement dialog,
         ScaleTransform scale,
         TranslateTransform shift,
         ContentControl bodyHost,
         string templateKey,
         bool open,
-        Func<bool> isStillOpen)
+        Func<bool> isStillOpen,
+        bool keepTemplate = false,
+        Action? onClosed = null)
     {
         if (open)
         {
-            var desired = (ControlTemplate)FindResource(templateKey);
-            if (!ReferenceEquals(bodyHost.Template, desired))
-            {
-                bodyHost.Template = desired;
-                bodyHost.ApplyTemplate();
-            }
+            EnsureTemplateLoaded(bodyHost, templateKey);
 
             layer.Visibility = Visibility.Visible;
             layer.IsHitTestVisible = true;
@@ -4864,26 +5180,35 @@ public partial class MainWindow : Window
             scale.ScaleY = 0.97;
             shift.Y = 10;
 
-            Motion.AnimateOpacity(scrim, 1, TimeSpan.FromMilliseconds(180));
-            Motion.AnimateOpacity(dialog, 1, Motion.M);
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, Motion.M) { EasingFunction = Motion.EaseOut });
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, Motion.M) { EasingFunction = Motion.EaseOut });
-            Motion.AnimateOffsetY(shift, 0, Motion.M);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!isStillOpen() || _cleanedUp) return;
+
+                dialog.UpdateLayout();
+                Motion.AnimateOpacity(scrim, 1, TimeSpan.FromMilliseconds(180));
+                Motion.AnimateOpacity(dialog, 1, Motion.M);
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, Motion.M) { EasingFunction = Motion.EaseOut });
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, Motion.M) { EasingFunction = Motion.EaseOut });
+                Motion.AnimateOffsetY(shift, 0, Motion.M);
+            }), DispatcherPriority.Loaded);
         }
         else
         {
             layer.IsHitTestVisible = false;
+            var closeDuration = TimeSpan.FromMilliseconds(170);
 
-            Motion.AnimateOpacity(scrim, 0, Motion.S, Motion.EaseIn);
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.98, Motion.S) { EasingFunction = Motion.EaseIn });
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.98, Motion.S) { EasingFunction = Motion.EaseIn });
-            Motion.AnimateOffsetY(shift, 6, Motion.S, Motion.EaseIn);
-            Motion.AnimateOpacity(dialog, 0, Motion.S, Motion.EaseIn, () =>
+            Motion.AnimateOpacity(scrim, 0, closeDuration, Motion.EaseIn);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.97, closeDuration) { EasingFunction = Motion.EaseIn });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.97, closeDuration) { EasingFunction = Motion.EaseIn });
+            Motion.AnimateOffsetY(shift, 8, closeDuration, Motion.EaseIn);
+            Motion.AnimateOpacity(dialog, 0, closeDuration, Motion.EaseIn, () =>
             {
                 if (!isStillOpen())
                 {
                     layer.Visibility = Visibility.Collapsed;
-                    bodyHost.Template = null;
+                    if (!keepTemplate)
+                        bodyHost.Template = null;
+                    onClosed?.Invoke();
                 }
             });
         }

@@ -4197,19 +4197,33 @@
             <DockPanel>
                     <!-- 顶部 -->
                     <Border DockPanel.Dock="Top" Padding="20,14,14,10"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
                             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
-                        <Grid>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Grid WindowChrome.IsHitTestVisibleInChrome="True">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                        WindowChrome.IsHitTestVisibleInChrome="True">
                                 <Ellipse Width="9" Height="9" Fill="{Binding GoalTreeEditor.Goal.Color}"
                                          VerticalAlignment="Center" Margin="0,1,9,0"/>
                                 <TextBlock Text="{Binding GoalTreeEditor.HeaderTitle}"
                                            FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             </StackPanel>
-                            <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
-                                    FontFamily="{StaticResource IconFont}" FontSize="11"
-                                    HorizontalAlignment="Right" ToolTip="关闭（Esc）"
-                                    AutomationProperties.Name="关闭目标树编辑器"
-                                    Click="GoalTreeEditorClose_Click"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        WindowChrome.IsHitTestVisibleInChrome="True">
+                                <Button x:Name="TreeEditorFullscreenBtn"
+                                        Style="{StaticResource GhostButton}" Content="&#xE740;"
+                                        FontFamily="{StaticResource IconFont}" FontSize="11.5"
+                                        Margin="0,0,4,0" ToolTip="全屏编辑"
+                                        AutomationProperties.Name="全屏编辑目标树"
+                                        WindowChrome.IsHitTestVisibleInChrome="True"
+                                        Click="GoalTreeEditorFullscreen_Click"/>
+                                <Button x:Name="TreeEditorCloseBtn"
+                                        Style="{StaticResource GhostButton}" Content="&#xE711;"
+                                        FontFamily="{StaticResource IconFont}" FontSize="11"
+                                        ToolTip="关闭（Esc）"
+                                        AutomationProperties.Name="关闭目标树编辑器"
+                                        WindowChrome.IsHitTestVisibleInChrome="True"
+                                        Click="GoalTreeEditorClose_Click"/>
+                            </StackPanel>
                         </Grid>
                     </Border>
 
@@ -5793,233 +5807,262 @@
         <Grid x:Name="TagDetailLayer" Grid.RowSpan="2" Visibility="Collapsed">
             <Border x:Name="TagDetailScrim" Background="{DynamicResource Scrim}" Opacity="0"
                     MouseLeftButtonDown="TagDetailScrim_Click"/>
-            <Border x:Name="TagDetailDialog" Width="980" Height="560"
-                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Background="{DynamicResource Surface4}"
-                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                    CornerRadius="12" ClipToBounds="True"
-                    Opacity="0" RenderTransformOrigin="0.5,0.5"
-                    PreviewMouseWheel="TagDetailScroll_PreviewMouseWheel">
-                <Border.RenderTransform>
+            <Grid x:Name="TagDetailDialog" Width="980" Height="560"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Opacity="0" RenderTransformOrigin="0.5,0.5"
+                  PreviewMouseWheel="TagDetailScroll_PreviewMouseWheel">
+                <Grid.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform x:Name="TagDetailScale" ScaleX="0.97" ScaleY="0.97"/>
                         <TranslateTransform x:Name="TagDetailShift" Y="10"/>
                     </TransformGroup>
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
-                </Border.Effect>
-                <ContentControl x:Name="TagDetailBodyHost" IsTabStop="False" Template="{x:Null}"/>
-            </Border>
+                </Grid.RenderTransform>
+                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                    </Border.Effect>
+                </Border>
+                <Border Background="{DynamicResource Surface4}"
+                        BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                        CornerRadius="12" ClipToBounds="True">
+                    <ContentControl x:Name="TagDetailBodyHost" IsTabStop="False" Template="{x:Null}"/>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- ================= 日程编辑浮层（新建 / 编辑同一个） ================= -->
         <Grid x:Name="EditorLayer" Grid.RowSpan="2" Visibility="Collapsed">
             <Border x:Name="EditorScrim" Background="{DynamicResource Scrim}" Opacity="0"
                     MouseLeftButtonDown="EditorScrim_Click"/>
-            <Border x:Name="EditorDialog" Width="600" MaxHeight="680"
-                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Background="{DynamicResource Surface4}"
-                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                    CornerRadius="12" ClipToBounds="True"
-                    Opacity="0" RenderTransformOrigin="0.5,0.5"
-                    KeyDown="Editor_KeyDown">
-                <Border.RenderTransform>
+            <Grid x:Name="EditorDialog" Width="600" MaxHeight="680"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Opacity="0" RenderTransformOrigin="0.5,0.5"
+                  KeyDown="Editor_KeyDown">
+                <Grid.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform x:Name="EditorScale" ScaleX="0.97" ScaleY="0.97"/>
                         <TranslateTransform x:Name="EditorShift" Y="10"/>
                     </TransformGroup>
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
-                </Border.Effect>
-                <ContentControl x:Name="EditorBodyHost" IsTabStop="False" Template="{x:Null}"/>
-            </Border>
+                </Grid.RenderTransform>
+                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                    </Border.Effect>
+                </Border>
+                <Border Background="{DynamicResource Surface4}"
+                        BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                        CornerRadius="12" ClipToBounds="True">
+                    <ContentControl x:Name="EditorBodyHost" IsTabStop="False" Template="{x:Null}"/>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- ================= 设置浮层 ================= -->
         <Grid x:Name="SettingsLayer" Grid.RowSpan="2" Visibility="Collapsed">
             <Border x:Name="SettingsScrim" Background="{DynamicResource Scrim}" Opacity="0"
                     MouseLeftButtonDown="SettingsScrim_Click"/>
-            <Border x:Name="SettingsDialog" Width="540" MaxHeight="640"
-                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Background="{DynamicResource Surface4}"
-                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                    CornerRadius="12" ClipToBounds="True"
-                    Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border.RenderTransform>
+            <Grid x:Name="SettingsDialog" Width="540" MaxHeight="640"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform x:Name="SettingsScale" ScaleX="0.97" ScaleY="0.97"/>
                         <TranslateTransform x:Name="SettingsShift" Y="10"/>
                     </TransformGroup>
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
-                </Border.Effect>
-                <ContentControl x:Name="SettingsBodyHost" IsTabStop="False" Template="{x:Null}"/>
-            </Border>
+                </Grid.RenderTransform>
+                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                    </Border.Effect>
+                </Border>
+                <Border Background="{DynamicResource Surface4}"
+                        BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                        CornerRadius="12" ClipToBounds="True">
+                    <ContentControl x:Name="SettingsBodyHost" IsTabStop="False" Template="{x:Null}"/>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- ================= 快捷卡片管理浮层 ================= -->
         <Grid x:Name="PresetManagerLayer" Grid.RowSpan="2" Visibility="Collapsed">
             <Border x:Name="PresetManagerScrim" Background="{DynamicResource Scrim}" Opacity="0"
                     MouseLeftButtonDown="PresetManagerScrim_Click"/>
-            <Border x:Name="PresetManagerDialog" Width="560" MaxHeight="660"
-                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Background="{DynamicResource Surface4}"
-                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                    CornerRadius="12" ClipToBounds="True"
-                    Opacity="0" RenderTransformOrigin="0.5,0.5"
-                    KeyDown="PresetManager_KeyDown">
-                <Border.RenderTransform>
+            <Grid x:Name="PresetManagerDialog" Width="560" MaxHeight="660"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Opacity="0" RenderTransformOrigin="0.5,0.5"
+                  KeyDown="PresetManager_KeyDown">
+                <Grid.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform x:Name="PresetManagerScale" ScaleX="0.97" ScaleY="0.97"/>
                         <TranslateTransform x:Name="PresetManagerShift" Y="10"/>
                     </TransformGroup>
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
-                </Border.Effect>
-                <ContentControl x:Name="PresetManagerBodyHost" IsTabStop="False" Template="{x:Null}"/>
-            </Border>
+                </Grid.RenderTransform>
+                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                    </Border.Effect>
+                </Border>
+                <Border Background="{DynamicResource Surface4}"
+                        BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                        CornerRadius="12" ClipToBounds="True">
+                    <ContentControl x:Name="PresetManagerBodyHost" IsTabStop="False" Template="{x:Null}"/>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- ================= 目标树结构编辑浮层 ================= -->
         <Grid x:Name="GoalTreeEditorLayer" Grid.RowSpan="2" Visibility="Collapsed">
             <Border x:Name="GoalTreeEditorScrim" Background="{DynamicResource Scrim}" Opacity="0"
                     MouseLeftButtonDown="GoalTreeEditorScrim_Click"/>
-            <Border x:Name="GoalTreeEditorDialog" Width="940" Height="630"
-                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Background="{DynamicResource Surface4}"
-                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                    CornerRadius="12" ClipToBounds="True"
-                    Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border.RenderTransform>
+            <Grid x:Name="GoalTreeEditorDialog" Width="940" Height="630"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform x:Name="GoalTreeEditorScale" ScaleX="0.97" ScaleY="0.97"/>
                         <TranslateTransform x:Name="GoalTreeEditorShift" Y="10"/>
                     </TransformGroup>
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
-                </Border.Effect>
-                <ContentControl x:Name="GoalTreeEditorBodyHost" IsTabStop="False" Template="{x:Null}"/>
-            </Border>
+                </Grid.RenderTransform>
+                <Border x:Name="GoalTreeEditorShadow" Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                    </Border.Effect>
+                </Border>
+                <Border x:Name="GoalTreeEditorSurface" Background="{DynamicResource Surface4}"
+                        BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                        CornerRadius="12" ClipToBounds="True">
+                    <ContentControl x:Name="GoalTreeEditorBodyHost" IsTabStop="False" Template="{x:Null}"/>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- ================= 目标树多选浮层（置于编辑浮层之上） ================= -->
         <Grid x:Name="GoalPickerLayer" Grid.RowSpan="2" Visibility="Collapsed">
             <Border x:Name="GoalPickerScrim" Background="{DynamicResource Scrim}" Opacity="0"
                     MouseLeftButtonDown="GoalPickerScrim_Click"/>
-            <Border x:Name="GoalPickerDialog" Width="780" Height="540"
-                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Background="{DynamicResource Surface4}"
-                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                    CornerRadius="12" ClipToBounds="True"
-                    Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border.RenderTransform>
+            <Grid x:Name="GoalPickerDialog" Width="780" Height="540"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform x:Name="GoalPickerScale" ScaleX="0.97" ScaleY="0.97"/>
                         <TranslateTransform x:Name="GoalPickerShift" Y="10"/>
                     </TransformGroup>
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
-                </Border.Effect>
-                <ContentControl x:Name="GoalPickerBodyHost" IsTabStop="False" Template="{x:Null}"/>
-            </Border>
+                </Grid.RenderTransform>
+                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                    </Border.Effect>
+                </Border>
+                <Border Background="{DynamicResource Surface4}"
+                        BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                        CornerRadius="12" ClipToBounds="True">
+                    <ContentControl x:Name="GoalPickerBodyHost" IsTabStop="False" Template="{x:Null}"/>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- ================= 目标截止日期选择浮层（置于目标页与目标树编辑器之上） ================= -->
         <Grid x:Name="DeadlinePickerLayer" Grid.RowSpan="2" Visibility="Collapsed">
             <Border x:Name="DeadlinePickerScrim" Background="{DynamicResource Scrim}" Opacity="0"
                     MouseLeftButtonDown="DeadlinePickerScrim_Click"/>
-            <Border x:Name="DeadlinePickerDialog" Width="312"
-                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Background="{DynamicResource Surface4}"
-                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                    CornerRadius="12" Padding="16,14"
-                    Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border.RenderTransform>
+            <Grid x:Name="DeadlinePickerDialog" Width="312"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform x:Name="DeadlinePickerScale" ScaleX="0.97" ScaleY="0.97"/>
                         <TranslateTransform x:Name="DeadlinePickerShift" Y="10"/>
                     </TransformGroup>
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
-                </Border.Effect>
-                <ContentControl x:Name="DeadlinePickerBodyHost" IsTabStop="False" Template="{x:Null}"/>
-            </Border>
+                </Grid.RenderTransform>
+                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                    </Border.Effect>
+                </Border>
+                <Border Background="{DynamicResource Surface4}"
+                        BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                        CornerRadius="12" Padding="16,14">
+                    <ContentControl x:Name="DeadlinePickerBodyHost" IsTabStop="False" Template="{x:Null}"/>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- ================= 导入确认浮层（置于设置浮层之上） ================= -->
         <Grid x:Name="ImportConfirmLayer" Grid.RowSpan="2" Visibility="Collapsed">
             <Border x:Name="ImportConfirmScrim" Background="{DynamicResource Scrim}" Opacity="0"
                     MouseLeftButtonDown="ImportConfirmScrim_Click"/>
-            <Border x:Name="ImportConfirmDialog" Width="468"
-                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Background="{DynamicResource Surface4}"
-                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                    CornerRadius="12" ClipToBounds="True"
-                    Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border.RenderTransform>
+            <Grid x:Name="ImportConfirmDialog" Width="468"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform x:Name="ImportConfirmScale" ScaleX="0.97" ScaleY="0.97"/>
                         <TranslateTransform x:Name="ImportConfirmShift" Y="10"/>
                     </TransformGroup>
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
-                </Border.Effect>
-                <ContentControl x:Name="ImportConfirmBodyHost" IsTabStop="False" Template="{x:Null}"/>
-            </Border>
+                </Grid.RenderTransform>
+                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                    </Border.Effect>
+                </Border>
+                <Border Background="{DynamicResource Surface4}"
+                        BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                        CornerRadius="12" ClipToBounds="True">
+                    <ContentControl x:Name="ImportConfirmBodyHost" IsTabStop="False" Template="{x:Null}"/>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- ================= 全局搜索浮层（Command Palette） ================= -->
         <Grid x:Name="SearchLayer" Grid.RowSpan="2" Visibility="Collapsed">
             <Border x:Name="SearchScrim" Background="{DynamicResource Scrim}" Opacity="0"
                     MouseLeftButtonDown="SearchScrim_Click"/>
-            <Border x:Name="SearchDialog" Width="560" MaxHeight="520"
-                    Margin="0,72,0,0"
-                    VerticalAlignment="Top" HorizontalAlignment="Center"
-                    Background="{DynamicResource Surface4}"
-                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                    CornerRadius="12" ClipToBounds="True"
-                    Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border.RenderTransform>
+            <Grid x:Name="SearchDialog" Width="560" MaxHeight="520"
+                  Margin="0,72,0,0"
+                  VerticalAlignment="Top" HorizontalAlignment="Center"
+                  Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform x:Name="SearchScale" ScaleX="0.97" ScaleY="0.97"/>
                         <TranslateTransform x:Name="SearchShift" Y="10"/>
                     </TransformGroup>
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
-                </Border.Effect>
-                <ContentControl x:Name="SearchBodyHost" IsTabStop="False" Template="{x:Null}"/>
-            </Border>
+                </Grid.RenderTransform>
+                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                    </Border.Effect>
+                </Border>
+                <Border Background="{DynamicResource Surface4}"
+                        BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                        CornerRadius="12" ClipToBounds="True">
+                    <ContentControl x:Name="SearchBodyHost" IsTabStop="False" Template="{x:Null}"/>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- ================= 无时段日程专注时长选择浮层 ================= -->
         <Grid x:Name="FocusDurationLayer" Grid.RowSpan="2" Visibility="Collapsed">
             <Border x:Name="FocusDurationScrim" Background="{DynamicResource Scrim}" Opacity="0"
                     MouseLeftButtonDown="FocusDurationScrim_Click"/>
-            <Border x:Name="FocusDurationDialog" Width="340"
-                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Background="{DynamicResource Surface4}"
-                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                    CornerRadius="12" Padding="18,16"
-                    Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border.RenderTransform>
+            <Grid x:Name="FocusDurationDialog" Width="340"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
                     <TransformGroup>
                         <ScaleTransform x:Name="FocusDurationScale" ScaleX="0.97" ScaleY="0.97"/>
                         <TranslateTransform x:Name="FocusDurationShift" Y="10"/>
                     </TransformGroup>
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
-                </Border.Effect>
-                <StackPanel>
+                </Grid.RenderTransform>
+                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                    </Border.Effect>
+                </Border>
+                <Border Background="{DynamicResource Surface4}"
+                        BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                        CornerRadius="12" Padding="18,16">
+                    <StackPanel>
                     <Grid Margin="0,0,0,6">
                         <TextBlock Text="选择专注方式" FontSize="15" FontWeight="SemiBold"/>
                         <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
@@ -6049,7 +6092,8 @@
                             Content="正计时专注（不设结束时间）"
                             Click="FocusDurationStopwatch_Click"/>
                 </StackPanel>
-            </Border>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- 操作反馈胶囊提示 -->

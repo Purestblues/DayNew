@@ -1503,7 +1503,7 @@ public sealed class MainViewModel : ObservableObject
         {
             DeadlinePicker.Close();
             if (IsGoalPickerOpen) CloseGoalPicker();
-            if (IsGoalTreeEditorOpen) CloseGoalTreeEditor();
+            if (IsGoalTreeEditorOpen) CloseGoalTreeEditor(immediate: true);
             if (IsEditorOpen) CloseEditor();
             if (IsPresetManagerOpen) ClosePresetManager();
             if (IsTagDetailOpen) CloseTagDetail();
@@ -3363,22 +3363,40 @@ public sealed class MainViewModel : ObservableObject
 
     public void OpenGoalTreeEditor(GoalVM goal)
     {
+        if (GoalTreeEditor.Goal is not null && !IsGoalTreeEditorOpen)
+        {
+            GoalTreeEditor.Close();
+            Rebuild();
+        }
         _goalTreeOpenSnapshot = BeginUndoSnapshot();
         GoalTreeEditor.Open(goal);
         IsGoalTreeEditorOpen = true;
     }
 
-    public void CloseGoalTreeEditor()
+    public void CloseGoalTreeEditor(bool immediate = false)
     {
         DeadlinePicker.Close();
-        IsGoalTreeEditorOpen = false;
+        if (IsGoalTreeEditorOpen)
+        {
+            GoalTreeEditor.ClearTransientInteractionState();
+            IsGoalTreeEditorOpen = false;
+            if (_goalTreeOpenSnapshot is { } snap)
+            {
+                _goalTreeOpenSnapshot = null;
+                CommitUndoSnapshot("编辑目标结构", snap);
+            }
+        }
+
+        if (immediate)
+            FinalizeGoalTreeEditorClosed();
+    }
+
+    /// <summary>退场动画结束后彻底解绑 Goal 并刷新关联视图，避免关闭瞬间卡顿或画布闪白。</summary>
+    public void FinalizeGoalTreeEditorClosed()
+    {
+        if (IsGoalTreeEditorOpen || GoalTreeEditor.Goal is null) return;
         GoalTreeEditor.Close();
         Rebuild();
-        if (_goalTreeOpenSnapshot is { } snap)
-        {
-            _goalTreeOpenSnapshot = null;
-            CommitUndoSnapshot("编辑目标结构", snap);
-        }
     }
 
     public void OpenNodeDeadlinePicker(GoalNodeVM node)
@@ -3946,7 +3964,7 @@ public sealed class MainViewModel : ObservableObject
     public void DeleteGoal(GoalVM goal)
     {
         if (IsGoalTreeEditorOpen && ReferenceEquals(GoalTreeEditor.Goal, goal))
-            CloseGoalTreeEditor();
+            CloseGoalTreeEditor(immediate: true);
         if (IsGoalPickerOpen && ReferenceEquals(GoalPicker.Goal, goal))
             CloseGoalPicker();
 
