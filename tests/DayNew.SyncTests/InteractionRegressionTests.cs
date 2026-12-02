@@ -276,6 +276,45 @@ public sealed class InteractionRegressionTests
         }
     }
 
+    [Fact]
+    public void TaskTagThemeFollowsFirstColoredTagAndClearsWhenDoneOrUntagged()
+    {
+        var task = new TaskVM { Title = "有氧跑" };
+        Assert.False(task.HasTagThemeColor);
+        Assert.False(task.HasActiveTagTheme);
+
+        var tag = new TagVM("运动") { Color = DayStore.BrushFromHex("#10B981") };
+        task.Tags.Add(tag);
+        Assert.True(task.HasTagThemeColor);
+        Assert.True(task.HasActiveTagTheme);
+
+        var accent = Assert.IsType<System.Windows.Media.SolidColorBrush>(task.ThemeAccentBrush);
+        var bg = Assert.IsType<System.Windows.Media.SolidColorBrush>(task.ThemeBackgroundBrush);
+        var border = Assert.IsType<System.Windows.Media.SolidColorBrush>(task.ThemeBorderBrush);
+        Assert.True(accent.IsFrozen && bg.IsFrozen && border.IsFrozen);
+        Assert.Equal(System.Windows.Media.Color.FromArgb(255, 0x10, 0xB9, 0x81), accent.Color);
+        Assert.Equal(System.Windows.Media.Color.FromArgb(41, 0x10, 0xB9, 0x81), bg.Color);
+        Assert.Equal(System.Windows.Media.Color.FromArgb(184, 0x10, 0xB9, 0x81), border.Color);
+
+        var changedProps = new List<string?>();
+        task.PropertyChanged += (_, e) => changedProps.Add(e.PropertyName);
+        tag.Color = DayStore.BrushFromHex("#3B82F6");
+        Assert.Contains(nameof(TaskVM.ThemeAccentBrush), changedProps);
+        Assert.Contains(nameof(TaskVM.ThemeBackgroundBrush), changedProps);
+        Assert.Contains(nameof(TaskVM.ThemeBorderBrush), changedProps);
+        var updatedAccent = Assert.IsType<System.Windows.Media.SolidColorBrush>(task.ThemeAccentBrush);
+        Assert.Equal(System.Windows.Media.Color.FromArgb(255, 0x3B, 0x82, 0xF6), updatedAccent.Color);
+
+        task.Done = true;
+        Assert.True(task.HasTagThemeColor);
+        Assert.False(task.HasActiveTagTheme);
+
+        task.Done = false;
+        task.Tags.Clear();
+        Assert.False(task.HasTagThemeColor);
+        Assert.False(task.HasActiveTagTheme);
+    }
+
     private static bool PumpUntil(Func<bool> condition, int timeoutMs = 1500)
     {
         var deadline = Environment.TickCount64 + timeoutMs;

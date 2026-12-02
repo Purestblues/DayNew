@@ -699,9 +699,18 @@
                                                                         </ContextMenu>
                                                                     </Border.ContextMenu>
                                                                     <Grid>
-                                                                        <Border x:Name="blkHover" Background="{DynamicResource HoverOverlay}"
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="Auto"/>
+                                                                            <ColumnDefinition Width="*"/>
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <Border x:Name="blkAccentBar" Grid.Column="0" Width="3"
+                                                                                CornerRadius="3,0,0,3"
+                                                                                Background="{Binding Task.ThemeAccentBrush}"
+                                                                                Visibility="Collapsed" IsHitTestVisible="False"/>
+                                                                        <Border x:Name="blkHover" Grid.ColumnSpan="2"
+                                                                                Background="{DynamicResource HoverOverlay}"
                                                                                 CornerRadius="3" Opacity="0" IsHitTestVisible="False"/>
-                                                                        <Grid x:Name="blkSingleLine" Margin="6,0" VerticalAlignment="Center"
+                                                                        <Grid x:Name="blkSingleLine" Grid.Column="1" Margin="6,0" VerticalAlignment="Center"
                                                                               Visibility="Collapsed">
                                                                             <Grid.ColumnDefinitions>
                                                                                 <ColumnDefinition Width="*"/>
@@ -760,14 +769,14 @@
                                                                                            VerticalAlignment="Center" Margin="0,0,3,0"
                                                                                            ToolTip="{Binding Task.RemindTooltip}"
                                                                                            Visibility="{Binding Task.ShowRemindBell, Converter={StaticResource BoolToVisible}}"/>
-                                                                                <TextBlock Text="{Binding TimeText}"
+                                                                                <TextBlock x:Name="blkSingleTime" Text="{Binding TimeText}"
                                                                                            FontSize="10.5" FontWeight="Medium"
                                                                                            VerticalAlignment="Center"
                                                                                            Foreground="{DynamicResource TextTertiary}"
                                                                                            Typography.NumeralAlignment="Tabular"/>
                                                                             </StackPanel>
                                                                         </Grid>
-                                                                        <Grid x:Name="blkContent" Margin="6,3">
+                                                                        <Grid x:Name="blkContent" Grid.Column="1" Margin="6,3">
                                                                             <Grid.ColumnDefinitions>
                                                                                 <ColumnDefinition Width="*"/>
                                                                                 <ColumnDefinition Width="Auto"/>
@@ -859,13 +868,13 @@
                                                                         </Grid>
 
                                                                         <!-- 上下边缘调整时间热区（以 5 分钟为单位） -->
-                                                                        <Border x:Name="topResize" Tag="blockTopEdge" Height="5" VerticalAlignment="Top"
+                                                                        <Border x:Name="topResize" Grid.ColumnSpan="2" Tag="blockTopEdge" Height="5" VerticalAlignment="Top"
                                                                                 Background="Transparent" Cursor="SizeNS" Panel.ZIndex="10">
                                                                             <Border x:Name="topGrip" Height="2" VerticalAlignment="Top" Margin="10,1,10,0"
                                                                                     CornerRadius="1" Background="{DynamicResource Accent}" Opacity="0"
                                                                                     IsHitTestVisible="False"/>
                                                                         </Border>
-                                                                        <Border x:Name="bottomResize" Tag="blockBottomEdge" Height="5" VerticalAlignment="Bottom"
+                                                                        <Border x:Name="bottomResize" Grid.ColumnSpan="2" Tag="blockBottomEdge" Height="5" VerticalAlignment="Bottom"
                                                                                 Background="Transparent" Cursor="SizeNS" Panel.ZIndex="10">
                                                                             <Border x:Name="bottomGrip" Height="2" VerticalAlignment="Bottom" Margin="10,0,10,1"
                                                                                     CornerRadius="1" Background="{DynamicResource Accent}" Opacity="0"
@@ -898,6 +907,13 @@
                                                                             </BeginStoryboard>
                                                                         </Trigger.ExitActions>
                                                                     </Trigger>
+                                                                    <DataTrigger Binding="{Binding Task.HasActiveTagTheme}" Value="True">
+                                                                        <Setter TargetName="blk" Property="Background" Value="{Binding Task.ThemeBackgroundBrush}"/>
+                                                                        <Setter TargetName="blk" Property="BorderBrush" Value="{Binding Task.ThemeBorderBrush}"/>
+                                                                        <Setter TargetName="blkAccentBar" Property="Visibility" Value="Visible"/>
+                                                                        <Setter TargetName="blkTime" Property="Foreground" Value="{Binding Task.ThemeAccentBrush}"/>
+                                                                        <Setter TargetName="blkSingleTime" Property="Foreground" Value="{Binding Task.ThemeAccentBrush}"/>
+                                                                    </DataTrigger>
                                                                     <DataTrigger Binding="{Binding Done}" Value="True">
                                                                         <Setter TargetName="blk" Property="Opacity" Value="0.5"/>
                                                                         <Setter TargetName="blkTitle" Property="TextDecorations" Value="Strikethrough"/>

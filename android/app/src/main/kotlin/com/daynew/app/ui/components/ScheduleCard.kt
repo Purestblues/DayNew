@@ -50,18 +50,20 @@ import com.daynew.app.ui.theme.NordMotion
 import com.daynew.app.ui.theme.nordClickable
 import com.daynew.app.ui.theme.rememberDayNewHaptics
 
-fun parseHexColor(hex: String?, fallback: Color): Color {
-    if (hex.isNullOrBlank()) return fallback
+fun parseHexColorOrNull(hex: String?): Color? {
+    if (hex.isNullOrBlank()) return null
     return runCatching {
         val cleaned = hex.trim().removePrefix("#")
         val value = cleaned.toLong(16)
         when (cleaned.length) {
             6 -> Color((0xFF000000L or value).toInt())
             8 -> Color(value.toInt())
-            else -> fallback
+            else -> null
         }
-    }.getOrDefault(fallback)
+    }.getOrNull()
 }
+
+fun parseHexColor(hex: String?, fallback: Color): Color = parseHexColorOrNull(hex) ?: fallback
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

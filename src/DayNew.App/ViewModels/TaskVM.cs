@@ -58,7 +58,14 @@ public sealed class TaskVM : ObservableObject
     public bool Done
     {
         get => _done;
-        set { if (Set(ref _done, value)) RaiseMeta(); }
+        set
+        {
+            if (Set(ref _done, value))
+            {
+                RaiseMeta();
+                RaiseTagThemeChanged();
+            }
+        }
     }
 
     public bool IsExpanded
@@ -383,6 +390,47 @@ public sealed class TaskVM : ObservableObject
 
     public bool HasLocations => Locations.Count > 0;
 
+    public bool HasTagThemeColor => TryGetPrimaryTagColor(out _);
+
+    public bool HasActiveTagTheme => !Done && HasTagThemeColor;
+
+    public Brush ThemeAccentBrush => CreateFrozenTagBrush(255);
+
+    /// <summary>约 16% 透明度的标签主题底色，与安卓端时间轴卡片保持一致。</summary>
+    public Brush ThemeBackgroundBrush => CreateFrozenTagBrush(41);
+
+    /// <summary>约 72% 透明度的标签主题边框色，与安卓端时间轴卡片保持一致。</summary>
+    public Brush ThemeBorderBrush => CreateFrozenTagBrush(184);
+
+    private bool TryGetPrimaryTagColor(out Color color)
+    {
+        if (Tags.FirstOrDefault()?.Color is SolidColorBrush sb && sb.Color.A > 0)
+        {
+            color = sb.Color;
+            return true;
+        }
+
+        color = default;
+        return false;
+    }
+
+    private Brush CreateFrozenTagBrush(byte alpha)
+    {
+        if (!TryGetPrimaryTagColor(out var c)) return Brushes.Transparent;
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+        brush.Freeze();
+        return brush;
+    }
+
+    private void RaiseTagThemeChanged()
+    {
+        OnPropertyChanged(nameof(HasTagThemeColor));
+        OnPropertyChanged(nameof(HasActiveTagTheme));
+        OnPropertyChanged(nameof(ThemeAccentBrush));
+        OnPropertyChanged(nameof(ThemeBackgroundBrush));
+        OnPropertyChanged(nameof(ThemeBorderBrush));
+    }
+
     public bool HasPeopleOrLocations => Persons.Count > 0 || Locations.Count > 0;
 
     public string PersonsText => Persons.Count == 0 ? "" : string.Join(" · ", Persons.Select(p => p.Name));
@@ -464,6 +512,7 @@ public sealed class TaskVM : ObservableObject
             foreach (TagVM tag in e.NewItems) tag.PropertyChanged += OnTagPropertyChanged;
 
         RaiseMeta();
+        RaiseTagThemeChanged();
     }
 
     private void OnPersonsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -498,6 +547,7 @@ public sealed class TaskVM : ObservableObject
     private void OnTagPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(TagVM.Name)) RaiseMeta();
+        if (e.PropertyName is nameof(TagVM.Color) or nameof(TagVM.ColorHex)) RaiseTagThemeChanged();
     }
 
     private void OnPersonPropertyChanged(object? sender, PropertyChangedEventArgs e)

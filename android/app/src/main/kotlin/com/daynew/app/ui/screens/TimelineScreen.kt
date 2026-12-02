@@ -92,7 +92,7 @@ import androidx.compose.ui.unit.times
 import androidx.compose.ui.zIndex
 import com.daynew.app.ui.components.DayNewIcons
 import com.daynew.app.ui.components.ScheduleCard
-import com.daynew.app.ui.components.parseHexColor
+import com.daynew.app.ui.components.parseHexColorOrNull
 import com.daynew.app.ui.main.DayTimelineUi
 import com.daynew.app.ui.main.TimelineBlockUi
 import com.daynew.app.ui.theme.LocalNordPalette
@@ -1115,16 +1115,17 @@ private fun TimelineDayColumn(
                 val blockHeight = ((durationMin / 60f) * hourRowHeight).coerceAtLeast(26.dp)
                 val colWidth = blockUsableWidth / block.columnCount
                 val offsetX = colWidth * block.columnIndex + 2.dp
-                val accentColor = parseHexColor(block.card.goalColorHex, palette.accent)
-                val bgTint = if (block.card.dto.done) {
-                    palette.surface3
-                } else {
-                    accentColor.copy(alpha = 0.16f)
+                val isDone = block.card.dto.done
+                val tagAccentColor = block.card.tags.firstOrNull()?.colorHex?.let(::parseHexColorOrNull)
+                val bgTint = when {
+                    isDone -> palette.surface3
+                    tagAccentColor != null -> tagAccentColor.copy(alpha = 0.16f)
+                    else -> palette.surface2
                 }
-                val borderColor = if (block.card.dto.done) {
-                    palette.borderSubtle
-                } else {
-                    accentColor.copy(alpha = 0.72f)
+                val borderColor = when {
+                    isDone -> palette.borderSubtle
+                    tagAccentColor != null -> tagAccentColor.copy(alpha = 0.72f)
+                    else -> palette.borderStrong
                 }
 
                 Surface(
@@ -1193,12 +1194,14 @@ private fun TimelineDayColumn(
                     shadowElevation = 0.dp,
                 ) {
                     Row(modifier = Modifier.fillMaxSize()) {
-                        Box(
-                            modifier = Modifier
-                                .width(2.5.dp)
-                                .fillMaxHeight()
-                                .background(if (block.card.dto.done) palette.textDisabled else accentColor),
-                        )
+                        if (tagAccentColor != null) {
+                            Box(
+                                modifier = Modifier
+                                    .width(2.5.dp)
+                                    .fillMaxHeight()
+                                    .background(if (isDone) palette.textDisabled else tagAccentColor),
+                            )
+                        }
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -1207,18 +1210,22 @@ private fun TimelineDayColumn(
                         ) {
                             Text(
                                 text = block.card.dto.title,
-                                color = if (block.card.dto.done) palette.textDisabled else palette.textPrimary,
+                                color = if (isDone) palette.textDisabled else palette.textPrimary,
                                 fontSize = 11.5.sp,
                                 lineHeight = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                textDecoration = if (block.card.dto.done) TextDecoration.LineThrough else TextDecoration.None,
+                                textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
                                 maxLines = if (blockHeight >= 44.dp) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (blockHeight >= 46.dp && block.card.timeLabel != null) {
                                 Text(
                                     text = block.card.timeLabel.orEmpty(),
-                                    color = if (block.card.dto.done) palette.textDisabled else accentColor,
+                                    color = when {
+                                        isDone -> palette.textDisabled
+                                        tagAccentColor != null -> tagAccentColor
+                                        else -> palette.textSecondary
+                                    },
                                     style = TextStyle(
                                         fontSize = 10.sp,
                                         fontFeatureSettings = "tnum",
@@ -1240,6 +1247,7 @@ private fun TimelineDayColumn(
                 val ghostY = (previewStart / 60f) * hourRowHeight
                 val ghostHeight = ((previewDuration / 60f) * hourRowHeight).coerceAtLeast(26.dp)
                 val ghostTimeLabel = "${formatMinutesClock(previewStart)} - ${formatMinutesClock(previewEnd)}"
+                val ghostAccent = ghostBlock.card.tags.firstOrNull()?.colorHex?.let(::parseHexColorOrNull) ?: palette.accent
 
                 Surface(
                     modifier = Modifier
@@ -1250,8 +1258,8 @@ private fun TimelineDayColumn(
                         )
                         .zIndex(3f),
                     shape = RoundedCornerShape(8.dp),
-                    color = palette.accent.copy(alpha = 0.24f),
-                    border = BorderStroke(1.5.dp, palette.accent),
+                    color = ghostAccent.copy(alpha = 0.24f),
+                    border = BorderStroke(1.5.dp, ghostAccent),
                     shadowElevation = 0.dp,
                 ) {
                     Column(
@@ -1272,7 +1280,7 @@ private fun TimelineDayColumn(
                         if (ghostHeight >= 38.dp) {
                             Text(
                                 text = ghostTimeLabel,
-                                color = palette.accent,
+                                color = ghostAccent,
                                 style = TextStyle(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,

@@ -8,6 +8,8 @@ import com.daynew.app.data.ScheduleDraft
 import com.daynew.app.data.TagDraft
 import com.daynew.app.data.TimelineBlockInput
 import com.daynew.app.data.computeTimelineOverlapLayout
+import com.daynew.app.ui.components.parseHexColorOrNull
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -209,5 +211,16 @@ class A3FeaturesTest {
         assertTrue(updated.fieldHlcs?.containsKey("due") == true)
         assertTrue(updated.fieldHlcs?.containsKey("time") == true)
         assertTrue(updated.start != "10:00")
+    }
+
+    @Test
+    fun `parseHexColorOrNull handles blank invalid and hex colors`() {
+        assertNull(parseHexColorOrNull(null))
+        assertNull(parseHexColorOrNull(""))
+        assertNull(parseHexColorOrNull("   "))
+        assertNull(parseHexColorOrNull("#12345"))
+        assertNull(parseHexColorOrNull("not-a-color"))
+        assertEquals(Color(0xFF10B981), parseHexColorOrNull("#10B981"))
+        assertEquals(Color(0x803B82F6), parseHexColorOrNull("#803B82F6"))
     }
 }
