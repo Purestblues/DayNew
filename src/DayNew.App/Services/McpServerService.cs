@@ -804,7 +804,11 @@ public sealed class McpServerService : IDisposable
             tag = _vm.Store.Tags.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.Ordinal))
                 ?? throw new ToolInputException($"找不到 id={id} 的标签");
             if (name.Length > 0)
+            {
+                if (_vm.Store.FindTag(name, tag.Id) is not null)
+                    throw new ToolInputException($"标签「#{name}」已存在，不能重命名为重复名称");
                 _vm.RenameTag(tag, name);
+            }
         }
         else
         {

@@ -1,5 +1,6 @@
 package com.daynew.sync
 
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 
@@ -155,12 +156,264 @@ object SyncMergeEngine {
             presets = mergedPresets,
         )
 
+        val (deduped, dedupChanges) = deduplicateStore(merged, conflictHlcGenerator)
+        updatedCount += dedupChanges
+
         return MergeReport(
-            mergedDto = merged,
+            mergedDto = deduped,
             updatedCount = updatedCount,
             conflictCopiesCount = conflictCopiesCount,
             maxRemoteHlc = maxRemoteHlc,
         )
+    }
+
+    /**
+     * 确定性归并同名活跃实体（标签 / 人物 / 地点）：
+     * 双端按「maxEntityHlc 升序、id 字典序升序」选出同一主实体，
+     * 其余副本标为 del=true 墓碑，并将日程与快捷预设的引用迁移去重。
+     */
+    fun deduplicateStore(
+        dto: StoreDto,
+        hlcGenerator: () -> String = { HlcClock().tick() },
+    ): Pair<StoreDto, Int> {
+        var changes = 0
+
+        val (nextTags, tagRemap, tagTombstones) = deduplicateEntityList(
+            items = dto.tags,
+            getId = { it.id },
+            getDel = { it.del },
+            getNormalizedName = { normalizeTagName(it.name) },
+            getMaxHlc = { maxEntityHlc(it.hlc, it.fieldHlcs) },
+            markTombstone = { item, hlc -> item.copy(del = true, hlc = hlc) },
+            hlcGenerator = hlcGenerator,
+        )
+        changes += tagTombstones
+
+        val (nextPersons, personRemap, personTombstones) = deduplicateEntityList(
+            items = dto.persons,
+            getId = { it.id },
+            getDel = { it.del },
+            getNormalizedName = { normalizePersonName(it.name) },
+            getMaxHlc = { maxEntityHlc(it.hlc, it.fieldHlcs) },
+            markTombstone = { item, hlc -> item.copy(del = true, hlc = hlc) },
+            hlcGenerator = hlcGenerator,
+        )
+        changes += personTombstones
+
+        val (nextLocations, locationRemap, locationTombstones) = deduplicateEntityList(
+            items = dto.locations,
+            getId = { it.id },
+            getDel = { it.del },
+            getNormalizedName = { normalizeLocationName(it.name) },
+            getMaxHlc = { maxEntityHlc(it.hlc, it.fieldHlcs) },
+            markTombstone = { item, hlc -> item.copy(del = true, hlc = hlc) },
+            hlcGenerator = hlcGenerator,
+        )
+        changes += locationTombstones
+
+        if (tagRemap.isEmpty() && personRemap.isEmpty() && locationRemap.isEmpty()) {
+            return dto to changes
+        }
+
+        val nextSchedules = dto.schedules.map { s ->
+            if (s.del) {
+                s
+            } else {
+                var current = s
+                val fieldMap = (s.fieldHlcs ?: emptyMap()).toMutableMap()
+
+                if (tagRemap.isNotEmpty()) {
+                    val remapped = remapIdList(current.tagIds, tagRemap)
+                    if (remapped != null) {
+                        val t = hlcGenerator()
+                        val maxF = HlcClock.max(getFieldHlc(current.hlc, fieldMap, "tags"), t)
+                        fieldMap["tags"] = maxF
+                        current = current.copy(
+                            tagIds = remapped,
+                            hlc = HlcClock.max(current.hlc, maxF),
+                            fieldHlcs = fieldMap.toMap(),
+                        )
+                        changes++
+                    }
+                }
+
+                if (personRemap.isNotEmpty()) {
+                    val remapped = remapIdList(current.personIds, personRemap)
+                    if (remapped != null) {
+                        val t = hlcGenerator()
+                        val maxF = HlcClock.max(getFieldHlc(current.hlc, fieldMap, "persons"), t)
+                        fieldMap["persons"] = maxF
+                        current = current.copy(
+                            personIds = remapped,
+                            hlc = HlcClock.max(current.hlc, maxF),
+                            fieldHlcs = fieldMap.toMap(),
+                        )
+                        changes++
+                    }
+                }
+
+                if (locationRemap.isNotEmpty()) {
+                    val remapped = remapIdList(current.locationIds, locationRemap)
+                    if (remapped != null) {
+                        val t = hlcGenerator()
+                        val maxF = HlcClock.max(getFieldHlc(current.hlc, fieldMap, "locations"), t)
+                        fieldMap["locations"] = maxF
+                        current = current.copy(
+                            locationIds = remapped,
+                            hlc = HlcClock.max(current.hlc, maxF),
+                            fieldHlcs = fieldMap.toMap(),
+                        )
+                        changes++
+                    }
+                }
+
+                current
+            }
+        }
+
+        val nextPresets = dto.presets?.map { p ->
+            if (p.del) {
+                p
+            } else {
+                var current = p
+                val fieldMap = (p.fieldHlcs ?: emptyMap()).toMutableMap()
+
+                if (tagRemap.isNotEmpty()) {
+                    val remapped = remapIdList(current.tagIds, tagRemap)
+                    if (remapped != null) {
+                        val t = hlcGenerator()
+                        val maxF = HlcClock.max(getFieldHlc(current.hlc, fieldMap, "tags"), t)
+                        fieldMap["tags"] = maxF
+                        current = current.copy(
+                            tagIds = remapped,
+                            hlc = HlcClock.max(current.hlc, maxF),
+                            fieldHlcs = fieldMap.toMap(),
+                        )
+                        changes++
+                    }
+                }
+
+                if (personRemap.isNotEmpty()) {
+                    val remapped = remapIdList(current.personIds, personRemap)
+                    if (remapped != null) {
+                        val t = hlcGenerator()
+                        val maxF = HlcClock.max(getFieldHlc(current.hlc, fieldMap, "persons"), t)
+                        fieldMap["persons"] = maxF
+                        current = current.copy(
+                            personIds = remapped,
+                            hlc = HlcClock.max(current.hlc, maxF),
+                            fieldHlcs = fieldMap.toMap(),
+                        )
+                        changes++
+                    }
+                }
+
+                if (locationRemap.isNotEmpty()) {
+                    val remapped = remapIdList(current.locationIds, locationRemap)
+                    if (remapped != null) {
+                        val t = hlcGenerator()
+                        val maxF = HlcClock.max(getFieldHlc(current.hlc, fieldMap, "locations"), t)
+                        fieldMap["locations"] = maxF
+                        current = current.copy(
+                            locationIds = remapped,
+                            hlc = HlcClock.max(current.hlc, maxF),
+                            fieldHlcs = fieldMap.toMap(),
+                        )
+                        changes++
+                    }
+                }
+
+                current
+            }
+        }
+
+        return dto.copy(
+            tags = nextTags,
+            persons = nextPersons,
+            locations = nextLocations,
+            schedules = nextSchedules,
+            presets = nextPresets,
+        ) to changes
+    }
+
+    fun normalizeTagName(name: String?): String =
+        (name ?: "").trim().trimStart('#').trim().lowercase(Locale.ROOT)
+
+    fun normalizePersonName(name: String?): String =
+        (name ?: "").trim().trimStart('@').trim().lowercase(Locale.ROOT)
+
+    fun normalizeLocationName(name: String?): String =
+        (name ?: "").trim().lowercase(Locale.ROOT)
+
+    private data class DedupEntityResult<T>(
+        val items: List<T>,
+        val remap: Map<String, String>,
+        val tombstoneCount: Int,
+    )
+
+    private fun <T> deduplicateEntityList(
+        items: List<T>,
+        getId: (T) -> String,
+        getDel: (T) -> Boolean,
+        getNormalizedName: (T) -> String,
+        getMaxHlc: (T) -> String,
+        markTombstone: (T, String) -> T,
+        hlcGenerator: () -> String,
+    ): DedupEntityResult<T> {
+        if (items.size < 2) return DedupEntityResult(items, emptyMap(), 0)
+
+        val groups = LinkedHashMap<String, MutableList<Pair<Int, T>>>()
+        items.forEachIndexed { idx, item ->
+            if (getDel(item)) return@forEachIndexed
+            val id = getId(item)
+            if (id.isBlank()) return@forEachIndexed
+            val key = getNormalizedName(item)
+            if (key.isEmpty()) return@forEachIndexed
+            groups.getOrPut(key) { mutableListOf() }.add(idx to item)
+        }
+
+        val remap = LinkedHashMap<String, String>()
+        val replacements = HashMap<Int, T>()
+        var tombstones = 0
+
+        for (group in groups.values) {
+            if (group.size < 2) continue
+            val sorted = group.sortedWith { (_, a), (_, b) ->
+                val hlcCmp = HlcClock.compare(getMaxHlc(a), getMaxHlc(b))
+                if (hlcCmp != 0) hlcCmp else getId(a).compareTo(getId(b))
+            }
+            val winnerId = getId(sorted.first().second)
+            for (i in 1 until sorted.size) {
+                val (origIndex, dup) = sorted[i]
+                val dupId = getId(dup)
+                remap[dupId] = winnerId
+                val nextHlc = HlcClock.max(getMaxHlc(dup), hlcGenerator())
+                replacements[origIndex] = markTombstone(dup, nextHlc)
+                tombstones++
+            }
+        }
+
+        if (replacements.isEmpty()) {
+            return DedupEntityResult(items, emptyMap(), 0)
+        }
+
+        val nextItems = items.mapIndexed { idx, item -> replacements[idx] ?: item }
+        return DedupEntityResult(nextItems, remap, tombstones)
+    }
+
+    private fun remapIdList(ids: List<String>, remap: Map<String, String>): List<String>? {
+        if (ids.isEmpty()) return null
+        val hit = ids.any { it.isNotBlank() && it in remap }
+        if (!hit) return null
+
+        val result = ArrayList<String>(ids.size)
+        val seen = HashSet<String>()
+        for (id in ids) {
+            if (id.isBlank()) continue
+            val target = remap[id] ?: id
+            if (seen.add(target)) result += target
+        }
+        return result
     }
 
     private data class ScheduleMergeResult(

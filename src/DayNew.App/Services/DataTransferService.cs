@@ -127,6 +127,7 @@ public static class DataTransferService
 
         if (!merge)
         {
+            SyncMergeEngine.DeduplicateStore(pkg.Dto);
             StoreFile.Apply(pkg.Dto, store);
             completionLog.ReplaceAll(pkg.Completions);
             addedCompletions = pkg.Completions.Count;
@@ -135,6 +136,7 @@ public static class DataTransferService
         {
             var currentDto = StoreFile.ToDto(store);
             var mergedDto = StoreFile.MergeDtos(currentDto, pkg.Dto);
+            SyncMergeEngine.DeduplicateStore(mergedDto);
             StoreFile.Apply(mergedDto, store);
             if (pkg.Completions.Count > 0)
                 addedCompletions = completionLog.MergeEntries(pkg.Completions);

@@ -81,6 +81,8 @@ data class LocationDraft(
     val name: String = "",
 )
 
+class DuplicateEntityNameException(message: String) : IllegalArgumentException(message)
+
 /**
  * 本地业务仓库：管理 StoreDto 唯一状态源、HLC 字段级时间戳、1 秒防抖原子写及 completions.ndjson 追加。
  */
@@ -112,7 +114,11 @@ class DayNewRepository(
         val initialStore = when (val loaded = storeFile.load()) {
             is StoreLoadResult.Loaded -> {
                 observeStoreHlcs(loaded.store)
-                loaded.store
+                val (deduped, dedupCount) = SyncMergeEngine.deduplicateStore(loaded.store) { clock.tick() }
+                if (dedupCount > 0) {
+                    storeFile.writeAtomic(deduped)
+                }
+                deduped
             }
             StoreLoadResult.NotFound -> {
                 val seeded = DemoDataSeeder.seed(clock, nowProvider().toLocalDate())
@@ -170,10 +176,11 @@ class DayNewRepository(
         importedCompletions: List<CompletionEntry>,
     ) = synchronized(stateLock) {
         observeStoreHlcs(importedStore)
+        val (deduped, _) = SyncMergeEngine.deduplicateStore(importedStore) { clock.tick() }
         completionLog.replaceAll(importedCompletions)
         _completionsCountFlow.value = importedCompletions.size
-        commitStore(importedStore, fromLocalMutation = true)
-        writer.flushNow(importedStore)
+        commitStore(deduped, fromLocalMutation = true)
+        writer.flushNow(deduped)
     }
 
     fun mergeFromImport(
@@ -747,9 +754,13 @@ class DayNewRepository(
 
     fun upsertTag(draft: TagDraft): TagDto = synchronized(stateLock) {
         val store = _storeFlow.value
-        val cleanName = draft.name.trim().ifEmpty { "未命名标签" }
+        val cleanName = draft.name.trim().trimStart('#').trim().ifEmpty { "未命名标签" }
         val cleanColor = draft.color.trim().ifEmpty { "#527CE6" }
         val existing = draft.id?.let { id -> store.tags.firstOrNull { it.id == id } }
+        val normalized = SyncMergeEngine.normalizeTagName(cleanName)
+        if (store.tags.any { !it.del && it.id != existing?.id && SyncMergeEngine.normalizeTagName(it.name) == normalized }) {
+            throw DuplicateEntityNameException("标签「#$cleanName」已存在")
+        }
         if (existing == null) {
             val tick = clock.tick()
             val created = TagDto(
@@ -809,8 +820,12 @@ class DayNewRepository(
 
     fun upsertPerson(draft: PersonDraft): PersonDto = synchronized(stateLock) {
         val store = _storeFlow.value
-        val cleanName = draft.name.trim().ifEmpty { "未命名人物" }
+        val cleanName = draft.name.trim().trimStart('@').trim().ifEmpty { "未命名人物" }
         val existing = draft.id?.let { id -> store.persons.firstOrNull { it.id == id } }
+        val normalized = SyncMergeEngine.normalizePersonName(cleanName)
+        if (store.persons.any { !it.del && it.id != existing?.id && SyncMergeEngine.normalizePersonName(it.name) == normalized }) {
+            throw DuplicateEntityNameException("人物「@$cleanName」已存在")
+        }
         if (existing == null) {
             val tick = clock.tick()
             val created = PersonDto(
@@ -867,6 +882,10 @@ class DayNewRepository(
         val store = _storeFlow.value
         val cleanName = draft.name.trim().ifEmpty { "未命名地点" }
         val existing = draft.id?.let { id -> store.locations.firstOrNull { it.id == id } }
+        val normalized = SyncMergeEngine.normalizeLocationName(cleanName)
+        if (store.locations.any { !it.del && it.id != existing?.id && SyncMergeEngine.normalizeLocationName(it.name) == normalized }) {
+            throw DuplicateEntityNameException("地点「$cleanName」已存在")
+        }
         if (existing == null) {
             val tick = clock.tick()
             val created = LocationDto(

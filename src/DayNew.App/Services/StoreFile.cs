@@ -71,7 +71,10 @@ public sealed class StoreFile
             var dto = JsonSerializer.Deserialize<StoreDto>(json, JsonOptions);
             if (dto is null) return false;
 
+            var dedupCount = SyncMergeEngine.DeduplicateStore(dto);
             Apply(dto, store);
+            if (dedupCount > 0)
+                Flush(store);
             return true;
         }
         catch (Exception ex)

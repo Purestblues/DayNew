@@ -174,6 +174,7 @@ public partial class MainWindow : Window
     // 卡片 / 标签就地编辑的撤销前快照
     private string? _inlineEditBeforeSnapshot;
     private string _inlineEditLabel = "编辑名称";
+    private string? _inlineEditOriginalName;
     private TagVM? _colorPickerTag;
 
     public MainWindow(
@@ -2098,10 +2099,78 @@ public partial class MainWindow : Window
     {
         _inlineEditBeforeSnapshot = _vm.BeginUndoSnapshot();
         _inlineEditLabel = "重命名";
+        _inlineEditOriginalName = (sender as FrameworkElement)?.DataContext switch
+        {
+            TagRowVM row => row.Tag.Name,
+            PersonRowVM row => row.Person.Name,
+            LocationRowVM row => row.Location.Name,
+            _ => null
+        };
     }
 
     private void EntityNameBox_LostFocus(object sender, RoutedEventArgs e)
     {
+        var original = _inlineEditOriginalName;
+        _inlineEditOriginalName = null;
+
+        switch ((sender as FrameworkElement)?.DataContext)
+        {
+            case TagRowVM row:
+            {
+                var trimmed = (row.Tag.Name ?? "").Trim().TrimStart('#').Trim();
+                if (trimmed.Length == 0 || _vm.Store.FindTag(trimmed, row.Tag.Id) is not null)
+                {
+                    if (original is not null) row.Tag.Name = original;
+                    _inlineEditBeforeSnapshot = null;
+                    _vm.Notify(trimmed.Length == 0 ? "标签名称不能为空" : $"标签「#{trimmed}」已存在");
+                    return;
+                }
+                if (row.Tag.Name != trimmed) row.Tag.Name = trimmed;
+                if (trimmed == original)
+                {
+                    _inlineEditBeforeSnapshot = null;
+                    return;
+                }
+                break;
+            }
+            case PersonRowVM row:
+            {
+                var trimmed = (row.Person.Name ?? "").Trim().TrimStart('@').Trim();
+                if (trimmed.Length == 0 || _vm.Store.FindPerson(trimmed, row.Person.Id) is not null)
+                {
+                    if (original is not null) row.Person.Name = original;
+                    _inlineEditBeforeSnapshot = null;
+                    _vm.Notify(trimmed.Length == 0 ? "人物名称不能为空" : $"人物「@{trimmed}」已存在");
+                    return;
+                }
+                if (row.Person.Name != trimmed) row.Person.Name = trimmed;
+                if (trimmed == original)
+                {
+                    _inlineEditBeforeSnapshot = null;
+                    return;
+                }
+                break;
+            }
+            case LocationRowVM row:
+            {
+                var trimmed = (row.Location.Name ?? "").Trim();
+                if (trimmed.Length == 0 || _vm.Store.FindLocation(trimmed, row.Location.Id) is not null)
+                {
+                    if (original is not null) row.Location.Name = original;
+                    _inlineEditBeforeSnapshot = null;
+                    _vm.Notify(trimmed.Length == 0 ? "地点名称不能为空" : $"地点「{trimmed}」已存在");
+                    return;
+                }
+                if (row.Location.Name != trimmed) row.Location.Name = trimmed;
+                if (trimmed == original)
+                {
+                    _inlineEditBeforeSnapshot = null;
+                    return;
+                }
+                break;
+            }
+        }
+
         if (_inlineEditBeforeSnapshot is { } snap)
         {
             _inlineEditBeforeSnapshot = null;

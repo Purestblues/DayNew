@@ -394,6 +394,87 @@
         "scheduleTitle": "同HLC碰撞",
         "scheduleDel": true
       }
+    },
+    {
+      "name": "deduplicateCrossDeviceNamedEntities",
+      "lastSyncedRemoteHlc": "019a0b1c0000-0000-win-a1b2c3",
+      "conflictId": "unused0004",
+      "conflictHlc": "01a21c02544a-0099-android-9f8e7d",
+      "local": {
+        "version": 1,
+        "goals": [],
+        "tags": [
+          { "id": "202e021b", "name": "工作", "color": "#64748B", "hlc": "01a213583d32-0000-win-48b029", "del": false, "fieldHlcs": { "name": "01a213583d32-0000-win-48b029" } },
+          { "id": "d0b7a05c", "name": "学习", "color": "#9D7298", "hlc": "", "del": false, "fieldHlcs": {} }
+        ],
+        "persons": [
+          { "id": "p_old", "name": "张三", "hlc": "019a0b1c0001-0000-win-a1b2c3", "del": false, "fieldHlcs": { "name": "019a0b1c0001-0000-win-a1b2c3" } }
+        ],
+        "locations": [
+          { "id": "l_old", "name": "会议室", "hlc": "019a0b1c0001-0000-win-a1b2c3", "del": false, "fieldHlcs": { "name": "019a0b1c0001-0000-win-a1b2c3" } }
+        ],
+        "schedules": [
+          {
+            "id": "s_win",
+            "title": "桌面日程",
+            "tagIds": ["202e021b"],
+            "personIds": ["p_old"],
+            "locationIds": ["l_old"],
+            "hlc": "01a213583d32-0000-win-48b029",
+            "del": false,
+            "fieldHlcs": { "title": "01a213583d32-0000-win-48b029" }
+          }
+        ],
+        "presets": []
+      },
+      "remote": {
+        "version": 1,
+        "goals": [],
+        "tags": [
+          { "id": "tag_work001", "name": "工作", "color": "#527CE6", "hlc": "01a21c02544a-0002-android-9194c7", "del": false, "fieldHlcs": { "name": "01a21c02544a-0002-android-9194c7" } },
+          { "id": "tag_study01", "name": "学习", "color": "#9D7298", "hlc": "01a21c02544a-0006-android-9194c7", "del": false, "fieldHlcs": { "name": "01a21c02544a-0006-android-9194c7" } }
+        ],
+        "persons": [
+          { "id": "p_new", "name": "@张三", "hlc": "01a21c02544a-0008-android-9194c7", "del": false, "fieldHlcs": { "name": "01a21c02544a-0008-android-9194c7" } }
+        ],
+        "locations": [
+          { "id": "l_new", "name": " 会议室 ", "hlc": "01a21c02544a-0009-android-9194c7", "del": false, "fieldHlcs": { "name": "01a21c02544a-0009-android-9194c7" } }
+        ],
+        "schedules": [
+          {
+            "id": "s_and",
+            "title": "安卓日程",
+            "tagIds": ["tag_work001", "tag_study01"],
+            "personIds": ["p_new"],
+            "locationIds": ["l_new"],
+            "hlc": "01a21c02544a-0010-android-9194c7",
+            "del": false,
+            "fieldHlcs": { "title": "01a21c02544a-0010-android-9194c7" }
+          }
+        ],
+        "presets": []
+      },
+      "expected": {
+        "updatedCount": 12,
+        "conflictCopiesCount": 0,
+        "maxRemoteHlc": "01a21c02544a-0010-android-9194c7",
+        "presetsIsNull": false,
+        "scheduleCount": 2,
+        "scheduleTitle": "桌面日程",
+        "scheduleTagIds": ["202e021b"],
+        "schedulePersonIds": ["p_old"],
+        "scheduleLocationIds": ["l_old"],
+        "scheduleDel": false,
+        "activeTagIds": ["202e021b", "d0b7a05c"],
+        "deletedTagIds": ["tag_work001", "tag_study01"],
+        "activePersonIds": ["p_old"],
+        "deletedPersonIds": ["p_new"],
+        "activeLocationIds": ["l_old"],
+        "deletedLocationIds": ["l_new"],
+        "secondScheduleTagIds": ["202e021b", "d0b7a05c"],
+        "secondSchedulePersonIds": ["p_old"],
+        "secondScheduleLocationIds": ["l_old"]
+      }
     }
   ],
   "remindNormalizeCases": [

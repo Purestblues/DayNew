@@ -22,7 +22,11 @@ public static class SyncMergeEngine
         "title", "note", "due", "time"
     };
 
-    public static MergeReport MergeStore(StoreDto local, StoreDto remote, string? lastSyncedRemoteHlc)
+    public static MergeReport MergeStore(
+        StoreDto local,
+        StoreDto remote,
+        string? lastSyncedRemoteHlc,
+        Func<string>? dedupHlcGenerator = null)
     {
         var updatedCount = 0;
         var conflictCopiesCount = 0;
@@ -136,7 +140,280 @@ public static class SyncMergeEngine
             Presets = mergedPresets
         };
 
+        updatedCount += DeduplicateStore(merged, dedupHlcGenerator);
+
         return new MergeReport(merged, updatedCount, conflictCopiesCount, maxRemoteHlc);
+    }
+
+    /// <summary>
+    /// 确定性归并同名活跃实体（标签 / 人物 / 地点）：
+    /// 双端按「MaxEntityHlc 升序、Id 字典序升序」选出同一主实体，
+    /// 其余副本标为 Del=true 墓碑，并将日程与快捷预设的引用迁移去重。
+    /// </summary>
+    public static int DeduplicateStore(StoreDto dto, Func<string>? hlcGenerator = null)
+    {
+        ObserveStoreHlcs(dto);
+        var gen = hlcGenerator ?? (() => HlcClock.Tick());
+        var changes = 0;
+
+        var tagRemap = CollectDuplicatesAndTombstone(
+            dto.Tags,
+            t => t.Id,
+            t => t.Del,
+            t => NormalizeTagName(t.Name),
+            t => MaxEntityHlc(t.Hlc, t.FieldHlcs),
+            (t, hlc) =>
+            {
+                t.Del = true;
+                t.Hlc = hlc;
+            },
+            gen,
+            ref changes);
+
+        var personRemap = CollectDuplicatesAndTombstone(
+            dto.Persons,
+            p => p.Id,
+            p => p.Del,
+            p => NormalizePersonName(p.Name),
+            p => MaxEntityHlc(p.Hlc, p.FieldHlcs),
+            (p, hlc) =>
+            {
+                p.Del = true;
+                p.Hlc = hlc;
+            },
+            gen,
+            ref changes);
+
+        var locationRemap = CollectDuplicatesAndTombstone(
+            dto.Locations,
+            l => l.Id,
+            l => l.Del,
+            l => NormalizeLocationName(l.Name),
+            l => MaxEntityHlc(l.Hlc, l.FieldHlcs),
+            (l, hlc) =>
+            {
+                l.Del = true;
+                l.Hlc = hlc;
+            },
+            gen,
+            ref changes);
+
+        if (tagRemap.Count == 0 && personRemap.Count == 0 && locationRemap.Count == 0)
+            return changes;
+
+        if (dto.Schedules is not null)
+        {
+            foreach (var s in dto.Schedules)
+            {
+                if (s.Del) continue;
+                var touched = false;
+                s.FieldHlcs ??= new Dictionary<string, string>(StringComparer.Ordinal);
+
+                if (tagRemap.Count > 0 && RemapIdList(s.TagIds, tagRemap, out var nextTags))
+                {
+                    s.TagIds = nextTags;
+                    var t = gen();
+                    var fh = GetFieldHlc(s.Hlc, s.FieldHlcs, "tags");
+                    var maxF = HlcClock.Max(fh, t);
+                    s.FieldHlcs["tags"] = maxF;
+                    s.Hlc = HlcClock.Max(s.Hlc, maxF);
+                    changes++;
+                    touched = true;
+                }
+
+                if (personRemap.Count > 0 && RemapIdList(s.PersonIds, personRemap, out var nextPersons))
+                {
+                    s.PersonIds = nextPersons;
+                    var t = gen();
+                    var fh = GetFieldHlc(s.Hlc, s.FieldHlcs, "persons");
+                    var maxF = HlcClock.Max(fh, t);
+                    s.FieldHlcs["persons"] = maxF;
+                    s.Hlc = HlcClock.Max(s.Hlc, maxF);
+                    changes++;
+                    touched = true;
+                }
+
+                if (locationRemap.Count > 0 && RemapIdList(s.LocationIds, locationRemap, out var nextLocations))
+                {
+                    s.LocationIds = nextLocations;
+                    var t = gen();
+                    var fh = GetFieldHlc(s.Hlc, s.FieldHlcs, "locations");
+                    var maxF = HlcClock.Max(fh, t);
+                    s.FieldHlcs["locations"] = maxF;
+                    s.Hlc = HlcClock.Max(s.Hlc, maxF);
+                    changes++;
+                    touched = true;
+                }
+
+                _ = touched;
+            }
+        }
+
+        if (dto.Presets is not null)
+        {
+            foreach (var p in dto.Presets)
+            {
+                if (p.Del) continue;
+                p.FieldHlcs ??= new Dictionary<string, string>(StringComparer.Ordinal);
+
+                if (tagRemap.Count > 0 && RemapIdList(p.TagIds, tagRemap, out var nextTags))
+                {
+                    p.TagIds = nextTags;
+                    var t = gen();
+                    var fh = GetFieldHlc(p.Hlc, p.FieldHlcs, "tags");
+                    var maxF = HlcClock.Max(fh, t);
+                    p.FieldHlcs["tags"] = maxF;
+                    p.Hlc = HlcClock.Max(p.Hlc, maxF);
+                    changes++;
+                }
+
+                if (personRemap.Count > 0 && RemapIdList(p.PersonIds, personRemap, out var nextPersons))
+                {
+                    p.PersonIds = nextPersons;
+                    var t = gen();
+                    var fh = GetFieldHlc(p.Hlc, p.FieldHlcs, "persons");
+                    var maxF = HlcClock.Max(fh, t);
+                    p.FieldHlcs["persons"] = maxF;
+                    p.Hlc = HlcClock.Max(p.Hlc, maxF);
+                    changes++;
+                }
+
+                if (locationRemap.Count > 0 && RemapIdList(p.LocationIds, locationRemap, out var nextLocations))
+                {
+                    p.LocationIds = nextLocations;
+                    var t = gen();
+                    var fh = GetFieldHlc(p.Hlc, p.FieldHlcs, "locations");
+                    var maxF = HlcClock.Max(fh, t);
+                    p.FieldHlcs["locations"] = maxF;
+                    p.Hlc = HlcClock.Max(p.Hlc, maxF);
+                    changes++;
+                }
+            }
+        }
+
+        return changes;
+    }
+
+    internal static string NormalizeTagName(string? name)
+        => (name ?? "").Trim().TrimStart('#').Trim().ToLowerInvariant();
+
+    internal static string NormalizePersonName(string? name)
+        => (name ?? "").Trim().TrimStart('@').Trim().ToLowerInvariant();
+
+    internal static string NormalizeLocationName(string? name)
+        => (name ?? "").Trim().ToLowerInvariant();
+
+    private static void ObserveStoreHlcs(StoreDto dto)
+    {
+        void Observe(string? hlc, Dictionary<string, string>? fieldHlcs)
+        {
+            HlcClock.Observe(hlc);
+            if (fieldHlcs is null) return;
+            foreach (var v in fieldHlcs.Values)
+                HlcClock.Observe(v);
+        }
+
+        foreach (var g in dto.Goals ?? Enumerable.Empty<GoalDto>()) Observe(g.Hlc, g.FieldHlcs);
+        foreach (var t in dto.Tags ?? Enumerable.Empty<TagDto>()) Observe(t.Hlc, t.FieldHlcs);
+        foreach (var p in dto.Persons ?? Enumerable.Empty<PersonDto>()) Observe(p.Hlc, p.FieldHlcs);
+        foreach (var l in dto.Locations ?? Enumerable.Empty<LocationDto>()) Observe(l.Hlc, l.FieldHlcs);
+        foreach (var s in dto.Schedules ?? Enumerable.Empty<ScheduleDto>()) Observe(s.Hlc, s.FieldHlcs);
+        if (dto.Presets is not null)
+            foreach (var p in dto.Presets) Observe(p.Hlc, p.FieldHlcs);
+    }
+
+    private static Dictionary<string, string> CollectDuplicatesAndTombstone<T>(
+        List<T>? items,
+        Func<T, string> getId,
+        Func<T, bool> getDel,
+        Func<T, string> getNormalizedName,
+        Func<T, string> getMaxHlc,
+        Action<T, string> markTombstone,
+        Func<string> hlcGenerator,
+        ref int changes)
+    {
+        var remap = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (items is null || items.Count < 2) return remap;
+
+        var groups = new Dictionary<string, List<T>>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            if (getDel(item)) continue;
+            var id = getId(item);
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            var key = getNormalizedName(item);
+            if (string.IsNullOrEmpty(key)) continue;
+
+            if (!groups.TryGetValue(key, out var list))
+            {
+                list = new List<T>();
+                groups[key] = list;
+            }
+            list.Add(item);
+        }
+
+        foreach (var list in groups.Values)
+        {
+            if (list.Count < 2) continue;
+            list.Sort((a, b) =>
+            {
+                var hlcCmp = HlcClock.Compare(getMaxHlc(a), getMaxHlc(b));
+                return hlcCmp != 0 ? hlcCmp : string.CompareOrdinal(getId(a), getId(b));
+            });
+
+            var winnerId = getId(list[0]);
+            for (var i = 1; i < list.Count; i++)
+            {
+                var dup = list[i];
+                var dupId = getId(dup);
+                remap[dupId] = winnerId;
+                var nextHlc = HlcClock.Max(getMaxHlc(dup), hlcGenerator());
+                markTombstone(dup, nextHlc);
+                changes++;
+            }
+        }
+
+        return remap;
+    }
+
+    private static bool RemapIdList(
+        List<string>? ids,
+        Dictionary<string, string> remap,
+        out List<string> remapped)
+    {
+        if (ids is null || ids.Count == 0)
+        {
+            remapped = ids ?? new List<string>();
+            return false;
+        }
+
+        var hit = false;
+        foreach (var id in ids)
+        {
+            if (!string.IsNullOrWhiteSpace(id) && remap.ContainsKey(id))
+            {
+                hit = true;
+                break;
+            }
+        }
+        if (!hit)
+        {
+            remapped = ids;
+            return false;
+        }
+
+        var result = new List<string>(ids.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in ids)
+        {
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            var target = remap.TryGetValue(id, out var winnerId) ? winnerId : id;
+            if (seen.Add(target))
+                result.Add(target);
+        }
+
+        remapped = result;
+        return true;
     }
 
     private static List<ScheduleDto> MergeSchedules(

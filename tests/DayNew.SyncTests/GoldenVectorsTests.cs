@@ -35,6 +35,7 @@ public sealed class GoldenVectorsTests
     {
         public string Name { get; set; } = "";
         public string LastSyncedRemoteHlc { get; set; } = "";
+        public string ConflictHlc { get; set; } = "";
         public StoreDto Local { get; set; } = new();
         public StoreDto Remote { get; set; } = new();
         public MergeExpected Expected { get; set; } = new();
@@ -56,6 +57,15 @@ public sealed class GoldenVectorsTests
         public string? ConflictCopyTitle { get; set; }
         public string? ConflictCopyStart { get; set; }
         public bool ScheduleDel { get; set; }
+        public List<string>? ActiveTagIds { get; set; }
+        public List<string>? DeletedTagIds { get; set; }
+        public List<string>? ActivePersonIds { get; set; }
+        public List<string>? DeletedPersonIds { get; set; }
+        public List<string>? ActiveLocationIds { get; set; }
+        public List<string>? DeletedLocationIds { get; set; }
+        public List<string>? SecondScheduleTagIds { get; set; }
+        public List<string>? SecondSchedulePersonIds { get; set; }
+        public List<string>? SecondScheduleLocationIds { get; set; }
     }
 
     private sealed class RemindNormalizeCase
@@ -160,7 +170,11 @@ public sealed class GoldenVectorsTests
         var vectors = LoadVectors();
         foreach (var c in vectors.MergeCases)
         {
-            var report = SyncMergeEngine.MergeStore(c.Local, c.Remote, c.LastSyncedRemoteHlc);
+            var report = SyncMergeEngine.MergeStore(
+                c.Local,
+                c.Remote,
+                c.LastSyncedRemoteHlc,
+                string.IsNullOrEmpty(c.ConflictHlc) ? null : () => c.ConflictHlc);
             var exp = c.Expected;
 
             Assert.Equal(exp.UpdatedCount, report.UpdatedCount);
@@ -192,6 +206,25 @@ public sealed class GoldenVectorsTests
                 Assert.Equal(exp.ConflictCopyStart, copy.Start);
                 Assert.False(copy.Del);
             }
+
+            if (exp.ActiveTagIds is not null)
+                Assert.Equal(exp.ActiveTagIds, report.MergedDto.Tags.Where(t => !t.Del).Select(t => t.Id).ToList());
+            if (exp.DeletedTagIds is not null)
+                Assert.Equal(exp.DeletedTagIds, report.MergedDto.Tags.Where(t => t.Del).Select(t => t.Id).ToList());
+            if (exp.ActivePersonIds is not null)
+                Assert.Equal(exp.ActivePersonIds, report.MergedDto.Persons.Where(p => !p.Del).Select(p => p.Id).ToList());
+            if (exp.DeletedPersonIds is not null)
+                Assert.Equal(exp.DeletedPersonIds, report.MergedDto.Persons.Where(p => p.Del).Select(p => p.Id).ToList());
+            if (exp.ActiveLocationIds is not null)
+                Assert.Equal(exp.ActiveLocationIds, report.MergedDto.Locations.Where(l => !l.Del).Select(l => l.Id).ToList());
+            if (exp.DeletedLocationIds is not null)
+                Assert.Equal(exp.DeletedLocationIds, report.MergedDto.Locations.Where(l => l.Del).Select(l => l.Id).ToList());
+            if (exp.SecondScheduleTagIds is not null)
+                Assert.Equal(exp.SecondScheduleTagIds, report.MergedDto.Schedules[1].TagIds);
+            if (exp.SecondSchedulePersonIds is not null)
+                Assert.Equal(exp.SecondSchedulePersonIds, report.MergedDto.Schedules[1].PersonIds);
+            if (exp.SecondScheduleLocationIds is not null)
+                Assert.Equal(exp.SecondScheduleLocationIds, report.MergedDto.Schedules[1].LocationIds);
 
             var gz = WebDavService.SerializeSnapshotGzip(new DeviceSnapshotDto
             {

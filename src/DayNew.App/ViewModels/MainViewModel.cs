@@ -48,7 +48,7 @@ public sealed class MainViewModel : ObservableObject
 
     public IReadOnlyList<TaskVM> AllSchedules => _all;
 
-    private void Notify(string message, bool highlight = false) => ToastRequested?.Invoke(message, highlight);
+    internal void Notify(string message, bool highlight = false) => ToastRequested?.Invoke(message, highlight);
 
     /// <summary>日程的唯一来源：就是 store 里那一个列表，不另存副本。</summary>
     private List<TaskVM> _all => _store.Schedules;
@@ -2500,8 +2500,13 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>改名只改实体本身；日程里存的是引用，监听已经处理好了。</summary>
     public void RenameTag(TagVM tag, string name)
     {
-        var trimmed = (name ?? "").Trim().TrimStart('#');
+        var trimmed = (name ?? "").Trim().TrimStart('#').Trim();
         if (trimmed.Length == 0 || trimmed == tag.Name) return;
+        if (_store.FindTag(trimmed, tag.Id) is not null)
+        {
+            Notify($"标签「#{trimmed}」已存在");
+            return;
+        }
 
         RecordUndo($"重命名标签「#{trimmed}」", () =>
         {
@@ -2524,8 +2529,13 @@ public sealed class MainViewModel : ObservableObject
 
     public void RenamePerson(PersonVM person, string name)
     {
-        var trimmed = (name ?? "").Trim().TrimStart('@');
+        var trimmed = (name ?? "").Trim().TrimStart('@').Trim();
         if (trimmed.Length == 0 || trimmed == person.Name) return;
+        if (_store.FindPerson(trimmed, person.Id) is not null)
+        {
+            Notify($"人物「@{trimmed}」已存在");
+            return;
+        }
 
         RecordUndo($"重命名人物「@{trimmed}」", () =>
         {
@@ -2550,6 +2560,11 @@ public sealed class MainViewModel : ObservableObject
     {
         var trimmed = (name ?? "").Trim();
         if (trimmed.Length == 0 || trimmed == location.Name) return;
+        if (_store.FindLocation(trimmed, location.Id) is not null)
+        {
+            Notify($"地点「{trimmed}」已存在");
+            return;
+        }
 
         RecordUndo($"重命名地点「{trimmed}」", () =>
         {

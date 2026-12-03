@@ -57,6 +57,15 @@ class GoldenVectorsTest {
         val conflictCopyTitle: String? = null,
         val conflictCopyStart: String? = null,
         val scheduleDel: Boolean,
+        val activeTagIds: List<String>? = null,
+        val deletedTagIds: List<String>? = null,
+        val activePersonIds: List<String>? = null,
+        val deletedPersonIds: List<String>? = null,
+        val activeLocationIds: List<String>? = null,
+        val deletedLocationIds: List<String>? = null,
+        val secondScheduleTagIds: List<String>? = null,
+        val secondSchedulePersonIds: List<String>? = null,
+        val secondScheduleLocationIds: List<String>? = null,
     )
 
     @Serializable
@@ -163,6 +172,34 @@ class GoldenVectorsTest {
                 assertEquals(exp.conflictCopyTitle, copy.title, "${c.name}: conflictCopyTitle")
                 assertEquals(exp.conflictCopyStart, copy.start, "${c.name}: conflictCopyStart")
                 assertFalse(copy.del, "${c.name}: conflict copy must not be deleted")
+            }
+
+            exp.activeTagIds?.let {
+                assertEquals(it, report.mergedDto.tags.filter { t -> !t.del }.map { t -> t.id }, "${c.name}: activeTagIds")
+            }
+            exp.deletedTagIds?.let {
+                assertEquals(it, report.mergedDto.tags.filter { t -> t.del }.map { t -> t.id }, "${c.name}: deletedTagIds")
+            }
+            exp.activePersonIds?.let {
+                assertEquals(it, report.mergedDto.persons.filter { p -> !p.del }.map { p -> p.id }, "${c.name}: activePersonIds")
+            }
+            exp.deletedPersonIds?.let {
+                assertEquals(it, report.mergedDto.persons.filter { p -> p.del }.map { p -> p.id }, "${c.name}: deletedPersonIds")
+            }
+            exp.activeLocationIds?.let {
+                assertEquals(it, report.mergedDto.locations.filter { l -> !l.del }.map { l -> l.id }, "${c.name}: activeLocationIds")
+            }
+            exp.deletedLocationIds?.let {
+                assertEquals(it, report.mergedDto.locations.filter { l -> l.del }.map { l -> l.id }, "${c.name}: deletedLocationIds")
+            }
+            exp.secondScheduleTagIds?.let {
+                assertEquals(it, report.mergedDto.schedules[1].tagIds, "${c.name}: secondScheduleTagIds")
+            }
+            exp.secondSchedulePersonIds?.let {
+                assertEquals(it, report.mergedDto.schedules[1].personIds, "${c.name}: secondSchedulePersonIds")
+            }
+            exp.secondScheduleLocationIds?.let {
+                assertEquals(it, report.mergedDto.schedules[1].locationIds, "${c.name}: secondScheduleLocationIds")
             }
 
             val roundTripped = WebDavClient.deserializeSnapshotGzip(

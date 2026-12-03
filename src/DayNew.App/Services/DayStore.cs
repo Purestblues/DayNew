@@ -50,21 +50,26 @@ public sealed class DayStore
 
     // ---------------- 标签 ----------------
 
-    public TagVM? FindTag(string name)
+    public TagVM? FindTag(string name) => FindTag(name, null);
+
+    public TagVM? FindTag(string name, string? excludeId)
     {
-        var trimmed = (name ?? "").Trim().TrimStart('#');
+        var trimmed = (name ?? "").Trim().TrimStart('#').Trim();
         if (trimmed.Length == 0) return null;
 
-        return Tags.FirstOrDefault(t => string.Equals(t.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        return Tags.FirstOrDefault(t =>
+            !string.Equals(t.Id, excludeId, StringComparison.Ordinal) &&
+            string.Equals(t.Name.Trim().TrimStart('#').Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>按名字取标签，没有就建一个。快速录入里的 #标签 走这里。</summary>
     public TagVM GetOrCreateTag(string name)
     {
-        var existing = FindTag(name);
+        var trimmed = (name ?? "").Trim().TrimStart('#').Trim();
+        var existing = FindTag(trimmed);
         if (existing is not null) return existing;
 
-        var tag = new TagVM(name) { Color = NextTagColor() };
+        var tag = new TagVM(trimmed) { Color = NextTagColor() };
         Tags.Add(tag);
         return tag;
     }
@@ -86,17 +91,21 @@ public sealed class DayStore
 
     // ---------------- 人物 ----------------
 
-    public PersonVM? FindPerson(string name)
+    public PersonVM? FindPerson(string name) => FindPerson(name, null);
+
+    public PersonVM? FindPerson(string name, string? excludeId)
     {
-        var trimmed = (name ?? "").Trim().TrimStart('@');
+        var trimmed = (name ?? "").Trim().TrimStart('@').Trim();
         if (trimmed.Length == 0) return null;
 
-        return Persons.FirstOrDefault(p => string.Equals(p.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        return Persons.FirstOrDefault(p =>
+            !string.Equals(p.Id, excludeId, StringComparison.Ordinal) &&
+            string.Equals(p.Name.Trim().TrimStart('@').Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
     }
 
     public PersonVM? GetOrCreatePerson(string name)
     {
-        var trimmed = (name ?? "").Trim().TrimStart('@');
+        var trimmed = (name ?? "").Trim().TrimStart('@').Trim();
         if (trimmed.Length == 0) return null;
 
         var existing = FindPerson(trimmed);
@@ -124,12 +133,16 @@ public sealed class DayStore
 
     // ---------------- 地点 ----------------
 
-    public LocationVM? FindLocation(string name)
+    public LocationVM? FindLocation(string name) => FindLocation(name, null);
+
+    public LocationVM? FindLocation(string name, string? excludeId)
     {
         var trimmed = (name ?? "").Trim();
         if (trimmed.Length == 0) return null;
 
-        return Locations.FirstOrDefault(l => string.Equals(l.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        return Locations.FirstOrDefault(l =>
+            !string.Equals(l.Id, excludeId, StringComparison.Ordinal) &&
+            string.Equals(l.Name.Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
     }
 
     public LocationVM? GetOrCreateLocation(string name)

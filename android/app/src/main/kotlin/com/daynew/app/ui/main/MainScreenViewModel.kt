@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.daynew.app.alarm.ReminderAlarmScheduler
 import com.daynew.app.data.DataTransferService
 import com.daynew.app.data.DayNewRepository
+import com.daynew.app.data.DuplicateEntityNameException
 import com.daynew.app.data.GoalDraft
 import com.daynew.app.data.ImportPackagePreview
 import com.daynew.app.data.LaneKind
@@ -638,7 +639,12 @@ class MainScreenViewModel(
 
     fun saveTagEditor() {
         val draft = controlsFlow.value.tagDraft ?: return
-        val saved = repository.upsertTag(draft)
+        val saved = try {
+            repository.upsertTag(draft)
+        } catch (e: DuplicateEntityNameException) {
+            showToast(e.message ?: "标签名称已存在")
+            return
+        }
         controlsFlow.update { it.copy(tagDraft = null) }
         showToast(if (draft.id == null) "已新建标签「${saved.name}」" else "已保存标签「${saved.name}」")
     }
@@ -676,7 +682,12 @@ class MainScreenViewModel(
 
     fun savePersonEditor() {
         val draft = controlsFlow.value.personDraft ?: return
-        val saved = repository.upsertPerson(draft)
+        val saved = try {
+            repository.upsertPerson(draft)
+        } catch (e: DuplicateEntityNameException) {
+            showToast(e.message ?: "人物名称已存在")
+            return
+        }
         controlsFlow.update { it.copy(personDraft = null) }
         showToast(if (draft.id == null) "已新建人物「${saved.name}」" else "已保存人物「${saved.name}」")
     }
@@ -714,7 +725,12 @@ class MainScreenViewModel(
 
     fun saveLocationEditor() {
         val draft = controlsFlow.value.locationDraft ?: return
-        val saved = repository.upsertLocation(draft)
+        val saved = try {
+            repository.upsertLocation(draft)
+        } catch (e: DuplicateEntityNameException) {
+            showToast(e.message ?: "地点名称已存在")
+            return
+        }
         controlsFlow.update { it.copy(locationDraft = null) }
         showToast(if (draft.id == null) "已新建地点「${saved.name}」" else "已保存地点「${saved.name}」")
     }
