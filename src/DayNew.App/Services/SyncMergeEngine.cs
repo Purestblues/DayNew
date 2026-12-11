@@ -502,6 +502,15 @@ public static class SyncMergeEngine
             }
 
             merged.Hlc = MaxEntityHlc(HlcClock.Max(l.Hlc, r.Hlc), merged.FieldHlcs);
+            if (merged.Done && merged.Failed)
+            {
+                var doneHlc = GetFieldHlc(merged.Hlc, merged.FieldHlcs, "done");
+                var failedHlc = GetFieldHlc(merged.Hlc, merged.FieldHlcs, "failed");
+                if (HlcClock.Compare(failedHlc, doneHlc) > 0)
+                    merged.Done = false;
+                else
+                    merged.Failed = false;
+            }
             result.Add(merged);
             if (changedFromLocal) updatedCount++;
 
@@ -718,6 +727,7 @@ public static class SyncMergeEngine
             case "repeat": dst.Repeat = src.Repeat; break;
             case "remind": dst.Remind = src.Remind; break;
             case "done": dst.Done = src.Done; break;
+            case "failed": dst.Failed = src.Failed; break;
             case "flags": dst.Urgent = src.Urgent; dst.Important = src.Important; break;
             case "goals":
                 dst.GoalId = src.GoalId;

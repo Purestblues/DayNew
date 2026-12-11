@@ -403,6 +403,7 @@ public partial class MainWindow : Window
     private TextBox? EditorTitle => FindTemplateChild<TextBox>(EditorBodyHost, "EditorTitle");
     private TextBox? SearchInputBox => FindTemplateChild<TextBox>(SearchBodyHost, "SearchInputBox");
     private PasswordBox? WebDavPasswordBox => FindTemplateChild<PasswordBox>(SettingsBodyHost, "WebDavPasswordBox");
+    private PasswordBox? S3SecretBox => FindTemplateChild<PasswordBox>(SettingsBodyHost, "S3SecretBox");
     private TextBox? PresetTitleBox => FindTemplateChild<TextBox>(PresetManagerBodyHost, "PresetTitleBox");
     private Button? TreeEditorFullscreenBtn => FindTemplateChild<Button>(GoalTreeEditorBodyHost, "TreeEditorFullscreenBtn");
     private Border? TreeEditorViewport => FindTemplateChild<Border>(GoalTreeEditorBodyHost, "TreeEditorViewport");
@@ -445,7 +446,11 @@ public partial class MainWindow : Window
             AnimateModalVisibility(SettingsLayer, SettingsScrim, SettingsDialog, SettingsScale, SettingsShift,
                 SettingsBodyHost, "SettingsBodyTemplate",
                 _vm.IsSettingsOpen, () => _vm.IsSettingsOpen);
-            if (_vm.IsSettingsOpen) SyncWebDavPasswordBox();
+            if (_vm.IsSettingsOpen)
+            {
+                SyncWebDavPasswordBox();
+                SyncS3SecretBox();
+            }
         }
         else if (e.PropertyName == nameof(MainViewModel.IsImportConfirmOpen))
             AnimateModalVisibility(ImportConfirmLayer, ImportConfirmScrim, ImportConfirmDialog, ImportConfirmScale, ImportConfirmShift,
@@ -996,7 +1001,13 @@ public partial class MainWindow : Window
                 _vm.SelectedSettingsTab = tab;
             SyncToggleBinding(btn);
             if (_vm.IsSettingsTabSyncAndAi)
-                Dispatcher.BeginInvoke(new Action(SyncWebDavPasswordBox), DispatcherPriority.Loaded);
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    SyncWebDavPasswordBox();
+                    SyncS3SecretBox();
+                }), DispatcherPriority.Loaded);
+            }
         }
     }
 
@@ -1179,10 +1190,44 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SyncS3SecretBox()
+    {
+        if (S3SecretBox is not { } box || box.Password == _vm.S3AccessKeySecret) return;
+        _syncingPasswordBox = true;
+        try
+        {
+            box.Password = _vm.S3AccessKeySecret;
+        }
+        finally
+        {
+            _syncingPasswordBox = false;
+        }
+    }
+
     private void WebDavPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
     {
         if (_syncingPasswordBox || WebDavPasswordBox is not { } box) return;
         _vm.WebDavPassword = box.Password;
+    }
+
+    private void S3SecretBox_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncingPasswordBox || S3SecretBox is not { } box) return;
+        _vm.S3AccessKeySecret = box.Password;
+    }
+
+    private void SyncProvider_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton { Tag: string provider } btn)
+        {
+            _vm.SyncProvider = provider;
+            SyncToggleBinding(btn);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                SyncWebDavPasswordBox();
+                SyncS3SecretBox();
+            }), DispatcherPriority.Loaded);
+        }
     }
 
     private async void WebDavTest_Click(object sender, RoutedEventArgs e) => await _vm.TestWebDavConnectionAsync();
@@ -1242,7 +1287,17 @@ public partial class MainWindow : Window
 
     private void Check_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is TaskVM task) _vm.ToggleDone(task);
+        if ((sender as FrameworkElement)?.DataContext is not TaskVM task) return;
+        if (task.Failed)
+            _vm.SetFailed(task, false);
+        else
+            _vm.ToggleDone(task);
+    }
+
+    private void OverdueFail_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is TaskVM task)
+            _vm.SetFailed(task, true);
     }
 
     private void Repeat_Click(object sender, RoutedEventArgs e)
@@ -1376,6 +1431,11 @@ public partial class MainWindow : Window
         if (MenuTask(sender) is { } task) _vm.ToggleDone(task);
     }
 
+    private void MenuToggleFailed_Click(object sender, RoutedEventArgs e)
+    {
+        if (MenuTask(sender) is { } task) _vm.ToggleFailed(task);
+    }
+
     private void MenuMoveToday_Click(object sender, RoutedEventArgs e)
     {
         if (MenuTask(sender) is { } task) _vm.MoveToDay(task, DateTime.Today);
@@ -1454,6 +1514,11 @@ public partial class MainWindow : Window
     private void MenuToggleDoneBlock_Click(object sender, RoutedEventArgs e)
     {
         if (MenuBlock(sender) is { } block) _vm.ToggleDone(block.Task);
+    }
+
+    private void MenuToggleFailedBlock_Click(object sender, RoutedEventArgs e)
+    {
+        if (MenuBlock(sender) is { } block) _vm.ToggleFailed(block.Task);
     }
 
     private void StartFocusForTask(TaskVM task)
@@ -2498,6 +2563,7 @@ public partial class MainWindow : Window
 
         if (_zoomAnimHandler is null)
         {
+            _vm.BeginSmoothZoom();
             _zoomAnimLastTick = DateTime.UtcNow;
             _zoomAnimHandler = OnZoomAnimationFrame;
             CompositionTarget.Rendering += _zoomAnimHandler;
@@ -2522,9 +2588,9 @@ public partial class MainWindow : Window
         var nextPx = done ? _zoomTargetPx : current + diff * (1.0 - Math.Exp(-dt * 28.0));
 
         _vm.SetPxPerHour(nextPx);
-        body.UpdateLayout();
 
-        var offset = Math.Clamp(_zoomAnchorHours * nextPx - _zoomAnchorViewportY, 0, body.ScrollableHeight);
+        var scrollableHeight = Math.Max(0, _vm.GridHeight - body.ViewportHeight);
+        var offset = Math.Clamp(_zoomAnchorHours * nextPx - _zoomAnchorViewportY, 0, scrollableHeight);
         body.ScrollToVerticalOffset(offset);
 
         if (done) StopZoomAnimation();
@@ -2535,6 +2601,7 @@ public partial class MainWindow : Window
         if (_zoomAnimHandler is null) return;
         CompositionTarget.Rendering -= _zoomAnimHandler;
         _zoomAnimHandler = null;
+        _vm.EndSmoothZoom();
     }
 
     private void Today_Click(object sender, RoutedEventArgs e) => SmoothScrollToToday();
@@ -4314,6 +4381,12 @@ public partial class MainWindow : Window
 
     private void EditorRemind_Click(object sender, RoutedEventArgs e)
         => HandleRemindChipClick(sender, _vm.Editor.ToggleRemindNode);
+
+    private void EditorStatus_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string raw } && int.TryParse(raw, out var status))
+            _vm.Editor.SetStatus(status);
+    }
 
     private void EditorGoal_Click(object sender, RoutedEventArgs e)
         => HandleGoalPickClick(sender, _vm.Editor.ClickGoalPick);

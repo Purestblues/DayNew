@@ -379,6 +379,7 @@ public sealed class McpServerService : IDisposable
             "update_schedule" => ToolUpdateSchedule(args),
             "delete_schedule" => await ToolDeleteScheduleAsync(args),
             "set_done" => ToolSetDone(args),
+            "set_failed" => ToolSetFailed(args),
             "list_tags" => ToolListTags(),
             "save_tag" => ToolSaveTag(args),
             "delete_tag" => await ToolDeleteTagAsync(args),
@@ -426,10 +427,11 @@ public sealed class McpServerService : IDisposable
             summary = new
             {
                 total = all.Count,
-                pending = all.Count(t => !t.Done),
+                pending = all.Count(t => !t.IsEnded),
                 done = all.Count(t => t.Done),
+                failed = all.Count(t => t.Failed),
                 overdue = lanes["overdue"].Count,
-                todayPending = all.Count(t => !t.Done && t.Due?.Date == DateTime.Today && !DeadlineRules.IsOverdue(t.Due, t.DueTime))
+                todayPending = all.Count(t => !t.IsEnded && t.Due?.Date == DateTime.Today && !DeadlineRules.IsOverdue(t.Due, t.DueTime))
             },
             lanes,
             goals = _vm.Store.Goals.Select(g => new
@@ -455,6 +457,7 @@ public sealed class McpServerService : IDisposable
         var locationFilter = TryGetString(args, "location");
         var goalIdFilter = TryGetString(args, "goalId");
         var doneFilter = TryGetBool(args, "done");
+        var failedFilter = TryGetBool(args, "failed");
         var urgentFilter = TryGetBool(args, "urgent");
         var importantFilter = TryGetBool(args, "important");
         var keyword = TryGetString(args, "keyword");
@@ -495,6 +498,8 @@ public sealed class McpServerService : IDisposable
             query = query.Where(t => t.GoalBindings.Any(b => string.Equals(b.Goal.Id, goalIdFilter, StringComparison.Ordinal)));
         if (doneFilter.HasValue)
             query = query.Where(t => t.Done == doneFilter.Value);
+        if (failedFilter.HasValue)
+            query = query.Where(t => t.Failed == failedFilter.Value);
         if (urgentFilter.HasValue)
             query = query.Where(t => t.IsUrgent == urgentFilter.Value);
         if (importantFilter.HasValue)
@@ -769,6 +774,26 @@ public sealed class McpServerService : IDisposable
             _vm.ToggleDone(task);
             _vm.NotifyTaskTouched(task);
         }
+
+        return new
+        {
+            updated = true,
+            schedule = SerializeSchedule(task)
+        };
+    }
+
+    private object ToolSetFailed(JsonElement args)
+    {
+        var id = TryGetString(args, "id");
+        var failed = TryGetBool(args, "failed");
+        if (string.IsNullOrWhiteSpace(id) || !failed.HasValue)
+            throw new ToolInputException("缺少必填参数 id 或 failed");
+
+        var task = _vm.Store.Schedules.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.Ordinal))
+            ?? throw new ToolInputException($"找不到 id={id} 的日程");
+
+        if (task.Failed != failed.Value)
+            _vm.SetFailed(task, failed.Value);
 
         return new
         {
@@ -1136,6 +1161,7 @@ public sealed class McpServerService : IDisposable
         repeat = t.Repeat,
         remind = t.Remind,
         done = t.Done,
+        failed = t.Failed,
         urgent = t.IsUrgent,
         important = t.IsImportant,
         tags = t.Tags.Select(tg => new { id = tg.Id, name = tg.Name }).ToList(),
@@ -1292,6 +1318,7 @@ public sealed class McpServerService : IDisposable
                 location = new { type = "string", description = "地点名或 ID" },
                 goalId = new { type = "string", description = "目标 ID" },
                 done = new { type = "boolean", description = "按完成状态过滤" },
+                failed = new { type = "boolean", description = "按失败状态过滤" },
                 urgent = new { type = "boolean", description = "按是否紧急过滤" },
                 important = new { type = "boolean", description = "按是否重要过滤" },
                 keyword = new { type = "string", description = "标题、备注、人物或地点关键词" },
@@ -1382,6 +1409,17 @@ public sealed class McpServerService : IDisposable
                 id = new { type = "string", description = "日程 ID" },
                 done = new { type = "boolean", description = "目标完成状态 true/false" }
             }, "id", "done"),
+            annotations = Annot(readOnly: false, destructive: false)
+        },
+        new
+        {
+            name = "set_failed",
+            description = "将日程标记为失败或恢复为待办（重复日程标失败不自动推进）。",
+            inputSchema = Schema(new
+            {
+                id = new { type = "string", description = "日程 ID" },
+                failed = new { type = "boolean", description = "目标失败状态 true/false" }
+            }, "id", "failed"),
             annotations = Annot(readOnly: false, destructive: false)
         },
         new

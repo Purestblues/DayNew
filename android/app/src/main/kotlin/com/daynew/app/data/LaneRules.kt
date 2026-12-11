@@ -2,6 +2,7 @@ package com.daynew.app.data
 
 import com.daynew.sync.DeadlineRules
 import com.daynew.sync.ScheduleDto
+import com.daynew.sync.isEnded
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -45,10 +46,10 @@ object LaneRules {
         val today = now.toLocalDate()
 
         if (dueDate.isBefore(today)) {
-            return if (schedule.done) null else LaneKind.OVERDUE
+            return if (schedule.isEnded) null else LaneKind.OVERDUE
         }
         if (dueDate == today) {
-            if (!schedule.done && DeadlineRules.isOverdue(dueDate, parsed.dueTime, now)) {
+            if (!schedule.isEnded && DeadlineRules.isOverdue(dueDate, parsed.dueTime, now)) {
                 return LaneKind.OVERDUE
             }
             return LaneKind.TODAY

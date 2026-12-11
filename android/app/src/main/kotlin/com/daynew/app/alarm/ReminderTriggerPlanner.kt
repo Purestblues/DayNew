@@ -3,6 +3,7 @@ package com.daynew.app.alarm
 import com.daynew.sync.DeadlineRules
 import com.daynew.sync.RemindRules
 import com.daynew.sync.StoreDto
+import com.daynew.sync.isEnded
 import java.time.LocalDateTime
 
 data class PlannedReminder(
@@ -29,7 +30,7 @@ object ReminderTriggerPlanner {
         val result = mutableListOf<PlannedReminder>()
 
         for (item in store.schedules) {
-            if (item.del || item.done) continue
+            if (item.del || item.isEnded) continue
             val remind = RemindRules.normalize(item.remind, legacyFallback = "")
             if (remind.isEmpty()) continue
 

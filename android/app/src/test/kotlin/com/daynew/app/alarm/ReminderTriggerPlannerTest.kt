@@ -55,6 +55,15 @@ class ReminderTriggerPlannerTest {
                     end = "10:00",
                     remind = "start",
                 ),
+                ScheduleDto(
+                    id = "s6",
+                    title = "已失败任务",
+                    due = "2026-11-27",
+                    start = "16:00",
+                    end = "17:00",
+                    remind = "start",
+                    failed = true,
+                ),
             ),
         )
 

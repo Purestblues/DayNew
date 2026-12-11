@@ -48,6 +48,7 @@ import com.daynew.app.ui.theme.DarkNordPalette
 import com.daynew.app.ui.theme.LightNordPalette
 import com.daynew.sync.DeadlineRules
 import com.daynew.sync.ScheduleDto
+import com.daynew.sync.isEnded
 import java.time.LocalDateTime
 
 internal object NordWidgetColors {
@@ -79,12 +80,12 @@ class TodayGlanceWidget : GlanceAppWidget() {
         val active = store?.schedules?.filter { !it.del }.orEmpty()
 
         val overdueItems = active
-            .filter { !it.done && LaneRules.laneFor(it, now) == LaneKind.OVERDUE }
+            .filter { !it.isEnded && LaneRules.laneFor(it, now) == LaneKind.OVERDUE }
             .sortedWith(compareBy<ScheduleDto> { it.due ?: "" }.thenBy { it.order })
             .map { WidgetTaskItem(it, isOverdue = true, timeLabel = formatTime(it)) }
 
         val todayItems = active
-            .filter { !it.done && LaneRules.laneFor(it, now) == LaneKind.TODAY }
+            .filter { !it.isEnded && LaneRules.laneFor(it, now) == LaneKind.TODAY }
             .sortedWith(compareBy<ScheduleDto> { it.order }.thenBy { it.id })
             .map { WidgetTaskItem(it, isOverdue = false, timeLabel = formatTime(it)) }
 

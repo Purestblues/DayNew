@@ -205,6 +205,7 @@ fun DayNewAppScreen(
             onReorderFutureSchedule = viewModel::reorderFutureSchedule,
             onRescheduleTimelineBlock = viewModel::rescheduleTimelineBlock,
             onToggleDone = viewModel::toggleDone,
+            onMarkFailed = { id -> viewModel.setScheduleFailed(id, true) },
             onOpenCreate = { viewModel.openCreateSheet() },
             onOpenCreateAtHour = viewModel::openCreateTimelineSheet,
             onOpenCreateDeadline = viewModel::openCreateDeadlineSheet,
@@ -241,8 +242,11 @@ fun DayNewAppScreen(
             onDeleteLocationEditor = viewModel::deleteEditingLocation,
             onToggleTheme = { viewModel.toggleTheme(isDark) },
             onConsumeToast = viewModel::consumeToast,
+            onSelectSyncProvider = viewModel::setSyncProvider,
             onTestWebDav = viewModel::testWebDavConnection,
             onSaveWebDav = viewModel::saveWebDavConfig,
+            onTestS3 = viewModel::testS3Connection,
+            onSaveS3 = viewModel::saveS3Config,
             onToggleAutoSync = viewModel::setAutoSyncEnabled,
             onSyncNow = viewModel::triggerManualSync,
             onRefreshPermissions = viewModel::refreshPermissionsState,
@@ -277,6 +281,7 @@ internal fun MainScreenContent(
     onReorderFutureSchedule: (String, Int) -> Unit = { _, _ -> },
     onRescheduleTimelineBlock: (String, LocalDate, Int) -> Unit = { _, _, _ -> },
     onToggleDone: (String) -> Unit,
+    onMarkFailed: (String) -> Unit = {},
     onOpenCreate: () -> Unit,
     onOpenCreateAtHour: (LocalDate, Int) -> Unit = { _, _ -> },
     onOpenCreateDeadline: () -> Unit = {},
@@ -313,8 +318,11 @@ internal fun MainScreenContent(
     onDeleteLocationEditor: () -> Unit = {},
     onToggleTheme: () -> Unit,
     onConsumeToast: (Long) -> Unit,
+    onSelectSyncProvider: (String) -> Unit = {},
     onTestWebDav: (String, String, String) -> Unit = { _, _, _ -> },
     onSaveWebDav: (String, String, String, Boolean) -> Unit = { _, _, _, _ -> },
+    onTestS3: (String, String, String, String, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
+    onSaveS3: (String, String, String, String, String, String, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onToggleAutoSync: (Boolean) -> Unit = {},
     onSyncNow: () -> Unit = {},
     onRefreshPermissions: () -> Unit = {},
@@ -555,6 +563,7 @@ internal fun MainScreenContent(
                                 onSelectLane = onSelectLane,
                                 onMoveSchedule = onMoveSchedule,
                                 onToggleDone = onToggleDone,
+                                onMarkFailed = onMarkFailed,
                                 onCardClick = onOpenEdit,
                             )
                         }
@@ -643,8 +652,11 @@ internal fun MainScreenContent(
                                 uiState = uiState,
                                 isDarkTheme = isDarkTheme,
                                 onToggleTheme = onToggleTheme,
+                                onSelectSyncProvider = onSelectSyncProvider,
                                 onTestWebDav = onTestWebDav,
                                 onSaveWebDav = onSaveWebDav,
+                                onTestS3 = onTestS3,
+                                onSaveS3 = onSaveS3,
                                 onToggleAutoSync = onToggleAutoSync,
                                 onSyncNow = onSyncNow,
                                 onRefreshPermissions = onRefreshPermissions,
@@ -1224,8 +1236,11 @@ private fun SettingsPage(
     uiState: DayNewUiState,
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    onSelectSyncProvider: (String) -> Unit,
     onTestWebDav: (String, String, String) -> Unit,
     onSaveWebDav: (String, String, String, Boolean) -> Unit,
+    onTestS3: (String, String, String, String, String, String, Boolean) -> Unit,
+    onSaveS3: (String, String, String, String, String, String, Boolean, Boolean) -> Unit,
     onToggleAutoSync: (Boolean) -> Unit,
     onSyncNow: () -> Unit,
     onRefreshPermissions: () -> Unit,
@@ -1238,9 +1253,17 @@ private fun SettingsPage(
     val context = LocalContext.current
     val syncStatus = uiState.syncStatus
 
+    var selectedProvider by remember(syncStatus.syncProvider) { mutableStateOf(syncStatus.syncProvider) }
     var serverUrl by remember(syncStatus.serverUrl) { mutableStateOf(syncStatus.serverUrl) }
     var username by remember(syncStatus.username) { mutableStateOf(syncStatus.username) }
     var passwordInput by remember { mutableStateOf("") }
+    var s3Endpoint by remember(syncStatus.s3Endpoint) { mutableStateOf(syncStatus.s3Endpoint) }
+    var s3Bucket by remember(syncStatus.s3Bucket) { mutableStateOf(syncStatus.s3Bucket) }
+    var s3Region by remember(syncStatus.s3Region) { mutableStateOf(syncStatus.s3Region) }
+    var s3Prefix by remember(syncStatus.s3Prefix) { mutableStateOf(syncStatus.s3Prefix) }
+    var s3AccessKeyId by remember(syncStatus.s3AccessKeyId) { mutableStateOf(syncStatus.s3AccessKeyId) }
+    var s3SecretInput by remember { mutableStateOf("") }
+    var s3ForcePathStyle by remember(syncStatus.s3ForcePathStyle) { mutableStateOf(syncStatus.s3ForcePathStyle) }
     var hasNotificationPerm by remember {
         mutableStateOf(ReminderNotificationHelper.hasNotificationPermission(context))
     }
@@ -1341,13 +1364,17 @@ private fun SettingsPage(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = "WebDAV 多端云同步（坚果云兼容）",
+                                text = "云端多端同步（WebDAV / S3）",
                                 color = palette.textPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "允许移动网络，15 分钟后台周期 + 切回前台/改动自动同步",
+                                text = if (selectedProvider == "s3") {
+                                    "兼容阿里云 OSS、Cloudflare R2、B2 与 MinIO，与电脑端共用 .json.gz 增量同步"
+                                } else {
+                                    "允许移动网络，15 分钟后台周期 + 切回前台/改动自动同步"
+                                },
                                 color = palette.textSecondary,
                                 fontSize = 12.sp,
                             )
@@ -1358,36 +1385,160 @@ private fun SettingsPage(
                         )
                     }
 
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = { serverUrl = it },
-                        label = { Text("WebDAV 目录地址") },
-                        placeholder = { Text("https://dav.jianguoyun.com/dav/DayNewSync/") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text("账号") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = passwordInput,
-                        onValueChange = { passwordInput = it },
-                        label = { Text(if (syncStatus.hasSavedPassword) "应用密码（留空保持已加密凭证）" else "应用专属密码") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.surface3)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf("webdav" to "WebDAV", "s3" to "S3 / 阿里云 OSS").forEach { (key, label) ->
+                            val active = selectedProvider == key
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) palette.accentTint else Color.Transparent)
+                                    .clickable {
+                                        selectedProvider = key
+                                        onSelectSyncProvider(key)
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (active) palette.accent else palette.textSecondary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    if (selectedProvider == "s3") {
+                        OutlinedTextField(
+                            value = s3Endpoint,
+                            onValueChange = { s3Endpoint = it },
+                            label = { Text("Endpoint") },
+                            placeholder = { Text("https://s3.oss-cn-hangzhou.aliyuncs.com") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = s3Bucket,
+                                onValueChange = { s3Bucket = it },
+                                label = { Text("Bucket") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.4f),
+                            )
+                            OutlinedTextField(
+                                value = s3Region,
+                                onValueChange = { s3Region = it },
+                                label = { Text("地域(可留空)") },
+                                placeholder = { Text("cn-hangzhou") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = s3Prefix,
+                            onValueChange = { s3Prefix = it },
+                            label = { Text("目录前缀") },
+                            placeholder = { Text("DayNew/") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = s3AccessKeyId,
+                            onValueChange = { s3AccessKeyId = it },
+                            label = { Text("AccessKey ID") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = s3SecretInput,
+                            onValueChange = { s3SecretInput = it },
+                            label = {
+                                Text(if (syncStatus.hasSavedS3Secret) "AccessKey Secret（留空保持已加密凭证）" else "AccessKey Secret")
+                            },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "路径风格（Path-Style）",
+                                    color = palette.textPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = "阿里云 OSS 保持关闭；仅自建 MinIO 等需开启",
+                                    color = palette.textSecondary,
+                                    fontSize = 11.5.sp,
+                                )
+                            }
+                            Switch(
+                                checked = s3ForcePathStyle,
+                                onCheckedChange = { s3ForcePathStyle = it },
+                            )
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = serverUrl,
+                            onValueChange = { serverUrl = it },
+                            label = { Text("WebDAV 目录地址") },
+                            placeholder = { Text("https://dav.jianguoyun.com/dav/DayNewSync/") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = { username = it },
+                            label = { Text("账号") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = passwordInput,
+                            onValueChange = { passwordInput = it },
+                            label = { Text(if (syncStatus.hasSavedPassword) "应用密码（留空保持已加密凭证）" else "应用专属密码") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         OutlinedButton(
-                            onClick = { onTestWebDav(serverUrl, username, passwordInput) },
+                            onClick = {
+                                if (selectedProvider == "s3") {
+                                    onTestS3(s3Endpoint, s3Bucket, s3Region, s3Prefix, s3AccessKeyId, s3SecretInput, s3ForcePathStyle)
+                                } else {
+                                    onTestWebDav(serverUrl, username, passwordInput)
+                                }
+                            },
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f),
@@ -1396,8 +1547,22 @@ private fun SettingsPage(
                         }
                         OutlinedButton(
                             onClick = {
-                                onSaveWebDav(serverUrl, username, passwordInput, syncStatus.autoSyncEnabled)
-                                passwordInput = ""
+                                if (selectedProvider == "s3") {
+                                    onSaveS3(
+                                        s3Endpoint,
+                                        s3Bucket,
+                                        s3Region,
+                                        s3Prefix,
+                                        s3AccessKeyId,
+                                        s3SecretInput,
+                                        s3ForcePathStyle,
+                                        syncStatus.autoSyncEnabled,
+                                    )
+                                    s3SecretInput = ""
+                                } else {
+                                    onSaveWebDav(serverUrl, username, passwordInput, syncStatus.autoSyncEnabled)
+                                    passwordInput = ""
+                                }
                             },
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),

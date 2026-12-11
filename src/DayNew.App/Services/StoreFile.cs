@@ -199,7 +199,7 @@ public sealed class StoreFile
     internal static readonly string[] PersonFields = { "name" };
     internal static readonly string[] LocationFields = { "name" };
     internal static readonly string[] ScheduleFields =
-        { "title", "note", "due", "time", "repeat", "remind", "done", "flags", "goals", "tags", "persons", "locations", "order" };
+        { "title", "note", "due", "time", "repeat", "remind", "done", "failed", "flags", "goals", "tags", "persons", "locations", "order" };
     internal static readonly string[] PresetFields =
         { "title", "duration", "remind", "note", "flags", "goals", "tags", "persons", "locations" };
 
@@ -475,6 +475,7 @@ public sealed class StoreFile
         Repeat = s.Repeat,
         Remind = RemindRules.Normalize(s.Remind),
         Done = s.Done,
+        Failed = s.Failed,
         Urgent = s.IsUrgent,
         Important = s.IsImportant,
         GoalId = s.Goal?.Id,
@@ -723,7 +724,8 @@ public sealed class StoreFile
                 EndTime = ParseTime(d.End),
                 Repeat = d.Repeat,
                 Remind = RemindRules.Normalize(d.Remind),
-                Done = d.Done,
+                Done = d.Done && !d.Failed,
+                Failed = d.Failed,
                 IsUrgent = d.Urgent,
                 IsImportant = d.Important,
                 Order = d.Order,
@@ -964,6 +966,7 @@ public sealed class StoreFile
         "repeat" => a.Repeat == b.Repeat,
         "remind" => a.Remind == b.Remind,
         "done" => a.Done == b.Done,
+        "failed" => a.Failed == b.Failed,
         "flags" => a.Urgent == b.Urgent && a.Important == b.Important,
         "goals" => a.GoalId == b.GoalId && GoalRefsEqual(a.GoalRefs, b.GoalRefs),
         "tags" => StringListEqual(a.TagIds, b.TagIds),
@@ -1124,6 +1127,7 @@ public sealed class StoreFile
         Repeat = s.Repeat,
         Remind = s.Remind,
         Done = s.Done,
+        Failed = s.Failed,
         Urgent = s.Urgent,
         Important = s.Important,
         GoalId = s.GoalId,

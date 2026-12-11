@@ -93,6 +93,7 @@ import androidx.compose.ui.zIndex
 import com.daynew.app.ui.components.DayNewIcons
 import com.daynew.app.ui.components.ScheduleCard
 import com.daynew.app.ui.components.parseHexColorOrNull
+import com.daynew.sync.isEnded
 import com.daynew.app.ui.main.DayTimelineUi
 import com.daynew.app.ui.main.TimelineBlockUi
 import com.daynew.app.ui.theme.LocalNordPalette
@@ -1116,13 +1117,17 @@ private fun TimelineDayColumn(
                 val colWidth = blockUsableWidth / block.columnCount
                 val offsetX = colWidth * block.columnIndex + 2.dp
                 val isDone = block.card.dto.done
+                val isFailed = block.card.dto.failed
+                val isEnded = block.card.dto.isEnded
                 val tagAccentColor = block.card.tags.firstOrNull()?.colorHex?.let(::parseHexColorOrNull)
                 val bgTint = when {
+                    isFailed -> palette.danger.copy(alpha = 0.14f)
                     isDone -> palette.surface3
                     tagAccentColor != null -> tagAccentColor.copy(alpha = 0.16f)
                     else -> palette.surface2
                 }
                 val borderColor = when {
+                    isFailed -> palette.danger.copy(alpha = 0.72f)
                     isDone -> palette.borderSubtle
                     tagAccentColor != null -> tagAccentColor.copy(alpha = 0.72f)
                     else -> palette.borderStrong
@@ -1199,7 +1204,13 @@ private fun TimelineDayColumn(
                                 modifier = Modifier
                                     .width(2.5.dp)
                                     .fillMaxHeight()
-                                    .background(if (isDone) palette.textDisabled else tagAccentColor),
+                                    .background(
+                                        when {
+                                            isFailed -> palette.danger
+                                            isDone -> palette.textDisabled
+                                            else -> tagAccentColor
+                                        }
+                                    ),
                             )
                         }
                         Column(
@@ -1210,11 +1221,15 @@ private fun TimelineDayColumn(
                         ) {
                             Text(
                                 text = block.card.dto.title,
-                                color = if (isDone) palette.textDisabled else palette.textPrimary,
+                                color = when {
+                                    isFailed -> palette.textSecondary
+                                    isDone -> palette.textDisabled
+                                    else -> palette.textPrimary
+                                },
                                 fontSize = 11.5.sp,
                                 lineHeight = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
+                                textDecoration = if (isEnded) TextDecoration.LineThrough else TextDecoration.None,
                                 maxLines = if (blockHeight >= 44.dp) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1222,7 +1237,7 @@ private fun TimelineDayColumn(
                                 Text(
                                     text = block.card.timeLabel.orEmpty(),
                                     color = when {
-                                        isDone -> palette.textDisabled
+                                        isEnded -> palette.textDisabled
                                         tagAccentColor != null -> tagAccentColor
                                         else -> palette.textSecondary
                                     },

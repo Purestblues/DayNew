@@ -274,4 +274,69 @@ class GoldenVectorsTest {
             assertEquals(c.expectedEntries, CompletionLogCodec.parseLines(ndjson), "${c.name}: ndjson roundtrip")
         }
     }
+
+    @Test
+    fun `schedule failed state serializes cleanly and resolves done vs failed conflict by latest hlc`() {
+        val failedDto = ScheduleDto(
+            id = "s-fail",
+            title = "失败日程",
+            failed = true,
+            hlc = "000000000100-0001-devA",
+        )
+        val encoded = DayNewJson.encodeToString(ScheduleDto.serializer(), failedDto)
+        assertTrue(encoded.contains("\"failed\": true"))
+        val decoded = DayNewJson.decodeFromString(ScheduleDto.serializer(), encoded)
+        assertTrue(decoded.failed)
+        assertTrue(decoded.isEnded)
+
+        val legacyJson = """{"id":"s-old","title":"旧日程","done":false}"""
+        val legacyDecoded = DayNewJson.decodeFromString(ScheduleDto.serializer(), legacyJson)
+        assertFalse(legacyDecoded.failed)
+        assertFalse(legacyDecoded.isEnded)
+
+        val localDone = ScheduleDto(
+            id = "s-conflict",
+            title = "互斥仲裁",
+            done = true,
+            failed = false,
+            hlc = "000000000050-0001-devA",
+            fieldHlcs = mapOf(
+                "done" to "000000000050-0001-devA",
+                "failed" to "000000000010-0001-devA",
+            ),
+        )
+        val remoteFailed = ScheduleDto(
+            id = "s-conflict",
+            title = "互斥仲裁",
+            done = false,
+            failed = true,
+            hlc = "000000000200-0001-devB",
+            fieldHlcs = mapOf(
+                "done" to "000000000020-0001-devB",
+                "failed" to "000000000200-0001-devB",
+            ),
+        )
+        val report1 = SyncMergeEngine.mergeStore(
+            local = StoreDto(schedules = listOf(localDone)),
+            remote = StoreDto(schedules = listOf(remoteFailed)),
+        )
+        val m1 = report1.mergedDto.schedules.single()
+        assertFalse(m1.done)
+        assertTrue(m1.failed)
+
+        val localDoneNewer = localDone.copy(
+            hlc = "000000000300-0001-devA",
+            fieldHlcs = mapOf(
+                "done" to "000000000300-0001-devA",
+                "failed" to "000000000010-0001-devA",
+            ),
+        )
+        val report2 = SyncMergeEngine.mergeStore(
+            local = StoreDto(schedules = listOf(localDoneNewer)),
+            remote = StoreDto(schedules = listOf(remoteFailed)),
+        )
+        val m2 = report2.mergedDto.schedules.single()
+        assertTrue(m2.done)
+        assertFalse(m2.failed)
+    }
 }

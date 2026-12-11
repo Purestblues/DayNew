@@ -85,6 +85,7 @@ import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.NordMotion
 import com.daynew.app.ui.theme.nordClickable
 import com.daynew.app.ui.theme.rememberDayNewHaptics
+import com.daynew.sync.isEnded
 import java.time.LocalDate
 
 @Composable
@@ -390,7 +391,7 @@ fun FutureScreen(
                                 onToggleDone = { onToggleDone(card.id) },
                                 onClick = { onCardClick(card.id) },
                             )
-                            if (!card.dto.done) {
+                            if (!card.dto.isEnded) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -911,7 +912,7 @@ private fun TagsList(
                                     .padding(horizontal = 10.dp),
                             )
                             Text(
-                                text = "${group.schedules.count { !it.dto.done }}/${group.schedules.size}",
+                                text = "${group.schedules.count { !it.dto.isEnded }}/${group.schedules.size}",
                                 color = palette.textSecondary,
                                 style = TextStyle(
                                     fontSize = 12.sp,
@@ -1035,7 +1036,7 @@ private fun SimpleTaxonomyList(
                                     .padding(horizontal = 10.dp),
                             )
                             Text(
-                                text = "${item.schedules.count { !it.dto.done }}/${item.schedules.size}",
+                                text = "${item.schedules.count { !it.dto.isEnded }}/${item.schedules.size}",
                                 color = palette.textSecondary,
                                 style = TextStyle(
                                     fontSize = 12.sp,

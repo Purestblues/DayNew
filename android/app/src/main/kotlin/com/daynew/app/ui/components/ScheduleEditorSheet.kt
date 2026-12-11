@@ -493,6 +493,32 @@ fun ScheduleEditorSheet(
                     }
                 }
 
+                if (draft.id != null) {
+                    SectionLabel("状态")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SelectChip(
+                            label = "待办",
+                            selected = draft.status == 0,
+                            onClick = { onUpdateDraft { it.copy(status = 0) } },
+                        )
+                        SelectChip(
+                            label = "已完成",
+                            selected = draft.status == 1,
+                            selectedColor = palette.success,
+                            onClick = { onUpdateDraft { it.copy(status = 1) } },
+                        )
+                        SelectChip(
+                            label = "已失败",
+                            selected = draft.status == 2,
+                            selectedColor = palette.danger,
+                            onClick = { onUpdateDraft { it.copy(status = 2) } },
+                        )
+                    }
+                }
+
                 SectionLabel("艾森豪威尔标记")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SelectChip(

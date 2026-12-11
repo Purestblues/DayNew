@@ -325,4 +325,75 @@ class MainScreenViewModelTest {
         assertTrue(afternoonIdx < untimedIdx)
         assertTrue(untimedIdx < doneIdx)
     }
+
+    @Test
+    fun failedSchedule_exitsOverdueDoesNotAdvanceRepeatAndRestoresViaToggleDone() {
+        val dir = tempFolder.newFolder("vm-failed")
+        val repo = DayNewRepository(dir, nowProvider = { fixedNow }, debounceMs = 10L)
+        val today = fixedNow.toLocalDate()
+        val yesterday = today.minusDays(1)
+
+        val overdueRepeat = repo.upsertSchedule(
+            com.daynew.app.data.ScheduleDraft(
+                title = "昨日逾期重复",
+                hasDueDate = true,
+                useExactDate = true,
+                dueDate = yesterday,
+                repeat = "daily",
+            ),
+            now = fixedNow,
+        )
+        val todayTimed = repo.upsertSchedule(
+            com.daynew.app.data.ScheduleDraft(
+                title = "今日待专注",
+                hasDueDate = true,
+                useExactDate = true,
+                dueDate = today,
+                startText = "16:00",
+                endText = "17:00",
+            ),
+            now = fixedNow,
+        )
+
+        val vm = MainScreenViewModel(repo, nowProvider = { fixedNow })
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.focusCandidateCards.any { it.id == todayTimed.id })
+
+        // 1. 昨日逾期重复日程标为失败：退出逾期，不推进 due
+        vm.setScheduleFailed(overdueRepeat.id, true)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val afterFail = repo.currentStore().schedules.first { it.id == overdueRepeat.id }
+        assertTrue(afterFail.failed)
+        assertFalse(afterFail.done)
+        assertEquals(yesterday.toString(), afterFail.due)
+        assertFalse(vm.uiState.value.lanes[LaneKind.OVERDUE].orEmpty().any { it.id == overdueRepeat.id })
+
+        // 2. 点击失败卡片复选框（toggleDone）直接恢复待办并回到逾期
+        vm.toggleDone(overdueRepeat.id)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val afterRestore = repo.currentStore().schedules.first { it.id == overdueRepeat.id }
+        assertFalse(afterRestore.failed)
+        assertFalse(afterRestore.done)
+        assertTrue(vm.uiState.value.lanes[LaneKind.OVERDUE].orEmpty().any { it.id == overdueRepeat.id })
+
+        // 3. 已完成日程标为失败：清除 done 并追加 done=false 冲抵日志，同时退出专注候选
+        vm.toggleDone(todayTimed.id)
+        assertTrue(repo.currentStore().schedules.first { it.id == todayTimed.id }.done)
+
+        vm.setScheduleFailed(todayTimed.id, true)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val failedTimed = repo.currentStore().schedules.first { it.id == todayTimed.id }
+        assertTrue(failedTimed.failed)
+        assertFalse(failedTimed.done)
+        assertFalse(vm.uiState.value.focusCandidateCards.any { it.id == todayTimed.id })
+        assertFalse(vm.uiState.value.focusTasks.any { it.id == todayTimed.id })
+        val logsForTimed = repo.readCompletions().filter { it.id == todayTimed.id }
+        assertEquals(2, logsForTimed.size)
+        assertTrue(logsForTimed[0].done)
+        assertFalse(logsForTimed[1].done)
+    }
 }

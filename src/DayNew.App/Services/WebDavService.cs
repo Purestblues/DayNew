@@ -474,7 +474,7 @@ public static class WebDavService
         return list;
     }
 
-    private static string ComputeStoreFingerprint(StoreDto dto, int completionsCount)
+    internal static string ComputeStoreFingerprint(StoreDto dto, int completionsCount)
     {
         var maxHlc = "";
         foreach (var g in dto.Goals) maxHlc = HlcClock.Max(maxHlc, g.Hlc);

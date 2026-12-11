@@ -54,6 +54,23 @@ public sealed class AppSettings
     /// <summary>经 Windows DPAPI 当前用户加密后的 Base64 密码串，绝不明文落盘。</summary>
     public string WebDavPasswordProtected { get; set; } = "";
 
+    public string SyncProvider { get; set; } = "webdav";
+
+    public string S3Endpoint { get; set; } = "https://s3.oss-cn-hangzhou.aliyuncs.com";
+
+    public string S3Bucket { get; set; } = "";
+
+    public string S3Region { get; set; } = "";
+
+    public string S3Prefix { get; set; } = "DayNew/";
+
+    public string S3AccessKeyId { get; set; } = "";
+
+    /// <summary>经 Windows DPAPI 当前用户加密后的 S3 AccessKey Secret，绝不明文落盘。</summary>
+    public string S3AccessKeySecretProtected { get; set; } = "";
+
+    public bool S3ForcePathStyle { get; set; }
+
     public string LastWebDavBackupAt { get; set; } = "";
 
     public bool AutoSyncEnabled { get; set; }
@@ -108,6 +125,10 @@ public sealed class AppSettings
     public string GetWebDavPassword() => UnprotectString(WebDavPasswordProtected);
 
     public void SetWebDavPassword(string? plain) => WebDavPasswordProtected = ProtectString(plain);
+
+    public string GetS3AccessKeySecret() => UnprotectString(S3AccessKeySecretProtected);
+
+    public void SetS3AccessKeySecret(string? plain) => S3AccessKeySecretProtected = ProtectString(plain);
 
     public string GetMcpToken()
     {
@@ -176,6 +197,16 @@ public sealed class AppSettings
                     loaded.WebDavUrl = "https://dav.jianguoyun.com/dav/DayNew/";
                 loaded.WebDavUser ??= "";
                 loaded.WebDavPasswordProtected ??= "";
+                loaded.SyncProvider = string.Equals(loaded.SyncProvider, "s3", StringComparison.OrdinalIgnoreCase)
+                    ? "s3"
+                    : "webdav";
+                if (string.IsNullOrWhiteSpace(loaded.S3Endpoint))
+                    loaded.S3Endpoint = "https://s3.oss-cn-hangzhou.aliyuncs.com";
+                loaded.S3Bucket ??= "";
+                loaded.S3Region ??= "";
+                loaded.S3Prefix ??= "DayNew/";
+                loaded.S3AccessKeyId ??= "";
+                loaded.S3AccessKeySecretProtected ??= "";
                 loaded.LastWebDavBackupAt ??= "";
                 loaded.LastWebDavSyncAt ??= "";
                 loaded.LastUploadedFingerprint ??= "";

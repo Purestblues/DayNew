@@ -24,6 +24,7 @@ public sealed class SearchItemVM : ObservableObject
     public Brush? AccentBrush { get; init; }
     public bool HasAccent => AccentBrush is not null;
     public bool IsDone { get; init; }
+    public bool IsFailed { get; init; }
 
     public TaskVM? Task { get; init; }
     public GoalVM? Goal { get; init; }

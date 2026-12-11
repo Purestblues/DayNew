@@ -48,4 +48,18 @@ class LaneRulesTest {
         assertEquals(LaneKind.THIS_WEEK, LaneRules.laneFor(ScheduleDto(id = "9", due = "2026-11-29"), now))
         assertEquals(LaneKind.LATER, LaneRules.laneFor(ScheduleDto(id = "10", due = "2026-11-30"), now))
     }
+
+    @Test
+    fun laneFor_treatsFailedScheduleLikeEndedForOverdue() {
+        val now = LocalDateTime.of(2026, 11, 27, 15, 0)
+
+        // 过去已失败 -> null（退出逾期档位，不混入今天）
+        assertNull(LaneRules.laneFor(ScheduleDto(id = "f1", due = "2026-11-26", failed = true), now))
+
+        // 今日已过截止时刻但已失败 -> 留在今天档位，不再算逾期
+        assertEquals(
+            LaneKind.TODAY,
+            LaneRules.laneFor(ScheduleDto(id = "f2", due = "2026-11-27 14:30", failed = true), now),
+        )
+    }
 }

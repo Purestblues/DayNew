@@ -8,6 +8,7 @@ import android.os.PowerManager
 import android.util.Log
 import com.daynew.app.DayNewApplication
 import com.daynew.app.sync.SyncWorkScheduler
+import com.daynew.sync.isEnded
 
 class ReminderAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -33,7 +34,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             val app = context.applicationContext as? DayNewApplication
             if (!isBgTest && app != null && scheduleId.isNotBlank()) {
                 val item = app.repository.getScheduleById(scheduleId) ?: return
-                if (item.done) return
+                if (item.isEnded) return
             }
 
             ReminderNotificationHelper.showReminderNotification(
@@ -67,7 +68,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
             ACTION_COMPLETE -> {
                 if (app != null && scheduleId.isNotBlank()) {
                     val item = app.repository.getScheduleById(scheduleId)
-                    if (item != null && !item.done) {
+                    if (item != null && !item.isEnded) {
                         app.repository.toggleDone(scheduleId)
                         app.repository.flush()
                     }

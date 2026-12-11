@@ -14,6 +14,7 @@ import com.daynew.sync.ScheduleDto
 import com.daynew.sync.StoreDto
 import com.daynew.sync.SyncMergeEngine
 import com.daynew.sync.TagDto
+import com.daynew.sync.isEnded
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,6 +56,7 @@ data class ScheduleDraft(
     val personIds: List<String> = emptyList(),
     val locationIds: List<String> = emptyList(),
     val markDoneOnSave: Boolean = false,
+    val status: Int = 0,
 )
 
 data class GoalDraft(
@@ -244,7 +246,7 @@ class DayNewRepository(
             .asSequence()
             .filter { it.id != scheduleId && !it.del && LaneRules.laneFor(it, now) == targetLane }
             .sortedWith(
-                compareBy<ScheduleDto> { it.done }
+                compareBy<ScheduleDto> { it.isEnded }
                     .thenBy { item ->
                         DeadlineRules.tryParseClock(item.start)?.let { it.hour * 60 + it.minute }
                             ?: Int.MAX_VALUE
@@ -290,7 +292,7 @@ class DayNewRepository(
         val siblings = store.schedules
             .asSequence()
             .filter { it.id != scheduleId && !it.del && DeadlineRules.parseDue(it.due).date == null }
-            .sortedWith(compareBy<ScheduleDto> { it.done }.thenBy { it.order }.thenBy { it.id })
+            .sortedWith(compareBy<ScheduleDto> { it.isEnded }.thenBy { it.order }.thenBy { it.id })
             .toMutableList()
 
         val clampedIndex = targetIndex.coerceIn(0, siblings.size)
@@ -428,7 +430,7 @@ class DayNewRepository(
     ): String? = synchronized(stateLock) {
         val target = _storeFlow.value.schedules.firstOrNull { it.id == scheduleId && !it.del }
             ?: return@synchronized null
-        if (target.done || target.due != expectedDue || target.start != expectedStart) return@synchronized null
+        if (target.isEnded || target.due != expectedDue || target.start != expectedStart) return@synchronized null
         // JVM monitors are reentrant; the check and existing HLC/log/repeat mutation share one lock.
         toggleDone(scheduleId, now)
     }
@@ -439,6 +441,9 @@ class DayNewRepository(
     ): String? = synchronized(stateLock) {
         val store = _storeFlow.value
         val target = store.schedules.firstOrNull { it.id == scheduleId && !it.del } ?: return null
+        if (target.failed) {
+            return setFailed(scheduleId, failed = false, now = now)
+        }
         val parsed = DeadlineRules.parseDue(target.due)
         val rule = RepeatRules.normalize(target.repeat)
 
@@ -453,6 +458,7 @@ class DayNewRepository(
                 val updated = target.copy(
                     due = nextDue,
                     done = false,
+                    failed = false,
                     hlc = tick,
                     fieldHlcs = target.fieldHlcs.orEmpty() + ("due" to tick),
                 )
@@ -465,6 +471,7 @@ class DayNewRepository(
         val tick = clock.tick()
         val updated = target.copy(
             done = newDone,
+            failed = false,
             hlc = tick,
             fieldHlcs = target.fieldHlcs.orEmpty() + ("done" to tick),
         )
@@ -473,6 +480,39 @@ class DayNewRepository(
 
         commitStore(store.copy(schedules = store.schedules.map { if (it.id == target.id) updated else it }))
         return if (newDone) "已完成「${target.title}」" else "已恢复待办「${target.title}」"
+    }
+
+    /** 标记失败或恢复待办。重复日程标为失败时不推进到下一次。 */
+    fun setFailed(
+        scheduleId: String,
+        failed: Boolean,
+        now: LocalDateTime = nowProvider(),
+    ): String? = synchronized(stateLock) {
+        val store = _storeFlow.value
+        val target = store.schedules.firstOrNull { it.id == scheduleId && !it.del } ?: return null
+        if (target.failed == failed) return null
+
+        val fieldMap = target.fieldHlcs.orEmpty().toMutableMap()
+        var nextDone = target.done
+        if (failed && target.done) {
+            val doneTick = clock.tick()
+            fieldMap["done"] = doneTick
+            nextDone = false
+            val parsed = DeadlineRules.parseDue(target.due)
+            completionLog.append(target.id, parsed.date, done = false, at = now)
+            _completionsCountFlow.value = _completionsCountFlow.value + 1
+        }
+
+        val failTick = clock.tick()
+        fieldMap["failed"] = failTick
+        val updated = target.copy(
+            done = nextDone,
+            failed = failed,
+            hlc = failTick,
+            fieldHlcs = fieldMap,
+        )
+        commitStore(store.copy(schedules = store.schedules.map { if (it.id == target.id) updated else it }))
+        return if (failed) "已标记失败「${target.title}」" else "已恢复待办「${target.title}」"
     }
 
     fun upsertSchedule(
@@ -507,6 +547,7 @@ class DayNewRepository(
         val normalizedRemind = RemindRules.normalize(draft.remind, legacyFallback = "")
         val goalRefs = if (draft.goalId != null) listOf(GoalRefDto(goalId = draft.goalId)) else emptyList()
 
+        val targetStatus = if (draft.markDoneOnSave) 1 else draft.status.takeIf { it == 1 || it == 2 } ?: 0
         val existing = draft.id?.let { id -> store.schedules.firstOrNull { it.id == id } }
         if (existing == null) {
             val newId = generateShortId()
@@ -521,10 +562,8 @@ class DayNewRepository(
                 }
                 .maxOfOrNull { it.order } ?: 0
             val tick = clock.tick()
-            val allFields = listOf(
-                "title", "note", "due", "time", "repeat", "remind",
-                "done", "flags", "goals", "tags", "persons", "locations", "order",
-            )
+            val isDone = targetStatus == 1
+            val isFailed = targetStatus == 2
             val created = ScheduleDto(
                 id = newId,
                 title = cleanTitle,
@@ -534,7 +573,8 @@ class DayNewRepository(
                 end = normalizedEnd,
                 repeat = normalizedRepeat,
                 remind = normalizedRemind,
-                done = false,
+                done = isDone,
+                failed = isFailed,
                 urgent = draft.urgent,
                 important = draft.important,
                 goalId = draft.goalId,
@@ -545,8 +585,12 @@ class DayNewRepository(
                 order = maxOrder + 1024,
                 hlc = tick,
                 del = false,
-                fieldHlcs = allFields.associateWith { tick },
+                fieldHlcs = SyncMergeEngine.SCHEDULE_FIELDS.associateWith { tick },
             )
+            if (isDone) {
+                completionLog.append(newId, DeadlineRules.parseDue(resolvedDue).date, done = true, at = now)
+                _completionsCountFlow.value = _completionsCountFlow.value + 1
+            }
             commitStore(store.copy(schedules = store.schedules + created))
             return created
         }
@@ -563,6 +607,8 @@ class DayNewRepository(
         val cleanTagIds = draft.tagIds.distinct()
         val cleanPersonIds = draft.personIds.distinct()
         val cleanLocationIds = draft.locationIds.distinct()
+        val newDone = targetStatus == 1
+        val newFailed = targetStatus == 2
 
         if (existing.title != cleanTitle) stamp("title")
         if (existing.note != cleanNote) stamp("note")
@@ -570,6 +616,17 @@ class DayNewRepository(
         if (existing.start != normalizedStart || existing.end != normalizedEnd) stamp("time")
         if (existing.repeat != normalizedRepeat) stamp("repeat")
         if (existing.remind != normalizedRemind) stamp("remind")
+        if (existing.done != newDone) {
+            stamp("done")
+            val logDate = if (newDone) {
+                DeadlineRules.parseDue(resolvedDue).date
+            } else {
+                DeadlineRules.parseDue(existing.due).date
+            }
+            completionLog.append(existing.id, logDate, done = newDone, at = now)
+            _completionsCountFlow.value = _completionsCountFlow.value + 1
+        }
+        if (existing.failed != newFailed) stamp("failed")
         if (existing.urgent != draft.urgent || existing.important != draft.important) stamp("flags")
         if (existing.goalId != draft.goalId || existing.goalRefs != goalRefs) stamp("goals")
         if (existing.tagIds != cleanTagIds) stamp("tags")
@@ -584,6 +641,8 @@ class DayNewRepository(
             end = normalizedEnd,
             repeat = normalizedRepeat,
             remind = normalizedRemind,
+            done = newDone,
+            failed = newFailed,
             urgent = draft.urgent,
             important = draft.important,
             goalId = draft.goalId,

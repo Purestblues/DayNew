@@ -113,6 +113,7 @@ public sealed class ScheduleDto
     public string Repeat { get; set; } = "";
     public string Remind { get; set; } = "";
     public bool Done { get; set; }
+    public bool Failed { get; set; }
     public bool Urgent { get; set; }
     public bool Important { get; set; }
 

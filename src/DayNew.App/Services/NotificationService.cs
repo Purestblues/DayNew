@@ -93,12 +93,12 @@ public sealed class NotificationService : IDisposable
 
         var all = _getSchedules();
         var todayTasks = all
-            .Where(t => !t.Done && t.Due?.Date == today && !DeadlineRules.IsOverdue(t.Due, t.DueTime))
+            .Where(t => !t.IsEnded && t.Due?.Date == today && !DeadlineRules.IsOverdue(t.Due, t.DueTime))
             .OrderBy(t => t.StartTime ?? t.DueTime ?? TimeSpan.MaxValue)
             .ThenBy(t => t.Order)
             .ToList();
 
-        var overdueCount = all.Count(t => !t.Done && DeadlineRules.IsOverdue(t.Due, t.DueTime));
+        var overdueCount = all.Count(t => !t.IsEnded && DeadlineRules.IsOverdue(t.Due, t.DueTime));
 
         string title;
         string body;
@@ -193,7 +193,7 @@ public sealed class NotificationService : IDisposable
     {
         if (_disposed) return;
 
-        if (task.Done)
+        if (task.IsEnded)
         {
             _snoozes.RemoveAll(s => s.TaskId == task.Id);
             return;
@@ -270,7 +270,7 @@ public sealed class NotificationService : IDisposable
 
             _snoozes.RemoveAt(i);
             var targetTask = all.FirstOrDefault(t => t.Id == entry.TaskId);
-            if (targetTask is null || targetTask.Done) continue;
+            if (targetTask is null || targetTask.IsEnded) continue;
 
             ShowToast(
                 title: entry.Title,
@@ -284,7 +284,7 @@ public sealed class NotificationService : IDisposable
         var now = nowDateTime.TimeOfDay;
         foreach (var task in all)
         {
-            if (task.Done || task.Due?.Date != today || !task.HasRemind) continue;
+            if (task.IsEnded || task.Due?.Date != today || !task.HasRemind) continue;
 
             if (task.HasTime)
             {
@@ -507,7 +507,7 @@ public sealed class NotificationService : IDisposable
         if (_disposed) return;
 
         var task = _getSchedules().FirstOrDefault(t => t.Id == taskId);
-        if (task is null || task.Done) return;
+        if (task is null || task.IsEnded) return;
 
         var primary = task.HasTime
             ? $"{Fmt(task.StartTime!.Value)} – {Fmt(task.EndTime!.Value)} · 已延后 {minutes} 分钟"

@@ -49,6 +49,7 @@ import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.NordMotion
 import com.daynew.app.ui.theme.nordClickable
 import com.daynew.app.ui.theme.rememberDayNewHaptics
+import com.daynew.sync.isEnded
 
 fun parseHexColorOrNull(hex: String?): Color? {
     if (hex.isNullOrBlank()) return null
@@ -76,9 +77,12 @@ fun ScheduleCard(
 ) {
     val palette = LocalNordPalette.current
     val haptics = rememberDayNewHaptics()
+    val isEnded = card.dto.isEnded
+    val isFailed = card.dto.failed
     val borderColor = when {
         isDraggingGhost -> palette.accent
-        card.isOverdue && !card.dto.done -> palette.danger.copy(alpha = 0.55f)
+        card.isOverdue && !isEnded -> palette.danger.copy(alpha = 0.55f)
+        isFailed -> palette.danger.copy(alpha = 0.35f)
         else -> palette.borderSubtle
     }
     val containerColor = if (isDraggingGhost) palette.surface4 else palette.surface2
@@ -114,17 +118,29 @@ fun ScheduleCard(
                         },
                     )
                     .semantics {
-                        contentDescription = if (card.dto.done) "取消完成 ${card.dto.title}" else "完成 ${card.dto.title}"
+                        contentDescription = when {
+                            isFailed -> "恢复待办 ${card.dto.title}"
+                            card.dto.done -> "取消完成 ${card.dto.title}"
+                            else -> "完成 ${card.dto.title}"
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {
                 val checkBg by animateColorAsState(
-                    targetValue = if (card.dto.done) palette.success else Color.Transparent,
+                    targetValue = when {
+                        card.dto.done -> palette.success
+                        isFailed -> palette.danger.copy(alpha = 0.14f)
+                        else -> Color.Transparent
+                    },
                     animationSpec = tween(durationMillis = 140, easing = NordMotion.Standard),
                     label = "cardCheckBg",
                 )
                 val checkBorder by animateColorAsState(
-                    targetValue = if (card.dto.done) palette.success else palette.borderStrong,
+                    targetValue = when {
+                        card.dto.done -> palette.success
+                        isFailed -> palette.danger
+                        else -> palette.borderStrong
+                    },
                     animationSpec = tween(durationMillis = 140, easing = NordMotion.Standard),
                     label = "cardCheckBorder",
                 )
@@ -137,16 +153,16 @@ fun ScheduleCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = card.dto.done,
+                        visible = isEnded,
                         enter = fadeIn(tween(110, easing = NordMotion.Enter)) +
                             scaleIn(initialScale = 0.65f, animationSpec = tween(110, easing = NordMotion.Enter)),
                         exit = fadeOut(tween(90, easing = NordMotion.Leave)) +
                             scaleOut(targetScale = 0.65f, animationSpec = tween(90, easing = NordMotion.Leave)),
                     ) {
                         Icon(
-                            imageVector = DayNewIcons.Check,
+                            imageVector = if (isFailed) DayNewIcons.Close else DayNewIcons.Check,
                             contentDescription = null,
-                            tint = palette.onAccent,
+                            tint = if (isFailed) palette.danger else palette.onAccent,
                             modifier = Modifier.size(13.dp),
                         )
                     }
@@ -174,11 +190,11 @@ fun ScheduleCard(
                     }
                     Text(
                         text = card.dto.title,
-                        color = if (card.dto.done) palette.textDisabled else palette.textPrimary,
+                        color = if (isEnded) palette.textDisabled else palette.textPrimary,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
                         fontWeight = FontWeight.SemiBold,
-                        textDecoration = if (card.dto.done) TextDecoration.LineThrough else TextDecoration.None,
+                        textDecoration = if (isEnded) TextDecoration.LineThrough else TextDecoration.None,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -187,7 +203,7 @@ fun ScheduleCard(
                 if (card.dto.note.isNotBlank()) {
                     Text(
                         text = card.dto.note,
-                        color = if (card.dto.done) palette.textDisabled else palette.textSecondary,
+                        color = if (isEnded) palette.textDisabled else palette.textSecondary,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         maxLines = 1,
@@ -195,7 +211,8 @@ fun ScheduleCard(
                     )
                 }
 
-                val hasMeta = card.timeLabel != null ||
+                val hasMeta = isFailed ||
+                    card.timeLabel != null ||
                     card.dueDateLabel != null ||
                     card.repeatLabel != null ||
                     card.remindLabel != null ||
@@ -211,11 +228,18 @@ fun ScheduleCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        if (isFailed) {
+                            MetaPill(
+                                text = "失败",
+                                textColor = palette.danger,
+                                containerColor = palette.danger.copy(alpha = 0.13f),
+                            )
+                        }
                         card.dueDateLabel?.let { dateText ->
                             MetaPill(
                                 text = dateText,
-                                textColor = if (card.isOverdue && !card.dto.done) palette.danger else palette.textSecondary,
-                                containerColor = if (card.isOverdue && !card.dto.done) palette.danger.copy(alpha = 0.13f) else palette.surface3,
+                                textColor = if (card.isOverdue && !isEnded) palette.danger else palette.textSecondary,
+                                containerColor = if (card.isOverdue && !isEnded) palette.danger.copy(alpha = 0.13f) else palette.surface3,
                             )
                         }
                         card.timeLabel?.let { time ->

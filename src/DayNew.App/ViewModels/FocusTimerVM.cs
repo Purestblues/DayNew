@@ -312,7 +312,7 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         if (_isSoundEnabled()) FocusSoundService.PlayComplete();
 
         ClearSessionState(checkAutoFollow: false);
-        if (task is not null && !task.Done)
+        if (task is not null && !task.IsEnded)
             _onCompleteTask(task);
 
         TryAutoFollow(DateTime.Now, playSound: false);
@@ -341,7 +341,7 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         if (_currentTask is not null)
         {
             var stillExists = _getSchedules().Contains(_currentTask);
-            if (!stillExists || _currentTask.Done)
+            if (!stillExists || _currentTask.IsEnded)
             {
                 ClearSessionState(checkAutoFollow: true);
                 return;
@@ -471,7 +471,7 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         TaskVM? activeTask = null;
         foreach (var t in _getSchedules())
         {
-            if (t.Done || t.Due?.Date != today) continue;
+            if (t.IsEnded || t.Due?.Date != today) continue;
             if (t.StartTime is not { } start || t.EndTime is not { } end || end <= start) continue;
             if (tod < start || tod >= end) continue;
 

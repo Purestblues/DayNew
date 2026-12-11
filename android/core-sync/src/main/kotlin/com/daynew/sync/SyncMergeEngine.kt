@@ -21,7 +21,7 @@ object SyncMergeEngine {
     val LOCATION_FIELDS = listOf("name")
     val SCHEDULE_FIELDS = listOf(
         "title", "note", "due", "time", "repeat", "remind",
-        "done", "flags", "goals", "tags", "persons", "locations", "order"
+        "done", "failed", "flags", "goals", "tags", "persons", "locations", "order"
     )
     val PRESET_FIELDS = listOf(
         "title", "duration", "remind", "note", "flags",
@@ -499,6 +499,15 @@ object SyncMergeEngine {
                 hlc = maxEntityHlc(HlcClock.max(l.hlc, r.hlc), mergedFieldHlcs),
                 fieldHlcs = mergedFieldHlcs,
             )
+            if (merged.done && merged.failed) {
+                val doneHlc = getFieldHlc(merged.hlc, mergedFieldHlcs, "done")
+                val failedHlc = getFieldHlc(merged.hlc, mergedFieldHlcs, "failed")
+                merged = if (HlcClock.compare(failedHlc, doneHlc) > 0) {
+                    merged.copy(done = false)
+                } else {
+                    merged.copy(failed = false)
+                }
+            }
             result += merged
             if (changedFromLocal) updatedCount++
 
@@ -721,6 +730,7 @@ object SyncMergeEngine {
         "repeat" -> a.repeat == b.repeat
         "remind" -> a.remind == b.remind
         "done" -> a.done == b.done
+        "failed" -> a.failed == b.failed
         "flags" -> a.urgent == b.urgent && a.important == b.important
         "goals" -> a.goalId == b.goalId && a.goalRefs == b.goalRefs
         "tags" -> a.tagIds == b.tagIds
@@ -813,6 +823,7 @@ object SyncMergeEngine {
         "repeat" -> dst.copy(repeat = src.repeat)
         "remind" -> dst.copy(remind = src.remind)
         "done" -> dst.copy(done = src.done)
+        "failed" -> dst.copy(failed = src.failed)
         "flags" -> dst.copy(urgent = src.urgent, important = src.important)
         "goals" -> dst.copy(goalId = src.goalId, goalRefs = src.goalRefs.map { it.copy() })
         "tags" -> dst.copy(tagIds = src.tagIds.toList())

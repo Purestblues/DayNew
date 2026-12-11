@@ -24,6 +24,7 @@ public sealed class TaskVM : ObservableObject
     private string _title = "";
     private string _note = "";
     private bool _done;
+    private bool _failed;
     private bool _isExpanded;
     private DateTime? _due;
     private TimeSpan? _dueTime;
@@ -52,8 +53,14 @@ public sealed class TaskVM : ObservableObject
     public string Note
     {
         get => _note;
-        set => Set(ref _note, value);
+        set
+        {
+            if (Set(ref _note, value))
+                OnPropertyChanged(nameof(HasNote));
+        }
     }
+
+    public bool HasNote => !string.IsNullOrWhiteSpace(_note);
 
     public bool Done
     {
@@ -62,11 +69,39 @@ public sealed class TaskVM : ObservableObject
         {
             if (Set(ref _done, value))
             {
+                if (value && _failed)
+                {
+                    _failed = false;
+                    OnPropertyChanged(nameof(Failed));
+                }
+                OnPropertyChanged(nameof(IsEnded));
                 RaiseMeta();
                 RaiseTagThemeChanged();
             }
         }
     }
+
+    public bool Failed
+    {
+        get => _failed;
+        set
+        {
+            if (Set(ref _failed, value))
+            {
+                if (value && _done)
+                {
+                    _done = false;
+                    OnPropertyChanged(nameof(Done));
+                }
+                OnPropertyChanged(nameof(IsEnded));
+                RaiseMeta();
+                RaiseTagThemeChanged();
+            }
+        }
+    }
+
+    /// <summary>已完成或已失败，均视为不再待办。</summary>
+    public bool IsEnded => _done || _failed;
 
     public bool IsExpanded
     {
@@ -111,7 +146,7 @@ public sealed class TaskVM : ObservableObject
 
     public string DueTimeLabel => HasDueTime ? $"{DeadlineRules.FormatClock(DueTime!.Value)} 截止" : "";
 
-    public bool IsOverdue => !Done && DeadlineRules.IsOverdue(Due, DueTime);
+    public bool IsOverdue => !IsEnded && DeadlineRules.IsOverdue(Due, DueTime);
 
     /// <summary>相对起止时刻的提醒节点组合（逗号分隔），空 = 不提醒。</summary>
     public string Remind
@@ -392,7 +427,7 @@ public sealed class TaskVM : ObservableObject
 
     public bool HasTagThemeColor => TryGetPrimaryTagColor(out _);
 
-    public bool HasActiveTagTheme => !Done && HasTagThemeColor;
+    public bool HasActiveTagTheme => !IsEnded && HasTagThemeColor;
 
     public Brush ThemeAccentBrush => CreateFrozenTagBrush(255);
 

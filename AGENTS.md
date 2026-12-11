@@ -62,6 +62,7 @@ src/DayNew.App/
     DataTransferService.cs    P1 导出/导入（.daynew.zip 打包 data.json + completions.ndjson，导入前自动备份至 backups/）
     SyncMergeEngine.cs        P2-B 多设备 HLC 字段级合并引擎（墓碑仲裁、核心字段并发冲突生成 [冲突] 副本）
     WebDavService.cs          P2 WebDAV 客户端（连接测试、503 退避重试、手动备份/恢复及每设备 .json.gz ETag 增量同步）
+    S3Service.cs              轻量 S3 兼容客户端（内置 AWS Signature V4，自动适配阿里云 OSS，兼容 R2 / B2 / MinIO，与 WebDAV 共用快照与 HLC 合并契约）
     AppSettings.cs            应用级偏好持久化（settings.json：关闭缩托盘、通知、每日摘要、默认提醒、设备 ID、DPAPI 凭证、同步水位线、MCP 开关/端口与 DPAPI Token）
     McpServerService.cs       P3 主进程内嵌 `127.0.0.1` HTTP `/mcp`（默认端口 37092，Bearer Token 鉴权，UI 线程单一写入，14 个工具）
     McpStdioBridge.cs         P3 `DayNew.exe --mcp` 极薄 STDIO JSON-RPC 桥接（转发 stdin/stdout 到本地 HTTP `/mcp`）

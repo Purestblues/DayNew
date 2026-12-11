@@ -90,6 +90,7 @@ public sealed class MainViewModel : ObservableObject
     private bool _isGoalTreeEditorOpen;
     private bool _isGoalPickerOpen;
     private string _webDavPasswordCache = "";
+    private string _s3SecretCache = "";
     private DataTransferService.ImportPackagePreview? _pendingImportPackage;
     private string _pendingImportFileName = "";
     private string _pendingImportSummary = "";
@@ -507,6 +508,123 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    public string SyncProvider
+    {
+        get => Settings.SyncProvider;
+        set
+        {
+            var next = string.Equals(value, "s3", StringComparison.OrdinalIgnoreCase) ? "s3" : "webdav";
+            if (string.Equals(Settings.SyncProvider, next, StringComparison.OrdinalIgnoreCase)) return;
+            Settings.SyncProvider = next;
+            Settings.PeerEtags.Clear();
+            Settings.LastUploadedFingerprint = "";
+            Settings.Save();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsSyncProviderWebDav));
+            OnPropertyChanged(nameof(IsSyncProviderS3));
+            OnPropertyChanged(nameof(SyncProviderHintText));
+        }
+    }
+
+    public bool IsSyncProviderS3 => string.Equals(Settings.SyncProvider, "s3", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsSyncProviderWebDav => !IsSyncProviderS3;
+
+    public string SyncProviderHintText => IsSyncProviderS3
+        ? "兼容阿里云 OSS、Cloudflare R2、Backblaze B2 与 MinIO；Secret 经 Windows DPAPI 加密存于本机"
+        : "兼容坚果云 WebDAV；应用专属密码经 Windows DPAPI 加密存于本机";
+
+    public string S3Endpoint
+    {
+        get => Settings.S3Endpoint;
+        set
+        {
+            var next = value ?? "";
+            if (Settings.S3Endpoint == next) return;
+            Settings.S3Endpoint = next;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public string S3Bucket
+    {
+        get => Settings.S3Bucket;
+        set
+        {
+            var next = value ?? "";
+            if (Settings.S3Bucket == next) return;
+            Settings.S3Bucket = next;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public string S3Region
+    {
+        get => Settings.S3Region;
+        set
+        {
+            var next = value ?? "";
+            if (Settings.S3Region == next) return;
+            Settings.S3Region = next;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public string S3Prefix
+    {
+        get => Settings.S3Prefix;
+        set
+        {
+            var next = value ?? "";
+            if (Settings.S3Prefix == next) return;
+            Settings.S3Prefix = next;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public string S3AccessKeyId
+    {
+        get => Settings.S3AccessKeyId;
+        set
+        {
+            var next = value ?? "";
+            if (Settings.S3AccessKeyId == next) return;
+            Settings.S3AccessKeyId = next;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public string S3AccessKeySecret
+    {
+        get => _s3SecretCache;
+        set
+        {
+            var next = value ?? "";
+            if (_s3SecretCache == next) return;
+            _s3SecretCache = next;
+            Settings.SetS3AccessKeySecret(next);
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public bool S3ForcePathStyle
+    {
+        get => Settings.S3ForcePathStyle;
+        set
+        {
+            if (Settings.S3ForcePathStyle == value) return;
+            Settings.S3ForcePathStyle = value;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
     public bool IsWebDavBusy
     {
         get => _isWebDavBusy;
@@ -559,9 +677,7 @@ public sealed class MainViewModel : ObservableObject
     public async Task SyncWebDavNowAsync(bool silent = false)
     {
         if (IsWebDavBusy) return;
-        if (string.IsNullOrWhiteSpace(WebDavUrl) ||
-            string.IsNullOrWhiteSpace(WebDavUser) ||
-            string.IsNullOrEmpty(WebDavPassword))
+        if (!HasConfiguredSyncInputs())
         {
             if (!silent) ValidateWebDavInputs();
             return;
@@ -571,7 +687,9 @@ public sealed class MainViewModel : ObservableObject
         IsWebDavBusy = true;
         try
         {
-            var result = await WebDavService.SyncMultiDeviceAsync(_store, _file, _history, Settings);
+            var result = IsSyncProviderS3
+                ? await S3Service.SyncMultiDeviceAsync(_store, _file, _history, Settings)
+                : await WebDavService.SyncMultiDeviceAsync(_store, _file, _history, Settings);
             OnPropertyChanged(nameof(WebDavStatusText));
 
             if (result.StoreChanged)
@@ -787,15 +905,34 @@ public sealed class MainViewModel : ObservableObject
             """;
     }
 
+    private S3Service.S3Config BuildS3Config() => new(
+        S3Endpoint,
+        S3Bucket,
+        S3Region,
+        S3Prefix,
+        S3AccessKeyId,
+        S3AccessKeySecret,
+        S3ForcePathStyle);
+
+    private bool HasConfiguredSyncInputs()
+    {
+        if (IsSyncProviderS3)
+        {
+            return !string.IsNullOrWhiteSpace(S3Endpoint) &&
+                   !string.IsNullOrWhiteSpace(S3Bucket) &&
+                   !string.IsNullOrWhiteSpace(S3AccessKeyId) &&
+                   !string.IsNullOrEmpty(S3AccessKeySecret);
+        }
+
+        return !string.IsNullOrWhiteSpace(WebDavUrl) &&
+               !string.IsNullOrWhiteSpace(WebDavUser) &&
+               !string.IsNullOrEmpty(WebDavPassword);
+    }
+
     private void ScheduleAutoSync(int delaySeconds = 6)
     {
         if (_suppressAutoSyncSchedule || !Settings.AutoSyncEnabled) return;
-        if (string.IsNullOrWhiteSpace(WebDavUrl) ||
-            string.IsNullOrWhiteSpace(WebDavUser) ||
-            string.IsNullOrEmpty(WebDavPassword))
-        {
-            return;
-        }
+        if (!HasConfiguredSyncInputs()) return;
 
         _autoSyncTimer.Stop();
         _autoSyncTimer.Interval = TimeSpan.FromSeconds(Math.Max(1, delaySeconds));
@@ -810,7 +947,9 @@ public sealed class MainViewModel : ObservableObject
         IsWebDavBusy = true;
         try
         {
-            var (ok, message) = await WebDavService.TestConnectionAsync(WebDavUrl, WebDavUser, WebDavPassword);
+            var (ok, message) = IsSyncProviderS3
+                ? await S3Service.TestConnectionAsync(BuildS3Config())
+                : await WebDavService.TestConnectionAsync(WebDavUrl, WebDavUser, WebDavPassword);
             Notify(message, highlight: !ok);
         }
         catch (Exception ex)
@@ -831,8 +970,9 @@ public sealed class MainViewModel : ObservableObject
         IsWebDavBusy = true;
         try
         {
-            var backupAt = await WebDavService.UploadBackupZipAsync(
-                _store, _file, _history, WebDavUrl, WebDavUser, WebDavPassword);
+            var backupAt = IsSyncProviderS3
+                ? await S3Service.UploadBackupZipAsync(_store, _file, _history, BuildS3Config())
+                : await WebDavService.UploadBackupZipAsync(_store, _file, _history, WebDavUrl, WebDavUser, WebDavPassword);
             Settings.LastWebDavBackupAt = backupAt;
             Settings.Save();
             OnPropertyChanged(nameof(WebDavStatusText));
@@ -856,7 +996,9 @@ public sealed class MainViewModel : ObservableObject
         IsWebDavBusy = true;
         try
         {
-            var localZip = await WebDavService.DownloadBackupZipAsync(WebDavUrl, WebDavUser, WebDavPassword);
+            var localZip = IsSyncProviderS3
+                ? await S3Service.DownloadBackupZipAsync(BuildS3Config())
+                : await WebDavService.DownloadBackupZipAsync(WebDavUrl, WebDavUser, WebDavPassword);
             BeginImportData(localZip);
         }
         catch (Exception ex)
@@ -871,6 +1013,26 @@ public sealed class MainViewModel : ObservableObject
 
     private bool ValidateWebDavInputs()
     {
+        if (IsSyncProviderS3)
+        {
+            if (string.IsNullOrWhiteSpace(S3Endpoint))
+            {
+                Notify("请先填写 S3 Endpoint 地址", highlight: true);
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(S3Bucket))
+            {
+                Notify("请先填写 Bucket 存储桶名称", highlight: true);
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(S3AccessKeyId) || string.IsNullOrEmpty(S3AccessKeySecret))
+            {
+                Notify("请先填写 AccessKey ID 与 Secret", highlight: true);
+                return false;
+            }
+            return true;
+        }
+
         if (string.IsNullOrWhiteSpace(WebDavUrl))
         {
             Notify("请先填写 WebDAV 地址", highlight: true);
@@ -1191,7 +1353,7 @@ public sealed class MainViewModel : ObservableObject
         {
             // 空查询展示最常用的待办与活跃目标
             foreach (var task in _all
-                         .Where(t => !t.Done)
+                         .Where(t => !t.IsEnded)
                          .OrderBy(t => t.Due ?? DateTime.MaxValue)
                          .ThenBy(t => t.StartTime ?? TimeSpan.MaxValue)
                          .ThenBy(t => t.Order)
@@ -1221,7 +1383,7 @@ public sealed class MainViewModel : ObservableObject
                              string.Join(' ', t.Tags.Select(x => x.Name)),
                              string.Join(' ', t.Persons.Select(x => x.Name)),
                              string.Join(' ', t.Locations.Select(x => x.Name))))
-                         .OrderBy(t => t.Done)
+                         .OrderBy(t => t.IsEnded)
                          .ThenBy(t => t.Due ?? DateTime.MaxValue)
                          .ThenBy(t => t.StartTime ?? TimeSpan.MaxValue)
                          .Take(20))
@@ -1337,11 +1499,12 @@ public sealed class MainViewModel : ObservableObject
         return new SearchItemVM
         {
             Kind = SearchResultKind.Schedule,
-            KindBadge = task.Done ? "已完成" : "日程",
+            KindBadge = task.Done ? "已完成" : task.Failed ? "已失败" : "日程",
             Title = task.Title,
             Subtitle = string.Join(" · ", parts),
             AccentBrush = task.HasGoal ? task.PrimaryGoalColor : task.Tags.FirstOrDefault()?.Color,
             IsDone = task.Done,
+            IsFailed = task.Failed,
             Task = task
         };
     }
@@ -1537,7 +1700,7 @@ public sealed class MainViewModel : ObservableObject
 
         foreach (var t in _all)
         {
-            if (t.Done || t.Due is not { } d) continue;
+            if (t.IsEnded || t.Due is not { } d) continue;
             if (DeadlineRules.IsOverdue(d, t.DueTime)) overdueCount++;
             else if (d.Date == today) todayPending++;
         }
@@ -1548,7 +1711,7 @@ public sealed class MainViewModel : ObservableObject
     public bool CompleteTaskById(string taskId)
     {
         var task = _all.FirstOrDefault(t => t.Id == taskId);
-        if (task is null || task.Done) return false;
+        if (task is null || task.IsEnded) return false;
         ToggleDone(task);
         return true;
     }
@@ -1564,6 +1727,7 @@ public sealed class MainViewModel : ObservableObject
     {
         _hasActiveView = !deferUiBuild;
         _webDavPasswordCache = Settings.GetWebDavPassword();
+        _s3SecretCache = Settings.GetS3AccessKeySecret();
         _mcpPortText = Settings.McpPort.ToString();
         Editor = new ScheduleEditorVM(this);
         PresetManager = new PresetManagerVM(this);
@@ -1822,7 +1986,7 @@ public sealed class MainViewModel : ObservableObject
     {
         get
         {
-            var pending = _all.Count(t => !t.Done);
+            var pending = _all.Count(t => !t.IsEnded);
             var overdue = Lanes.First(l => l.Kind == LaneKind.Overdue).Items.Count;
             return overdue > 0
                 ? $"{pending} 条待办 · {overdue} 条逾期"
@@ -1876,11 +2040,11 @@ public sealed class MainViewModel : ObservableObject
         var today = DateTime.Today;
         var d = due.Date;
 
-        // 过去日期已完成的日程留作历史（视图时间轴与完成日志可见），不再混入「今天」
-        if (d < today) return t.Done ? null : LaneKind.Overdue;
+        // 过去日期已完结（已完成或已失败）的日程留作历史（视图时间轴可见），不再混入「今天」
+        if (d < today) return t.IsEnded ? null : LaneKind.Overdue;
         if (d == today)
         {
-            if (!t.Done && DeadlineRules.IsOverdue(d, t.DueTime))
+            if (!t.IsEnded && DeadlineRules.IsOverdue(d, t.DueTime))
                 return LaneKind.Overdue;
             return LaneKind.Today;
         }
@@ -2054,7 +2218,7 @@ public sealed class MainViewModel : ObservableObject
         var windowEnd = today.AddDays(2);
         foreach (var task in _all.OrderBy(t => t.Order))
         {
-            if (task.Done) continue;
+            if (task.IsEnded) continue;
             if (_eisenhowerNextThreeDaysOnly)
             {
                 if (!task.Due.HasValue) continue;
@@ -2098,7 +2262,7 @@ public sealed class MainViewModel : ObservableObject
 
         foreach (var task in _all.OrderBy(t => t.DueTime ?? TimeSpan.MaxValue).ThenBy(t => t.Order))
         {
-            if (task.Done || task.Due is not { } due || task.HasTime) continue;
+            if (task.IsEnded || task.Due is not { } due || task.HasTime) continue;
             GroupFor(due).Tasks.Add(task);
         }
 
@@ -2122,7 +2286,7 @@ public sealed class MainViewModel : ObservableObject
     private void RebuildFutureTasks()
     {
         FutureTasks.Clear();
-        foreach (var task in _all.Where(t => t.Due is null).OrderBy(t => t.Done).ThenBy(t => t.Order))
+        foreach (var task in _all.Where(t => t.Due is null).OrderBy(t => t.IsEnded).ThenBy(t => t.Order))
             FutureTasks.Add(task);
 
         OnPropertyChanged(nameof(FutureTaskCount));
@@ -2134,7 +2298,7 @@ public sealed class MainViewModel : ObservableObject
         var now = DateTime.Now.TimeOfDay;
 
         var candidates = _all
-            .Where(t => !t.Done && t.Due?.Date == today)
+            .Where(t => !t.IsEnded && t.Due?.Date == today)
             .OrderBy(t =>
             {
                 if (t.StartTime is { } s && t.EndTime is { } e && now >= s && now < e) return 0;
@@ -2261,7 +2425,37 @@ public sealed class MainViewModel : ObservableObject
 
         Rebuild();
         CommitUndoSnapshot(task.Done ? $"完成「{task.Title}」" : $"恢复待办「{task.Title}」", before, [new CompletionUndoEvent(task.Id, forDate, task.Done)]);
+        TaskTouched?.Invoke(task);
         Notify(task.Done ? $"已完成「{task.Title}」" : $"已恢复待办「{task.Title}」");
+    }
+
+    public void ToggleFailed(TaskVM task) => SetFailed(task, !task.Failed);
+
+    /// <summary>标记失败或恢复待办。重复日程标为失败时不推进到下一次。</summary>
+    public void SetFailed(TaskVM task, bool failed)
+    {
+        if (task.Failed == failed) return;
+
+        var before = BeginUndoSnapshot();
+        List<CompletionUndoEvent>? completionEvents = null;
+
+        if (failed && task.Done)
+        {
+            var forDate = task.Due?.Date;
+            task.Done = false;
+            _history.Append(task.Id, forDate, done: false);
+            completionEvents = [new CompletionUndoEvent(task.Id, forDate, false)];
+        }
+
+        task.Failed = failed;
+
+        Rebuild();
+        CommitUndoSnapshot(
+            failed ? $"标记失败「{task.Title}」" : $"恢复待办「{task.Title}」",
+            before,
+            completionEvents);
+        TaskTouched?.Invoke(task);
+        Notify(failed ? $"已标记失败「{task.Title}」" : $"已恢复待办「{task.Title}」");
     }
 
     public void Delete(TaskVM task)
@@ -2851,6 +3045,7 @@ public sealed class MainViewModel : ObservableObject
     private int _tickStepMinutes = 30;
     private int _currentMinutes = DateTime.Now.Hour * 60 + DateTime.Now.Minute;
     private DateTime _timelineBuiltDate = DateTime.Today;
+    private bool _isTimelineZooming;
 
     public ObservableCollection<TimelineDayVM> TimelineDays { get; } = new();
 
@@ -2920,7 +3115,7 @@ public sealed class MainViewModel : ObservableObject
         var parts = new List<string>();
         foreach (var t in _all)
         {
-            if (!t.Done && t.Due?.Date == today && t.DueTime is { } dt && now.TimeOfDay >= dt)
+            if (!t.IsEnded && t.Due?.Date == today && t.DueTime is { } dt && now.TimeOfDay >= dt)
                 parts.Add("T:" + t.Id);
         }
         foreach (var g in Goals)
@@ -2972,6 +3167,16 @@ public sealed class MainViewModel : ObservableObject
     {
         if (index < 0 || index >= Zooms.Length) return;
         SetPxPerHour(Zooms[index].PxPerHour);
+    }
+
+    public void BeginSmoothZoom() => _isTimelineZooming = true;
+
+    public void EndSmoothZoom()
+    {
+        _isTimelineZooming = false;
+        foreach (var day in TimelineDays)
+            foreach (var block in day.Blocks)
+                block.CommitDeferredLayout();
     }
 
     /// <summary>连续缩放 24h 纵轴，并按当前像素密度自动切换刻度粒度与档位高亮（不重建视图树）。</summary>
@@ -3105,15 +3310,16 @@ public sealed class MainViewModel : ObservableObject
 
         foreach (var day in TimelineDays)
         {
-            day.GridBrush = GridBrush;
             foreach (var block in day.Blocks)
             {
                 var startMin = block.Task.StartTime?.TotalMinutes ?? 0;
                 var endMin = block.Task.EndTime?.TotalMinutes ?? startMin + 30;
                 if (endMin <= startMin) endMin = startMin + 30;
 
-                block.Top = startMin / 60.0 * pxPerHour;
-                block.Height = Math.Max(22, (endMin - startMin) / 60.0 * pxPerHour);
+                block.SetGeometry(
+                    startMin / 60.0 * pxPerHour,
+                    Math.Max(22, (endMin - startMin) / 60.0 * pxPerHour),
+                    deferLayout: _isTimelineZooming);
             }
 
             LayoutOverlaps(day.Blocks);
@@ -3317,6 +3523,15 @@ public sealed class MainViewModel : ObservableObject
             {
                 end = Math.Max(end, blocks[j].Top + blocks[j].Height);
                 j++;
+            }
+
+            if (j == i + 1)
+            {
+                var single = blocks[i];
+                single.Left = padLeft;
+                single.Width = Math.Max(24, usable - gap);
+                i = j;
+                continue;
             }
 
             var cluster = blocks.Skip(i).Take(j - i).ToList();
@@ -3637,9 +3852,13 @@ public sealed class MainViewModel : ObservableObject
 
         var isNew = Editor.Task is null;
         var markDone = Editor.MarkDoneOnSave;
+        var targetStatus = markDone ? 1 : Editor.Status;
         TaskVM task = null!;
         var before = BeginUndoSnapshot();
         task = Editor.Task ?? _store.AddSchedule();
+
+        var prevDone = !isNew && task.Done;
+        var prevDue = task.Due?.Date;
 
         task.Title = title;
         task.Note = Editor.Note ?? "";
@@ -3671,8 +3890,37 @@ public sealed class MainViewModel : ObservableObject
             task.EndTime = TimeSpan.FromMinutes(free + duration);
         }
 
-        if (markDone)
+        List<CompletionUndoEvent>? completionEvents = null;
+        if (targetStatus == 1)
+        {
             task.Done = true;
+            if (!prevDone)
+            {
+                var recordedDate = task.Due?.Date;
+                _history.Append(task.Id, recordedDate, done: true);
+                completionEvents = [new CompletionUndoEvent(task.Id, recordedDate, true)];
+            }
+        }
+        else if (targetStatus == 2)
+        {
+            if (prevDone)
+            {
+                task.Done = false;
+                _history.Append(task.Id, prevDue, done: false);
+                completionEvents = [new CompletionUndoEvent(task.Id, prevDue, false)];
+            }
+            task.Failed = true;
+        }
+        else
+        {
+            if (prevDone)
+            {
+                task.Done = false;
+                _history.Append(task.Id, prevDue, done: false);
+                completionEvents = [new CompletionUndoEvent(task.Id, prevDue, false)];
+            }
+            task.Failed = false;
+        }
 
         task.Tags.Clear();
         foreach (var tag in ResolveSelectedTags(Editor.SelectedTagPicks)) task.Tags.Add(tag);
@@ -3683,15 +3931,16 @@ public sealed class MainViewModel : ObservableObject
         task.Locations.Clear();
         foreach (var location in ResolveSelectedLocations(Editor.SelectedLocationPicks)) task.Locations.Add(location);
 
-        if (markDone)
-            _history.Append(task.Id, task.Due?.Date, done: true);
-
         IsEditorOpen = false;
         Rebuild();
-        CommitUndoSnapshot(
-            markDone ? $"记录并完成「{title}」" : isNew ? $"新建「{title}」" : $"编辑「{title}」",
-            before,
-            markDone ? [new CompletionUndoEvent(task.Id, task.Due?.Date, true)] : null);
+        var undoDesc = markDone
+            ? $"记录并完成「{title}」"
+            : isNew
+                ? $"新建「{title}」"
+                : targetStatus == 2 && Editor.Task is not null
+                    ? $"编辑「{title}」"
+                    : $"编辑「{title}」";
+        CommitUndoSnapshot(undoDesc, before, completionEvents);
         TaskTouched?.Invoke(task);
 
         if (Editor.HasDue && Editor.HasTime && free != start)

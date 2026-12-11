@@ -31,6 +31,7 @@ import com.daynew.app.R
 import com.daynew.app.data.LaneKind
 import com.daynew.app.data.LaneRules
 import com.daynew.app.share.ShareToDayNewActivity
+import com.daynew.sync.isEnded
 import java.time.LocalDateTime
 
 class QuickCaptureGlanceWidget : GlanceAppWidget() {
@@ -39,7 +40,7 @@ class QuickCaptureGlanceWidget : GlanceAppWidget() {
         val now = LocalDateTime.now()
         val schedules = app?.repository?.currentStore()?.schedules.orEmpty()
         val pendingToday = schedules.count { item ->
-            !item.del && !item.done &&
+            !item.del && !item.isEnded &&
                 (LaneRules.laneFor(item, now) == LaneKind.TODAY || LaneRules.laneFor(item, now) == LaneKind.OVERDUE)
         }
 

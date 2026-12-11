@@ -300,6 +300,27 @@ public sealed class ScheduleEditorVM : ObservableObject
         private set => Set(ref _markDoneOnSave, value);
     }
 
+    /// <summary>编辑态日程状态：0=待办，1=已完成，2=已失败。</summary>
+    private int _status;
+    public int Status
+    {
+        get => _status;
+        set
+        {
+            var normalized = value is 1 or 2 ? value : 0;
+            if (!Set(ref _status, normalized)) return;
+            OnPropertyChanged(nameof(IsStatusPending));
+            OnPropertyChanged(nameof(IsStatusDone));
+            OnPropertyChanged(nameof(IsStatusFailed));
+        }
+    }
+
+    public bool IsStatusPending => _status == 0;
+    public bool IsStatusDone => _status == 1;
+    public bool IsStatusFailed => _status == 2;
+
+    public void SetStatus(int status) => Status = status;
+
     public string Header => MarkDoneOnSave
         ? "记录专注成果"
         : IsNew
@@ -599,6 +620,7 @@ public sealed class ScheduleEditorVM : ObservableObject
     {
         ResetCommonNew();
         _markDoneOnSave = true;
+        _status = 1;
         _title = (title ?? "").Trim();
         _remind = "";
         _hasDue = true;
@@ -618,6 +640,7 @@ public sealed class ScheduleEditorVM : ObservableObject
     {
         Task = null;
         _markDoneOnSave = false;
+        _status = 0;
         _title = "";
         _note = "";
         _remind = RemindRules.Normalize(_owner.Settings.DefaultRemind);
@@ -635,6 +658,7 @@ public sealed class ScheduleEditorVM : ObservableObject
     {
         Task = task;
         _markDoneOnSave = false;
+        _status = task.Failed ? 2 : (task.Done ? 1 : 0);
         _title = task.Title;
         _note = task.Note;
         _remind = RemindRules.Normalize(task.Remind);
@@ -781,6 +805,10 @@ public sealed class ScheduleEditorVM : ObservableObject
         OnPropertyChanged(nameof(IsNew));
         OnPropertyChanged(nameof(IsEditing));
         OnPropertyChanged(nameof(MarkDoneOnSave));
+        OnPropertyChanged(nameof(Status));
+        OnPropertyChanged(nameof(IsStatusPending));
+        OnPropertyChanged(nameof(IsStatusDone));
+        OnPropertyChanged(nameof(IsStatusFailed));
         OnPropertyChanged(nameof(Header));
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(Note));

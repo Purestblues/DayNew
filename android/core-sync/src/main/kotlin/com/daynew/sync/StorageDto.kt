@@ -119,6 +119,7 @@ data class ScheduleDto(
     val repeat: String = "",
     val remind: String = "",
     val done: Boolean = false,
+    val failed: Boolean = false,
     val urgent: Boolean = false,
     val important: Boolean = false,
     val goalId: String? = null,
@@ -168,3 +169,6 @@ data class DeviceSnapshotDto(
     val store: StoreDto = StoreDto(),
     val completions: List<CompletionEntry> = emptyList(),
 )
+
+val ScheduleDto.isEnded: Boolean
+    get() = done || failed

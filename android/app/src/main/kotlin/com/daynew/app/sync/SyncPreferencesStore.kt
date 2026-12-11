@@ -13,9 +13,17 @@ import java.nio.file.StandardCopyOption
 
 @Serializable
 data class SyncConfigDto(
+    val syncProvider: String = "webdav",
     val serverUrl: String = "",
     val username: String = "",
     val encryptedPassword: String = "",
+    val s3Endpoint: String = "https://s3.oss-cn-hangzhou.aliyuncs.com",
+    val s3Bucket: String = "",
+    val s3Region: String = "",
+    val s3Prefix: String = "DayNew/",
+    val s3AccessKeyId: String = "",
+    val s3EncryptedSecret: String = "",
+    val s3ForcePathStyle: Boolean = false,
     val autoSyncEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
     val peerEtags: Map<String, String> = emptyMap(),
@@ -27,9 +35,17 @@ data class SyncConfigDto(
 )
 
 data class SyncStatusUi(
+    val syncProvider: String = "webdav",
     val serverUrl: String = "",
     val username: String = "",
     val hasSavedPassword: Boolean = false,
+    val s3Endpoint: String = "https://s3.oss-cn-hangzhou.aliyuncs.com",
+    val s3Bucket: String = "",
+    val s3Region: String = "",
+    val s3Prefix: String = "DayNew/",
+    val s3AccessKeyId: String = "",
+    val hasSavedS3Secret: Boolean = false,
+    val s3ForcePathStyle: Boolean = false,
     val isConfigured: Boolean = false,
     val autoSyncEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
@@ -62,8 +78,12 @@ class SyncPreferencesStore(private val dataDir: File) {
         KeystoreCrypto.decrypt(config.encryptedPassword)
     }
 
+    fun readDecryptedS3Secret(): String = synchronized(lock) {
+        KeystoreCrypto.decrypt(config.s3EncryptedSecret)
+    }
+
     fun isConfigured(): Boolean = synchronized(lock) {
-        config.serverUrl.isNotBlank() && config.username.isNotBlank() && config.encryptedPassword.isNotBlank()
+        isConfigReady(config)
     }
 
     fun updateConfig(transform: (SyncConfigDto) -> SyncConfigDto): SyncConfigDto = synchronized(lock) {
@@ -79,18 +99,43 @@ class SyncPreferencesStore(private val dataDir: File) {
         _statusFlow.value = toStatusUi(config, syncing)
     }
 
-    private fun toStatusUi(cfg: SyncConfigDto, isSyncingNow: Boolean): SyncStatusUi = SyncStatusUi(
-        serverUrl = cfg.serverUrl,
-        username = cfg.username,
-        hasSavedPassword = cfg.encryptedPassword.isNotBlank(),
-        isConfigured = cfg.serverUrl.isNotBlank() && cfg.username.isNotBlank() && cfg.encryptedPassword.isNotBlank(),
-        autoSyncEnabled = cfg.autoSyncEnabled,
-        notificationsEnabled = cfg.notificationsEnabled,
-        isSyncing = isSyncingNow,
-        lastSyncAt = cfg.lastSyncAt,
-        lastSyncSummary = cfg.lastSyncSummary,
-        lastSyncError = cfg.lastSyncError,
-    )
+    private fun toStatusUi(cfg: SyncConfigDto, isSyncingNow: Boolean): SyncStatusUi {
+        val provider = if (cfg.syncProvider.equals("s3", ignoreCase = true)) "s3" else "webdav"
+        return SyncStatusUi(
+            syncProvider = provider,
+            serverUrl = cfg.serverUrl,
+            username = cfg.username,
+            hasSavedPassword = cfg.encryptedPassword.isNotBlank(),
+            s3Endpoint = cfg.s3Endpoint.ifBlank { "https://s3.oss-cn-hangzhou.aliyuncs.com" },
+            s3Bucket = cfg.s3Bucket,
+            s3Region = cfg.s3Region,
+            s3Prefix = cfg.s3Prefix,
+            s3AccessKeyId = cfg.s3AccessKeyId,
+            hasSavedS3Secret = cfg.s3EncryptedSecret.isNotBlank(),
+            s3ForcePathStyle = cfg.s3ForcePathStyle,
+            isConfigured = isConfigReady(cfg),
+            autoSyncEnabled = cfg.autoSyncEnabled,
+            notificationsEnabled = cfg.notificationsEnabled,
+            isSyncing = isSyncingNow,
+            lastSyncAt = cfg.lastSyncAt,
+            lastSyncSummary = cfg.lastSyncSummary,
+            lastSyncError = cfg.lastSyncError,
+        )
+    }
+
+    companion object {
+        fun isConfigReady(cfg: SyncConfigDto): Boolean =
+            if (cfg.syncProvider.equals("s3", ignoreCase = true)) {
+                cfg.s3Endpoint.isNotBlank() &&
+                    cfg.s3Bucket.isNotBlank() &&
+                    cfg.s3AccessKeyId.isNotBlank() &&
+                    cfg.s3EncryptedSecret.isNotBlank()
+            } else {
+                cfg.serverUrl.isNotBlank() &&
+                    cfg.username.isNotBlank() &&
+                    cfg.encryptedPassword.isNotBlank()
+            }
+    }
 
     private fun readFromDisk(): SyncConfigDto {
         if (!prefsFile.exists()) return SyncConfigDto()

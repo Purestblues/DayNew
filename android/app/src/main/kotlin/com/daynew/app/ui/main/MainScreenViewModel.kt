@@ -34,6 +34,7 @@ import com.daynew.sync.RepeatRules
 import com.daynew.sync.ScheduleDto
 import com.daynew.sync.StoreDto
 import com.daynew.sync.TagDto
+import com.daynew.sync.isEnded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -401,6 +402,11 @@ class MainScreenViewModel(
         msg?.let(::showToast)
     }
 
+    fun setScheduleFailed(scheduleId: String, failed: Boolean) {
+        val msg = repository.setFailed(scheduleId, failed, nowProvider())
+        msg?.let(::showToast)
+    }
+
     fun openCreateSheet(lane: LaneKind = controlsFlow.value.lane) {
         val date = LaneRules.dueForLane(lane, nowProvider().toLocalDate())
         controlsFlow.update {
@@ -505,6 +511,11 @@ class MainScreenViewModel(
                     tagIds = item.tagIds,
                     personIds = item.personIds,
                     locationIds = item.locationIds,
+                    status = when {
+                        item.failed -> 2
+                        item.done -> 1
+                        else -> 0
+                    },
                 )
             )
         }
@@ -525,9 +536,6 @@ class MainScreenViewModel(
         val draft = controlsFlow.value.draft ?: return
         val now = nowProvider()
         val saved = repository.upsertSchedule(draft, now)
-        if (draft.markDoneOnSave && !saved.done) {
-            repository.toggleDone(saved.id, now)
-        }
         val nextLane = LaneRules.laneFor(saved, now)
         val savedDate = DeadlineRules.parseDue(saved.due).date
         controlsFlow.update { state ->
@@ -777,6 +785,10 @@ class MainScreenViewModel(
         }
     }
 
+    fun setSyncProvider(provider: String) {
+        syncCoordinator?.setSyncProvider(provider)
+    }
+
     fun testWebDavConnection(url: String, username: String, password: String) {
         val coordinator = syncCoordinator ?: return
         viewModelScope.launch {
@@ -785,10 +797,58 @@ class MainScreenViewModel(
         }
     }
 
+    fun testS3Connection(
+        endpoint: String,
+        bucket: String,
+        region: String,
+        prefix: String,
+        accessKeyId: String,
+        secret: String,
+        forcePathStyle: Boolean,
+    ) {
+        val coordinator = syncCoordinator ?: return
+        viewModelScope.launch {
+            val result = coordinator.testS3Connection(
+                endpoint = endpoint,
+                bucket = bucket,
+                region = region,
+                prefix = prefix,
+                accessKeyId = accessKeyId,
+                secretInput = secret,
+                forcePathStyle = forcePathStyle,
+            )
+            showToast(result.message)
+        }
+    }
+
     fun saveWebDavConfig(url: String, username: String, password: String, autoSync: Boolean) {
         val coordinator = syncCoordinator ?: return
         coordinator.saveConfig(url, username, password, autoSync)
         showToast("已保存 WebDAV 同步配置")
+    }
+
+    fun saveS3Config(
+        endpoint: String,
+        bucket: String,
+        region: String,
+        prefix: String,
+        accessKeyId: String,
+        secret: String,
+        forcePathStyle: Boolean,
+        autoSync: Boolean,
+    ) {
+        val coordinator = syncCoordinator ?: return
+        coordinator.saveS3Config(
+            endpoint = endpoint,
+            bucket = bucket,
+            region = region,
+            prefix = prefix,
+            accessKeyId = accessKeyId,
+            secretInput = secret,
+            forcePathStyle = forcePathStyle,
+            autoSyncEnabled = autoSync,
+        )
+        showToast("已保存 S3 同步配置")
     }
 
     fun setAutoSyncEnabled(enabled: Boolean) {
@@ -940,12 +1000,12 @@ class MainScreenViewModel(
                 futureList += card
             }
 
-            if (!item.done && parsedDueDate != null && item.start.isNullOrBlank()) {
+            if (!item.isEnded && parsedDueDate != null && item.start.isNullOrBlank()) {
                 deadlineScheduleGroups.getOrPut(parsedDueDate) { mutableListOf() }.add(card)
             }
 
             val eisenhowerWindowEnd = today.plusDays(2)
-            val matchesEisenhowerScope = !item.done && (
+            val matchesEisenhowerScope = !item.isEnded && (
                 !controls.eisenhowerNextThreeDaysOnly ||
                     (parsedDueDate != null && !parsedDueDate.isBefore(today) && !parsedDueDate.isAfter(eisenhowerWindowEnd))
                 )
@@ -1005,7 +1065,7 @@ class MainScreenViewModel(
                 )
             }
             val dayAllDay = timelineAllDayByDate[date].orEmpty().sortedWith(
-                compareBy<ScheduleCardUi> { it.dto.done }.thenBy { it.dto.order }.thenBy { it.id }
+                compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id }
             )
             DayTimelineUi(blocks = dayBlocks, allDaySchedules = dayAllDay)
         }
@@ -1028,7 +1088,7 @@ class MainScreenViewModel(
 
         val sortedLanes = laneBuckets.mapValues { (_, list) ->
             list.sortedWith(
-                compareBy<ScheduleCardUi> { it.dto.done }
+                compareBy<ScheduleCardUi> { it.dto.isEnded }
                     .thenBy { card ->
                         DeadlineRules.tryParseClock(card.dto.start)?.let { it.hour * 60 + it.minute }
                             ?: Int.MAX_VALUE
@@ -1037,15 +1097,15 @@ class MainScreenViewModel(
                     .thenBy { it.id }
             )
         }
-        val pendingCounts = sortedLanes.mapValues { (_, list) -> list.count { !it.dto.done } }
+        val pendingCounts = sortedLanes.mapValues { (_, list) -> list.count { !it.dto.isEnded } }
 
         val sortedFuture = futureList.sortedWith(
-            compareBy<ScheduleCardUi> { it.dto.done }.thenBy { it.dto.order }.thenBy { it.id }
+            compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id }
         )
 
         val eisenhowerBuckets = EisenhowerKind.entries.map { kind ->
             val list = eisenhowerMap.getValue(kind).sortedWith(
-                compareBy<ScheduleCardUi> { it.dto.done }
+                compareBy<ScheduleCardUi> { it.dto.isEnded }
                     .thenBy { it.dto.due ?: "9999-12-31" }
                     .thenBy { it.dto.order }
                     .thenBy { it.id }
@@ -1063,7 +1123,7 @@ class MainScreenViewModel(
                 .asSequence()
                 .filter { tag.id in it.tagIds }
                 .mapNotNull { cardById[it.id] }
-                .sortedWith(compareBy<ScheduleCardUi> { it.dto.done }.thenBy { it.dto.order }.thenBy { it.id })
+                .sortedWith(compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id })
                 .toList()
             TagGroupUi(tag = tag, schedules = linked)
         }
@@ -1073,7 +1133,7 @@ class MainScreenViewModel(
                 .asSequence()
                 .filter { person.id in it.personIds }
                 .mapNotNull { cardById[it.id] }
-                .sortedWith(compareBy<ScheduleCardUi> { it.dto.done }.thenBy { it.dto.order }.thenBy { it.id })
+                .sortedWith(compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id })
                 .toList()
             PersonGroupUi(person = person, schedules = linked)
         }
@@ -1083,7 +1143,7 @@ class MainScreenViewModel(
                 .asSequence()
                 .filter { location.id in it.locationIds }
                 .mapNotNull { cardById[it.id] }
-                .sortedWith(compareBy<ScheduleCardUi> { it.dto.done }.thenBy { it.dto.order }.thenBy { it.id })
+                .sortedWith(compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id })
                 .toList()
             LocationGroupUi(location = location, schedules = linked)
         }
@@ -1097,7 +1157,7 @@ class MainScreenViewModel(
                     primary || byRef
                 }
                 .mapNotNull { cardById[it.id] }
-                .sortedWith(compareBy<ScheduleCardUi> { it.dto.done }.thenBy { it.dto.order }.thenBy { it.id })
+                .sortedWith(compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id })
                 .toList()
             GoalProgressUi(
                 goal = goal,
@@ -1109,7 +1169,7 @@ class MainScreenViewModel(
 
         val focusCandidateCards = activeSchedules
             .asSequence()
-            .filter { !it.done && DeadlineRules.parseDue(it.due).date == today }
+            .filter { !it.isEnded && DeadlineRules.parseDue(it.due).date == today }
             .sortedWith(
                 compareBy<ScheduleDto> { it.start.isNullOrBlank() }
                     .thenBy { it.start ?: "99:99" }
@@ -1119,7 +1179,7 @@ class MainScreenViewModel(
             .toList()
 
         return DayNewUiState(
-            focusTasks = activeSchedules.filter { !it.done }.sortedWith(compareBy({ it.due ?: "9999" }, { it.order })),
+            focusTasks = activeSchedules.filter { !it.isEnded }.sortedWith(compareBy({ it.due ?: "9999" }, { it.order })),
             focusCandidateCards = focusCandidateCards,
             selectedPage = controls.page,
             selectedTagSection = controls.tagSection,

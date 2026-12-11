@@ -56,7 +56,16 @@ class LocalStoreFile(val dataDir: File) {
         return try {
             val raw = dataFile.readText(StandardCharsets.UTF_8)
             val dto = DayNewJson.decodeFromString(StoreDto.serializer(), raw)
-            StoreLoadResult.Loaded(dto)
+            val normalized = if (dto.schedules.any { it.done && it.failed }) {
+                dto.copy(
+                    schedules = dto.schedules.map { s ->
+                        if (s.done && s.failed) s.copy(done = false) else s
+                    }
+                )
+            } else {
+                dto
+            }
+            StoreLoadResult.Loaded(normalized)
         } catch (ex: Exception) {
             quarantineCorruptedFile(ex)
             StoreLoadResult.Quarantined(ex.message ?: ex.javaClass.simpleName)

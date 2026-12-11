@@ -1,6 +1,7 @@
 package com.daynew.app.focus
 
 import com.daynew.sync.ScheduleDto
+import com.daynew.sync.isEnded
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -8,7 +9,7 @@ import java.util.Locale
 
 @Serializable
 data class FocusOccurrence(val id: String, val due: String?, val start: String?) {
-    fun matches(task: ScheduleDto?): Boolean = task != null && !task.del && !task.done &&
+    fun matches(task: ScheduleDto?): Boolean = task != null && !task.del && !task.isEnded &&
         task.id == id && task.due == due && task.start == start
 }
 

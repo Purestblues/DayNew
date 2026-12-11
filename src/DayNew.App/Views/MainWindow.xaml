@@ -85,6 +85,7 @@
                     <ContextMenu>
                         <MenuItem Header="开始专注" Click="MenuStartFocus_Click"/>
                         <MenuItem Header="标记完成 / 取消" Click="MenuToggleDone_Click"/>
+                        <MenuItem Header="标记失败 / 恢复待办" Click="MenuToggleFailed_Click"/>
                         <MenuItem Header="移到今天" Click="MenuMoveToday_Click"/>
                         <MenuItem Header="移到明天" Click="MenuMoveTomorrow_Click"/>
                         <MenuItem Header="移到未来事项" Click="MenuMoveFuture_Click"/>
@@ -126,15 +127,25 @@
                             <Grid x:Name="metaRow" Margin="0,1,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="remindBell" Grid.Column="0" Text="&#xEA8F;"
+                                <Border x:Name="failedBadge" Grid.Column="0"
+                                        Background="{DynamicResource DangerTint}"
+                                        CornerRadius="3" Padding="4,0" Margin="0,0,5,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding Failed, Converter={StaticResource BoolToVisible}}">
+                                    <TextBlock Text="失败" FontSize="10" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Danger}"
+                                               VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock x:Name="remindBell" Grid.Column="1" Text="&#xEA8F;"
                                            FontFamily="{StaticResource IconFont}" FontSize="10.5"
                                            Foreground="{DynamicResource TextTertiary}"
                                            VerticalAlignment="Center" Margin="0,0,5,0"
                                            ToolTip="{Binding RemindTooltip}"
                                            Visibility="{Binding ShowRemindBell, Converter={StaticResource BoolToVisible}}"/>
-                                <TextBlock x:Name="metaText" Grid.Column="1" Text="{Binding MetaText}"
+                                <TextBlock x:Name="metaText" Grid.Column="2" Text="{Binding MetaText}"
                                            Style="{StaticResource Caption}"
                                            VerticalAlignment="Center"/>
                             </Grid>
@@ -405,10 +416,18 @@
                         </StackPanel>
                     </Grid>
 
-                    <TextBlock Grid.Column="2" Text="&#x22EE;&#x22EE;"
-                               FontSize="9" Margin="6,1,0,0"
-                               VerticalAlignment="Top"
-                               Foreground="{DynamicResource TextDisabled}"/>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                        <Button Style="{StaticResource GhostButton}"
+                                Content="失败" FontSize="11" Padding="6,2" Margin="4,-2,0,0"
+                                Foreground="{DynamicResource Danger}"
+                                ToolTip="标为失败，退出逾期"
+                                Visibility="{Binding DataContext.IsOverduePage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisible}}"
+                                Click="OverdueFail_Click"/>
+                        <TextBlock Text="&#x22EE;&#x22EE;"
+                                   FontSize="9" Margin="6,1,0,0"
+                                   VerticalAlignment="Top"
+                                   Foreground="{DynamicResource TextDisabled}"/>
+                    </StackPanel>
                 </Grid>
             </Border>
 
@@ -440,8 +459,19 @@
                     </MultiDataTrigger.Conditions>
                     <Setter TargetName="card" Property="Opacity" Value="0.5"/>
                 </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Failed}" Value="True"/>
+                        <Condition Binding="{Binding IsExpanded}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="card" Property="Opacity" Value="0.65"/>
+                </MultiDataTrigger>
                 <DataTrigger Binding="{Binding Done}" Value="True">
                     <Setter TargetName="titleText" Property="TextDecorations" Value="Strikethrough"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Failed}" Value="True">
+                    <Setter TargetName="titleText" Property="TextDecorations" Value="Strikethrough"/>
+                    <Setter TargetName="titleText" Property="Foreground" Value="{DynamicResource TextTertiary}"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding MetaText}" Value="">
                     <Setter TargetName="metaText" Property="Visibility" Value="Collapsed"/>
@@ -450,6 +480,7 @@
                     <MultiDataTrigger.Conditions>
                         <Condition Binding="{Binding MetaText}" Value=""/>
                         <Condition Binding="{Binding ShowRemindBell}" Value="False"/>
+                        <Condition Binding="{Binding Failed}" Value="False"/>
                     </MultiDataTrigger.Conditions>
                     <Setter TargetName="metaRow" Property="Visibility" Value="Collapsed"/>
                 </MultiDataTrigger>
@@ -652,7 +683,7 @@
                                       HorizontalScrollBarVisibility="Auto"
                                       VerticalScrollBarVisibility="Auto"
                                       ScrollChanged="BodyScroll_ScrollChanged">
-                            <Grid Width="{Binding TimelineWidth}" Height="{Binding GridHeight}">
+                            <Grid Width="{Binding TimelineWidth}" Height="{Binding GridHeight}" Background="{Binding GridBrush}">
                                 <ItemsControl x:Name="DaysHost" ItemsSource="{Binding TimelineDays}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -661,7 +692,7 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:TimelineDayVM}">
-                                            <Border Width="160" Background="{Binding GridBrush}"
+                                            <Border Width="160" Background="Transparent"
                                                     BorderBrush="{DynamicResource BorderSubtle}"
                                                     BorderThickness="0,0,1,0">
                                                 <Grid>
@@ -696,6 +727,7 @@
                                                                             <MenuItem Header="开始专注" Click="MenuStartFocusBlock_Click"/>
                                                                             <MenuItem Header="编辑日程" Click="MenuEditBlock_Click"/>
                                                                             <MenuItem Header="标记完成 / 取消" Click="MenuToggleDoneBlock_Click"/>
+                                                                            <MenuItem Header="标记失败 / 恢复待办" Click="MenuToggleFailedBlock_Click"/>
                                                                         </ContextMenu>
                                                                     </Border.ContextMenu>
                                                                     <Grid>
@@ -776,96 +808,110 @@
                                                                                            Typography.NumeralAlignment="Tabular"/>
                                                                             </StackPanel>
                                                                         </Grid>
-                                                                        <Grid x:Name="blkContent" Grid.Column="1" Margin="6,3">
-                                                                            <Grid.ColumnDefinitions>
-                                                                                <ColumnDefinition Width="*"/>
-                                                                                <ColumnDefinition Width="Auto"/>
-                                                                            </Grid.ColumnDefinitions>
+                                                                        <StackPanel x:Name="blkContent" Grid.Column="1" Margin="6,4" VerticalAlignment="Top">
+                                                                            <TextBlock x:Name="blkTitle" Text="{Binding Title}"
+                                                                                       FontSize="12" FontWeight="SemiBold"
+                                                                                       LineHeight="16" LineStackingStrategy="BlockLineHeight"
+                                                                                       TextTrimming="CharacterEllipsis"
+                                                                                       TextWrapping="NoWrap"
+                                                                                       Foreground="{DynamicResource TextPrimary}"/>
 
-                                                                            <StackPanel Grid.Column="0" VerticalAlignment="Top">
-                                                                                <TextBlock x:Name="blkTitle" Text="{Binding Title}"
-                                                                                           FontSize="12" FontWeight="SemiBold"
-                                                                                           TextTrimming="CharacterEllipsis"
-                                                                                           Foreground="{DynamicResource TextPrimary}"/>
-                                                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                                                    <TextBlock x:Name="blkTime" Text="{Binding TimeText}" FontSize="10.5" FontWeight="Medium"
-                                                                                               Foreground="{DynamicResource TextTertiary}"
-                                                                                               VerticalAlignment="Center"
-                                                                                               Typography.NumeralAlignment="Tabular"/>
-                                                                                    <TextBlock Text="&#xEA8F;"
-                                                                                               FontFamily="{StaticResource IconFont}" FontSize="9.5"
-                                                                                               Foreground="{DynamicResource TextTertiary}"
-                                                                                               VerticalAlignment="Center" Margin="4,0,0,0"
-                                                                                               ToolTip="{Binding Task.RemindTooltip}"
-                                                                                               Visibility="{Binding Task.ShowRemindBell, Converter={StaticResource BoolToVisible}}"/>
-                                                                                </StackPanel>
+                                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                                                                        Margin="0,1,0,0">
+                                                                                <TextBlock x:Name="blkTime" Text="{Binding TimeText}"
+                                                                                           FontSize="10.5" FontWeight="Medium"
+                                                                                           LineHeight="14" LineStackingStrategy="BlockLineHeight"
+                                                                                           Foreground="{DynamicResource TextTertiary}"
+                                                                                           VerticalAlignment="Center"
+                                                                                           Typography.NumeralAlignment="Tabular"/>
+                                                                                <TextBlock Text="&#xEA8F;"
+                                                                                           FontFamily="{StaticResource IconFont}" FontSize="9.5"
+                                                                                           Foreground="{DynamicResource TextTertiary}"
+                                                                                           VerticalAlignment="Center" Margin="4,0,0,0"
+                                                                                           ToolTip="{Binding Task.RemindTooltip}"
+                                                                                           Visibility="{Binding Task.ShowRemindBell, Converter={StaticResource BoolToVisible}}"/>
                                                                             </StackPanel>
 
-                                                                            <!-- 右侧：所属标签 + 目标。和标题/时间左右并排，短块也能完整展示 -->
-                                                                            <StackPanel x:Name="blkMeta" Grid.Column="1"
-                                                                                        MaxWidth="82" Margin="6,1,0,0"
-                                                                                        VerticalAlignment="Top" HorizontalAlignment="Right"
-                                                                                        Visibility="{Binding HasSideMeta, Converter={StaticResource BoolToVisible}}">
-                                                                                <ItemsControl ItemsSource="{Binding Task.Tags}" HorizontalAlignment="Right">
+                                                                            <WrapPanel Orientation="Horizontal" Margin="0,3,0,0"
+                                                                                       Visibility="{Binding ShowTagsAndGoals, Converter={StaticResource BoolToVisible}}">
+                                                                                <ItemsControl ItemsSource="{Binding Task.Tags}" VerticalAlignment="Center">
                                                                                     <ItemsControl.ItemsPanel>
                                                                                         <ItemsPanelTemplate>
-                                                                                            <WrapPanel HorizontalAlignment="Right"/>
+                                                                                            <WrapPanel Orientation="Horizontal"/>
                                                                                         </ItemsPanelTemplate>
                                                                                     </ItemsControl.ItemsPanel>
                                                                                     <ItemsControl.ItemTemplate>
                                                                                         <DataTemplate>
-                                                                                            <StackPanel Orientation="Horizontal" Margin="4,0,0,1">
+                                                                                            <StackPanel Orientation="Horizontal" Margin="0,0,6,1">
                                                                                                 <Ellipse Width="4" Height="4" Fill="{Binding Color}"
                                                                                                          VerticalAlignment="Center" Margin="0,0,3,0"/>
                                                                                                 <TextBlock Text="{Binding Name}" FontSize="10" FontWeight="Medium"
-                                                                                                           MaxWidth="52" TextTrimming="CharacterEllipsis"
+                                                                                                           MaxWidth="{Binding DataContext.ChipTextMaxWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                                                           TextTrimming="CharacterEllipsis"
+                                                                                                           VerticalAlignment="Center"
                                                                                                            Foreground="{DynamicResource TextTertiary}"/>
                                                                                             </StackPanel>
                                                                                         </DataTemplate>
                                                                                     </ItemsControl.ItemTemplate>
                                                                                 </ItemsControl>
 
-                                                                                <ItemsControl ItemsSource="{Binding Task.CompactGoalChips}" HorizontalAlignment="Right"
-                                                                                              Margin="0,1,0,0"
+                                                                                <ItemsControl ItemsSource="{Binding GoalChips}" VerticalAlignment="Center"
                                                                                               Visibility="{Binding Task.HasGoal, Converter={StaticResource BoolToVisible}}">
                                                                                     <ItemsControl.ItemsPanel>
                                                                                         <ItemsPanelTemplate>
-                                                                                            <WrapPanel HorizontalAlignment="Right"/>
+                                                                                            <WrapPanel Orientation="Horizontal"/>
                                                                                         </ItemsPanelTemplate>
                                                                                     </ItemsControl.ItemsPanel>
                                                                                     <ItemsControl.ItemTemplate>
                                                                                         <DataTemplate DataType="{x:Type vm:GoalChipVM}">
-                                                                                            <StackPanel Orientation="Horizontal" Margin="3,0,0,1" ToolTip="{Binding ToolTipText}">
+                                                                                            <StackPanel Orientation="Horizontal" Margin="0,0,6,1" ToolTip="{Binding ToolTipText}">
                                                                                                 <Ellipse Width="4" Height="4" Fill="{Binding Color}"
-                                                                                                         VerticalAlignment="Center" Margin="0,0,2,0"
+                                                                                                         VerticalAlignment="Center" Margin="0,0,3,0"
                                                                                                          Visibility="{Binding IsRoot, Converter={StaticResource BoolToVisible}}"/>
                                                                                                 <TextBlock Text="{Binding DisplayText}" FontSize="10" FontWeight="Medium"
-                                                                                                           MaxWidth="64" TextTrimming="CharacterEllipsis"
+                                                                                                           MaxWidth="{Binding DataContext.ChipTextMaxWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                                                           TextTrimming="CharacterEllipsis"
+                                                                                                           VerticalAlignment="Center"
                                                                                                            Foreground="{DynamicResource TextSecondary}"/>
                                                                                             </StackPanel>
                                                                                         </DataTemplate>
                                                                                     </ItemsControl.ItemTemplate>
                                                                                 </ItemsControl>
-                                                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,1,0,0"
+                                                                            </WrapPanel>
+
+                                                                            <WrapPanel Orientation="Horizontal" Margin="0,2,0,0"
+                                                                                       Visibility="{Binding ShowPeopleOrLocations, Converter={StaticResource BoolToVisible}}">
+                                                                                <StackPanel Orientation="Horizontal" Margin="0,0,6,1"
                                                                                             ToolTip="{Binding Task.PersonsText}"
                                                                                             Visibility="{Binding Task.HasPersons, Converter={StaticResource BoolToVisible}}">
                                                                                     <TextBlock Text="&#xE77B;" FontFamily="{StaticResource IconFont}" FontSize="9"
                                                                                                Foreground="{DynamicResource TextTertiary}" VerticalAlignment="Center" Margin="0,0,3,0"/>
                                                                                     <TextBlock Text="{Binding Task.PersonsText}" FontSize="10" FontWeight="Medium"
-                                                                                               MaxWidth="64" TextTrimming="CharacterEllipsis"
+                                                                                               MaxWidth="{Binding ChipTextMaxWidth}" TextTrimming="CharacterEllipsis"
                                                                                                Foreground="{DynamicResource TextTertiary}" VerticalAlignment="Center"/>
                                                                                 </StackPanel>
-                                                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,1,0,0"
+                                                                                <StackPanel Orientation="Horizontal" Margin="0,0,6,1"
                                                                                             ToolTip="{Binding Task.LocationsText}"
                                                                                             Visibility="{Binding Task.HasLocations, Converter={StaticResource BoolToVisible}}">
                                                                                     <TextBlock Text="&#xE707;" FontFamily="{StaticResource IconFont}" FontSize="9"
                                                                                                Foreground="{DynamicResource TextTertiary}" VerticalAlignment="Center" Margin="0,0,3,0"/>
                                                                                     <TextBlock Text="{Binding Task.LocationsText}" FontSize="10" FontWeight="Medium"
-                                                                                               MaxWidth="64" TextTrimming="CharacterEllipsis"
+                                                                                               MaxWidth="{Binding ChipTextMaxWidth}" TextTrimming="CharacterEllipsis"
                                                                                                Foreground="{DynamicResource TextTertiary}" VerticalAlignment="Center"/>
                                                                                 </StackPanel>
-                                                                            </StackPanel>
-                                                                        </Grid>
+                                                                            </WrapPanel>
+
+                                                                            <TextBlock Margin="0,3,0,0"
+                                                                                       Text="{Binding NotePreview}"
+                                                                                       FontSize="10" LineHeight="14"
+                                                                                       LineStackingStrategy="BlockLineHeight"
+                                                                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                                                       VerticalAlignment="Top"
+                                                                                       MaxHeight="{Binding NoteMaxHeight}"
+                                                                                       Foreground="{DynamicResource TextTertiary}"
+                                                                                       Opacity="0.88"
+                                                                                       Visibility="{Binding ShowNote, Converter={StaticResource BoolToVisible}}"/>
+                                                                        </StackPanel>
 
                                                                         <!-- 上下边缘调整时间热区（以 5 分钟为单位） -->
                                                                         <Border x:Name="topResize" Grid.ColumnSpan="2" Tag="blockTopEdge" Height="5" VerticalAlignment="Top"
@@ -919,6 +965,15 @@
                                                                         <Setter TargetName="blkTitle" Property="TextDecorations" Value="Strikethrough"/>
                                                                         <Setter TargetName="blkSingleTitle" Property="TextDecorations" Value="Strikethrough"/>
                                                                     </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Failed}" Value="True">
+                                                                        <Setter TargetName="blk" Property="Background" Value="{DynamicResource DangerTint}"/>
+                                                                        <Setter TargetName="blk" Property="BorderBrush" Value="{DynamicResource Danger}"/>
+                                                                        <Setter TargetName="blk" Property="Opacity" Value="0.68"/>
+                                                                        <Setter TargetName="blkTitle" Property="TextDecorations" Value="Strikethrough"/>
+                                                                        <Setter TargetName="blkTitle" Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+                                                                        <Setter TargetName="blkSingleTitle" Property="TextDecorations" Value="Strikethrough"/>
+                                                                        <Setter TargetName="blkSingleTitle" Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+                                                                    </DataTrigger>
                                                                     <DataTrigger Binding="{Binding IsSingleLine}" Value="True">
                                                                         <Setter TargetName="blkContent" Property="Visibility" Value="Collapsed"/>
                                                                         <Setter TargetName="blkSingleLine" Property="Visibility" Value="Visible"/>
@@ -926,7 +981,12 @@
                                                                     <DataTrigger Binding="{Binding IsCompact}" Value="True">
                                                                         <Setter TargetName="blkContent" Property="Margin" Value="6,2"/>
                                                                         <Setter TargetName="blkTitle" Property="FontSize" Value="11"/>
+                                                                        <Setter TargetName="blkTitle" Property="LineHeight" Value="15"/>
                                                                         <Setter TargetName="blkTime" Property="FontSize" Value="10"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding CanWrapTitle}" Value="True">
+                                                                        <Setter TargetName="blkTitle" Property="TextWrapping" Value="Wrap"/>
+                                                                        <Setter TargetName="blkTitle" Property="MaxHeight" Value="33"/>
                                                                     </DataTrigger>
                                                                     <DataTrigger Binding="{Binding IsSmallBlock}" Value="True">
                                                                         <Setter TargetName="topResize" Property="Height" Value="4"/>
@@ -2148,7 +2208,7 @@
                                                Foreground="{DynamicResource TextTertiary}"
                                                VerticalAlignment="Center" Margin="8,2,0,0"/>
                                 </StackPanel>
-                                <TextBlock Text="已过截止日还没完成的日程；单击展开、双击弹窗编辑，右键可一键移到今天或明天。"
+                                <TextBlock Text="已过截止日还没完成的日程；单击展开、双击弹窗编辑，右键或点右侧「失败」可快速处理。"
                                            Style="{StaticResource Caption}" Margin="0,4,0,0"/>
                             </StackPanel>
 
@@ -2272,6 +2332,7 @@
                                                                     <Border.ContextMenu>
                                                                         <ContextMenu>
                                                                             <MenuItem Header="标记完成 / 取消" Click="MenuToggleDone_Click"/>
+                                                                            <MenuItem Header="标记失败 / 恢复待办" Click="MenuToggleFailed_Click"/>
                                                                             <MenuItem Header="移到今天" Click="MenuMoveToday_Click"/>
                                                                             <MenuItem Header="移到明天" Click="MenuMoveTomorrow_Click"/>
                                                                             <Separator/>
@@ -2371,6 +2432,11 @@
                                                                     <DataTrigger Binding="{Binding Done}" Value="True">
                                                                         <Setter TargetName="tagTaskCard" Property="Opacity" Value="0.5"/>
                                                                         <Setter TargetName="tagTaskTitle" Property="TextDecorations" Value="Strikethrough"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Failed}" Value="True">
+                                                                        <Setter TargetName="tagTaskCard" Property="Opacity" Value="0.65"/>
+                                                                        <Setter TargetName="tagTaskTitle" Property="TextDecorations" Value="Strikethrough"/>
+                                                                        <Setter TargetName="tagTaskTitle" Property="Foreground" Value="{DynamicResource TextTertiary}"/>
                                                                     </DataTrigger>
                                                                 </DataTemplate.Triggers>
                                                             </DataTemplate>
@@ -3112,6 +3178,26 @@
                                 </WrapPanel>
                             </Grid>
 
+                            <!-- 状态 -->
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="58"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="状态" Style="{StaticResource EditorLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <ToggleButton Style="{StaticResource FlagChip}" Content="待办" Tag="0"
+                                                  IsChecked="{Binding Editor.IsStatusPending, Mode=OneWay}"
+                                                  Click="EditorStatus_Click"/>
+                                    <ToggleButton Style="{StaticResource FlagChip}" Content="已完成" Tag="1"
+                                                  IsChecked="{Binding Editor.IsStatusDone, Mode=OneWay}"
+                                                  Click="EditorStatus_Click"/>
+                                    <ToggleButton Style="{StaticResource DangerFlagChip}" Content="已失败" Tag="2"
+                                                  IsChecked="{Binding Editor.IsStatusFailed, Mode=OneWay}"
+                                                  Click="EditorStatus_Click"/>
+                                </StackPanel>
+                            </Grid>
+
                             <!-- 紧急 / 重要 -->
                             <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
@@ -3499,57 +3585,176 @@
                                     Padding="14,12" Margin="0,0,0,10">
                                 <StackPanel>
                                     <Grid>
-                                        <TextBlock Text="WebDAV 多端同步与备份" FontSize="13.5" FontWeight="SemiBold"
+                                        <TextBlock Text="云端多端同步与备份" FontSize="13.5" FontWeight="SemiBold"
                                                    VerticalAlignment="Center"/>
                                         <TextBlock Text="{Binding WebDavStatusText}" Style="{StaticResource Caption}"
                                                    HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                     </Grid>
-                                    <TextBlock Text="兼容坚果云 WebDAV；应用专属密码经 Windows DPAPI 加密存于本机"
-                                               Style="{StaticResource Caption}" Margin="0,3,0,10" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding SyncProviderHintText}"
+                                               Style="{StaticResource Caption}" Margin="0,3,0,8" TextWrapping="Wrap"/>
 
-                                    <Grid Margin="0,0,0,7">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="46"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="地址" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
-                                        <TextBox Grid.Column="1" Style="{StaticResource SubtleInput}"
-                                                 Background="{DynamicResource Surface2}"
-                                                 Height="30" VerticalContentAlignment="Center"
-                                                 AutomationProperties.Name="WebDAV 地址"
-                                                 AutomationProperties.AutomationId="WebDavUrlBox"
-                                                 Text="{Binding WebDavUrl, UpdateSourceTrigger=PropertyChanged}"/>
-                                    </Grid>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <ToggleButton Style="{StaticResource SegmentButton}" Content="WebDAV" Tag="webdav"
+                                                      AutomationProperties.Name="WebDAV 同步方式"
+                                                      AutomationProperties.AutomationId="SyncProviderWebDav"
+                                                      IsChecked="{Binding IsSyncProviderWebDav, Mode=OneWay}"
+                                                      Click="SyncProvider_Click"/>
+                                        <ToggleButton Style="{StaticResource SegmentButton}" Content="S3 / 阿里云 OSS" Tag="s3"
+                                                      AutomationProperties.Name="S3 / 阿里云 OSS 同步方式"
+                                                      AutomationProperties.AutomationId="SyncProviderS3"
+                                                      IsChecked="{Binding IsSyncProviderS3, Mode=OneWay}"
+                                                      Click="SyncProvider_Click"/>
+                                    </StackPanel>
 
-                                    <Grid Margin="0,0,0,7">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="46"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="账号" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
-                                        <TextBox Grid.Column="1" Style="{StaticResource SubtleInput}"
-                                                 Background="{DynamicResource Surface2}"
-                                                 Height="30" VerticalContentAlignment="Center"
-                                                 AutomationProperties.Name="WebDAV 账号"
-                                                 AutomationProperties.AutomationId="WebDavUserBox"
-                                                 Text="{Binding WebDavUser, UpdateSourceTrigger=PropertyChanged}"/>
-                                    </Grid>
-
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="46"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="密码" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
-                                        <PasswordBox x:Name="WebDavPasswordBox" Grid.Column="1"
-                                                     Style="{StaticResource SubtlePasswordBox}"
+                                    <StackPanel Visibility="{Binding IsSyncProviderWebDav, Converter={StaticResource BoolToVisible}}">
+                                        <Grid Margin="0,0,0,7">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="46"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="地址" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
+                                            <TextBox Grid.Column="1" Style="{StaticResource SubtleInput}"
                                                      Background="{DynamicResource Surface2}"
                                                      Height="30" VerticalContentAlignment="Center"
-                                                     ToolTip="坚果云第三方应用管理中生成的应用专属密码"
-                                                     AutomationProperties.Name="WebDAV 应用专属密码"
-                                                     AutomationProperties.AutomationId="WebDavPasswordBox"
-                                                     PasswordChanged="WebDavPasswordBox_PasswordChanged"/>
-                                    </Grid>
+                                                     AutomationProperties.Name="WebDAV 地址"
+                                                     AutomationProperties.AutomationId="WebDavUrlBox"
+                                                     Text="{Binding WebDavUrl, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,7">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="46"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="账号" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
+                                            <TextBox Grid.Column="1" Style="{StaticResource SubtleInput}"
+                                                     Background="{DynamicResource Surface2}"
+                                                     Height="30" VerticalContentAlignment="Center"
+                                                     AutomationProperties.Name="WebDAV 账号"
+                                                     AutomationProperties.AutomationId="WebDavUserBox"
+                                                     Text="{Binding WebDavUser, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </Grid>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="46"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="密码" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
+                                            <PasswordBox x:Name="WebDavPasswordBox" Grid.Column="1"
+                                                         Style="{StaticResource SubtlePasswordBox}"
+                                                         Background="{DynamicResource Surface2}"
+                                                         Height="30" VerticalContentAlignment="Center"
+                                                         ToolTip="坚果云第三方应用管理中生成的应用专属密码"
+                                                         AutomationProperties.Name="WebDAV 应用专属密码"
+                                                         AutomationProperties.AutomationId="WebDavPasswordBox"
+                                                         PasswordChanged="WebDavPasswordBox_PasswordChanged"/>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <StackPanel Visibility="{Binding IsSyncProviderS3, Converter={StaticResource BoolToVisible}}">
+                                        <Grid Margin="0,0,0,7">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Endpoint" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
+                                            <TextBox Grid.Column="1" Style="{StaticResource SubtleInput}"
+                                                     Background="{DynamicResource Surface2}"
+                                                     Height="30" VerticalContentAlignment="Center"
+                                                     ToolTip="如 https://s3.oss-cn-hangzhou.aliyuncs.com（填 oss-cn-xxx.aliyuncs.com 会自动补全 s3. 前缀）"
+                                                     AutomationProperties.Name="S3 Endpoint 地址"
+                                                     AutomationProperties.AutomationId="S3EndpointBox"
+                                                     Text="{Binding S3Endpoint, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,7">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="38"/>
+                                                <ColumnDefinition Width="104"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Bucket" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
+                                            <TextBox Grid.Column="1" Style="{StaticResource SubtleInput}"
+                                                     Background="{DynamicResource Surface2}"
+                                                     Height="30" VerticalContentAlignment="Center"
+                                                     AutomationProperties.Name="S3 Bucket 名称"
+                                                     AutomationProperties.AutomationId="S3BucketBox"
+                                                     Text="{Binding S3Bucket, UpdateSourceTrigger=PropertyChanged}"/>
+                                            <TextBlock Grid.Column="2" Text="地域" Style="{StaticResource EditorLabel}"
+                                                       Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                            <TextBox Grid.Column="3" Style="{StaticResource SubtleInput}"
+                                                     Background="{DynamicResource Surface2}"
+                                                     Height="30" VerticalContentAlignment="Center"
+                                                     ToolTip="留空自动识别，如 cn-hangzhou；Cloudflare R2 可留空或填 auto"
+                                                     AutomationProperties.Name="S3 地域 Region"
+                                                     AutomationProperties.AutomationId="S3RegionBox"
+                                                     Text="{Binding S3Region, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,7">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="目录前缀" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
+                                            <TextBox Grid.Column="1" Style="{StaticResource SubtleInput}"
+                                                     Background="{DynamicResource Surface2}"
+                                                     Height="30" VerticalContentAlignment="Center"
+                                                     ToolTip="存储桶内子目录，默认 DayNew/"
+                                                     AutomationProperties.Name="S3 目录前缀"
+                                                     AutomationProperties.AutomationId="S3PrefixBox"
+                                                     Text="{Binding S3Prefix, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,7">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="AccessKey" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
+                                            <TextBox Grid.Column="1" Style="{StaticResource SubtleInput}"
+                                                     Background="{DynamicResource Surface2}"
+                                                     Height="30" VerticalContentAlignment="Center"
+                                                     AutomationProperties.Name="S3 AccessKey ID"
+                                                     AutomationProperties.AutomationId="S3AccessKeyIdBox"
+                                                     Text="{Binding S3AccessKeyId, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Secret" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
+                                            <PasswordBox x:Name="S3SecretBox" Grid.Column="1"
+                                                         Style="{StaticResource SubtlePasswordBox}"
+                                                         Background="{DynamicResource Surface2}"
+                                                         Height="30" VerticalContentAlignment="Center"
+                                                         ToolTip="AccessKey Secret（经 Windows DPAPI 加密存本机）"
+                                                         AutomationProperties.Name="S3 AccessKey Secret"
+                                                         AutomationProperties.AutomationId="S3SecretBox"
+                                                         PasswordChanged="S3SecretBox_PasswordChanged"/>
+                                        </Grid>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,12,0">
+                                                <TextBlock Text="路径风格（Path-Style）" FontSize="12.5" FontWeight="SemiBold"/>
+                                                <TextBlock Text="阿里云 OSS 保持关闭；仅自建 MinIO 等需开启"
+                                                           Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <ToggleButton Grid.Column="1" Style="{StaticResource SwitchToggle}"
+                                                          VerticalAlignment="Center"
+                                                          IsChecked="{Binding S3ForcePathStyle, Mode=TwoWay}"
+                                                          AutomationProperties.Name="路径风格 Path-Style"
+                                                          AutomationProperties.AutomationId="S3ForcePathStyleToggle"/>
+                                        </Grid>
+                                    </StackPanel>
 
                                     <Grid Margin="0,10,0,0">
                                         <Grid.ColumnDefinitions>
@@ -3775,10 +3980,10 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0" Background="{DynamicResource Surface3}"
+                                            <Border x:Name="kindBadgeBox" Grid.Column="0" Background="{DynamicResource Surface3}"
                                                     CornerRadius="4" Padding="6,2" VerticalAlignment="Center"
                                                     Margin="0,0,10,0">
-                                                <TextBlock Text="{Binding KindBadge}" FontSize="11" FontWeight="SemiBold"
+                                                <TextBlock x:Name="kindBadgeText" Text="{Binding KindBadge}" FontSize="11" FontWeight="SemiBold"
                                                            Foreground="{DynamicResource TextSecondary}"/>
                                             </Border>
                                             <Ellipse Grid.Column="1" Width="7" Height="7"
@@ -3808,6 +4013,12 @@
                                         <DataTrigger Binding="{Binding IsDone}" Value="True">
                                             <Setter TargetName="rowTitle" Property="TextDecorations" Value="Strikethrough"/>
                                             <Setter TargetName="rowTitle" Property="Opacity" Value="0.6"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsFailed}" Value="True">
+                                            <Setter TargetName="rowTitle" Property="TextDecorations" Value="Strikethrough"/>
+                                            <Setter TargetName="rowTitle" Property="Opacity" Value="0.68"/>
+                                            <Setter TargetName="kindBadgeBox" Property="Background" Value="{DynamicResource DangerTint}"/>
+                                            <Setter TargetName="kindBadgeText" Property="Foreground" Value="{DynamicResource Danger}"/>
                                         </DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>

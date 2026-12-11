@@ -4,12 +4,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -53,7 +56,9 @@ import com.daynew.app.data.LaneKind
 import com.daynew.app.ui.main.ScheduleCardUi
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.NordMotion
+import com.daynew.app.ui.theme.nordClickable
 import com.daynew.app.ui.theme.rememberDayNewHaptics
+import com.daynew.sync.isEnded
 
 @Stable
 private class OverviewDragState {
@@ -101,6 +106,7 @@ fun OverviewDragBoard(
     onSelectLane: (LaneKind) -> Unit,
     onMoveSchedule: (scheduleId: String, targetLane: LaneKind, targetIndex: Int) -> Unit,
     onToggleDone: (scheduleId: String) -> Unit,
+    onMarkFailed: (scheduleId: String) -> Unit = {},
     onCardClick: (scheduleId: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -358,15 +364,44 @@ fun OverviewDragBoard(
                                             dragState.cardBaseRects[card.id] = coords.boundsInRoot()
                                         },
                                 ) {
-                                    ScheduleCard(
-                                        card = card,
-                                        onToggleDone = { onToggleDone(card.id) },
-                                        onClick = { onCardClick(card.id) },
-                                        modifier = Modifier.graphicsLayer {
-                                            translationY = if (isDraggedSource) 0f else animatedShiftPx
-                                            alpha = if (isDraggedSource) 0f else 1f
-                                        },
-                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer {
+                                                translationY = if (isDraggedSource) 0f else animatedShiftPx
+                                                alpha = if (isDraggedSource) 0f else 1f
+                                            },
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        ScheduleCard(
+                                            card = card,
+                                            onToggleDone = { onToggleDone(card.id) },
+                                            onClick = { onCardClick(card.id) },
+                                        )
+                                        if (lane == LaneKind.OVERDUE && !card.dto.isEnded) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 40.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(palette.danger.copy(alpha = 0.10f))
+                                                    .border(1.dp, palette.danger.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                                    .nordClickable(pressedScale = 0.98f) {
+                                                        haptics.reject()
+                                                        onMarkFailed(card.id)
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = "标为失败",
+                                                    color = palette.danger,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

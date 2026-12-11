@@ -244,6 +244,8 @@
                         <Grid>
                             <Border x:Name="fill" CornerRadius="8" Margin="-1.2"
                                     Background="{DynamicResource Accent}" Opacity="0" IsHitTestVisible="False"/>
+                            <Border x:Name="failFill" CornerRadius="8" Margin="-1.2"
+                                    Background="{DynamicResource DangerTint}" Opacity="0" IsHitTestVisible="False"/>
                             <Path x:Name="tick" Data="M 0,3.4 L 2.6,6 L 7.4,1.2"
                                   Stroke="{DynamicResource OnAccent}" StrokeThickness="1.6"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -253,6 +255,11 @@
                                     <ScaleTransform x:Name="tickScale" ScaleX="1" ScaleY="1"/>
                                 </Path.RenderTransform>
                             </Path>
+                            <Path x:Name="cross" Data="M 1.2,1.2 L 6.2,6.2 M 6.2,1.2 L 1.2,6.2"
+                                  Stroke="{DynamicResource Danger}" StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Opacity="0" IsHitTestVisible="False"/>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -314,6 +321,11 @@
                                 </BeginStoryboard>
                             </Trigger.ExitActions>
                         </Trigger>
+                        <DataTrigger Binding="{Binding Failed}" Value="True">
+                            <Setter TargetName="dot" Property="BorderBrush" Value="{DynamicResource Danger}"/>
+                            <Setter TargetName="failFill" Property="Opacity" Value="1"/>
+                            <Setter TargetName="cross" Property="Opacity" Value="1"/>
+                        </DataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -691,6 +703,41 @@
                             <Setter TargetName="bd" Property="Opacity" Value="0.36"/>
                             <Setter Property="Foreground" Value="{DynamicResource TextDisabled}"/>
                             <Setter Property="Cursor" Value="Arrow"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ============ 危险/失败状态标记 chip ============ -->
+    <Style x:Key="DangerFlagChip" TargetType="ToggleButton" BasedOn="{StaticResource FlagChip}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="bd" Background="{DynamicResource Surface3}" CornerRadius="4"
+                            BorderBrush="Transparent" BorderThickness="1"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="bdScale" ScaleX="1" ScaleY="1"/>
+                        </Border.RenderTransform>
+                        <Grid>
+                            <Border x:Name="hoverLayer" Background="{DynamicResource HoverOverlay}"
+                                    CornerRadius="3" Opacity="0" IsHitTestVisible="False"/>
+                            <Border x:Name="checkedLayer" Background="{DynamicResource DangerTint}"
+                                    BorderBrush="{DynamicResource Danger}" BorderThickness="1"
+                                    Margin="-1" CornerRadius="4" Opacity="0" IsHitTestVisible="False"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="hoverLayer" Property="Opacity" Value="1"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
+                            <Setter TargetName="checkedLayer" Property="Opacity" Value="1"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

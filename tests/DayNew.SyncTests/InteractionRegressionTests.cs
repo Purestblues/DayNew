@@ -315,6 +315,539 @@ public sealed class InteractionRegressionTests
         Assert.False(task.HasActiveTagTheme);
     }
 
+    [Fact]
+    public void TimelineBlockVerticalLayoutBudgetAndGeometry()
+    {
+        var tag = new TagVM("跑步") { Color = DayStore.BrushFromHex("#10B981") };
+        var goal = new GoalVM { Title = "日常与健康", Color = DayStore.BrushFromHex("#F59E0B") };
+        var person = new PersonVM("教练");
+        var location = new LocationVM("奥森公园");
+
+        var task = new TaskVM
+        {
+            Title = "长距离有氧跑训练计划与恢复节奏",
+            Due = DateTime.Today,
+            StartTime = TimeSpan.FromMinutes(17 * 60 + 45),
+            EndTime = TimeSpan.FromMinutes(19 * 60),
+            Remind = "pre5,start",
+            Note = "配速控制 5:30\n\n\n注意拉伸小腿"
+        };
+        task.Tags.Add(tag);
+        task.Goal = goal;
+        task.Persons.Add(person);
+        task.Locations.Add(location);
+
+        Assert.True(task.HasNote);
+        Assert.True(task.ShowRemindBell);
+
+        var block = new TimelineBlockVM(task, 0, 24) { Width = 150 };
+        Assert.True(block.IsSingleLine);
+        Assert.True(block.IsSmallBlock);
+        Assert.False(block.ShowTagsAndGoals);
+
+        block.Height = 44;
+        Assert.True(block.IsCompact);
+        Assert.False(block.ShowTagsAndGoals);
+        Assert.False(block.ShowPeopleOrLocations);
+        Assert.False(block.ShowNote);
+
+        block.Height = 55;
+        Assert.False(block.IsCompact);
+        Assert.False(block.ShowTagsAndGoals);
+
+        block.Height = 60;
+        Assert.False(block.IsCompact);
+        Assert.True(block.ShowTagsAndGoals);
+        Assert.False(block.CanWrapTitle);
+
+        block.Height = 76;
+        Assert.True(block.CanWrapTitle);
+        Assert.True(block.ShowTagsAndGoals);
+
+        block.Height = 110;
+        Assert.Equal(task.FullGoalChips.Count, block.GoalChips.Count);
+        Assert.Equal("日常与健康", block.GoalChips[0].DisplayText);
+        Assert.True(block.ShowTagsAndGoals);
+        Assert.True(block.ShowPeopleOrLocations);
+        Assert.True(block.ShowNote);
+        Assert.True(block.NoteMaxHeight >= 15);
+        Assert.Equal(0, (block.NoteMaxHeight - 1) % 14);
+
+        var firedProps = new List<string?>();
+        void OnBlockChanged(object? _, System.ComponentModel.PropertyChangedEventArgs e) => firedProps.Add(e.PropertyName);
+        block.PropertyChanged += OnBlockChanged;
+        block.Height = 111;
+        block.Height = 112;
+        block.Height = 113;
+        block.PropertyChanged -= OnBlockChanged;
+        Assert.Equal(3, firedProps.Count);
+        Assert.All(firedProps, name => Assert.Equal(nameof(TimelineBlockVM.Height), name));
+
+        block.Height = 160;
+        Assert.True(block.ShowNote);
+        Assert.True(block.NoteMaxHeight >= 29);
+
+        block.SetGeometry(0, 110, deferLayout: false);
+        var committedNoteMaxHeight = block.NoteMaxHeight;
+        block.SetGeometry(0, 160, deferLayout: true);
+        Assert.Equal(committedNoteMaxHeight, block.NoteMaxHeight);
+        block.CommitDeferredLayout();
+        Assert.True(block.NoteMaxHeight >= 29);
+
+        Assert.Equal("配速控制 5:30\n注意拉伸小腿", block.NotePreview);
+        Assert.Contains("备注：", block.BlockToolTip);
+
+        block.Width = 74;
+        Assert.Equal(44, block.ChipTextMaxWidth);
+
+        var testDataDir = Path.Combine(Path.GetTempPath(), $"DayNewTimelineLayout_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(testDataDir);
+        var prevDir = Environment.GetEnvironmentVariable("DAYNEW_DATA_DIR");
+        Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", testDataDir);
+
+        try
+        {
+            WpfUiDispatcher.Value.Invoke(() =>
+            {
+                var vm = new MainViewModel();
+                var window = new MainWindow(vm, () => { }, () => { }, () => { });
+                try
+                {
+                    window.Show();
+                    Pump(200);
+
+                    vm.Goals.Add(goal);
+                    vm.Tags.Add(tag);
+                    vm.Persons.Add(person);
+                    vm.Locations.Add(location);
+
+                    vm.OpenNewSchedule(DateTime.Today, 17 * 60 + 45, 19 * 60);
+                    vm.Editor.Title = task.Title;
+                    vm.Editor.Note = task.Note;
+                    vm.SaveEditor();
+
+                    var created = vm.AllSchedules.First(t => t.Title == task.Title);
+                    created.Remind = "pre5,start";
+                    created.Tags.Add(tag);
+                    created.Goal = goal;
+                    created.Persons.Add(person);
+                    created.Locations.Add(location);
+                    vm.RebuildTimeline();
+
+                    vm.SelectedNav = vm.NavItems.First(n => n.Kind == PageKind.Timeline);
+
+                    Border? blockBorder = null;
+                    Assert.True(
+                        PumpUntil(() =>
+                        {
+                            blockBorder = FindVisualChildren<Border>(window)
+                                .FirstOrDefault(b => Equals(b.Tag, "block")
+                                    && b.DataContext is TimelineBlockVM blk
+                                    && ReferenceEquals(blk.Task, created));
+                            return blockBorder is not null && blockBorder.ActualWidth > 0 && blockBorder.ActualHeight > 0;
+                        }, 2500),
+                        "时间轴卡片未在预期时间内完成渲染");
+
+                    window.UpdateLayout();
+                    Pump(80);
+
+                    var contentGrid = FindVisualChildren<Panel>(blockBorder!).First(g => g.Name == "blkContent");
+                    var titleBlock = FindVisualChildren<TextBlock>(contentGrid).First(t => t.Name == "blkTitle");
+                    var timeBlock = FindVisualChildren<TextBlock>(contentGrid).First(t => t.Name == "blkTime");
+                    var bellBlock = FindVisualChildren<TextBlock>(contentGrid).First(t => t.Text == "\uEA8F");
+
+                    Assert.Equal(Visibility.Visible, contentGrid.Visibility);
+                    Assert.Equal(Visibility.Visible, titleBlock.Visibility);
+                    Assert.Equal(Visibility.Visible, timeBlock.Visibility);
+                    Assert.Equal(Visibility.Visible, bellBlock.Visibility);
+                    Assert.True(bellBlock.ActualWidth > 0 && bellBlock.ActualHeight > 0);
+
+                    var titlePos = titleBlock.TranslatePoint(new Point(0, 0), contentGrid);
+                    var timePos = timeBlock.TranslatePoint(new Point(0, 0), contentGrid);
+                    var bellPos = bellBlock.TranslatePoint(new Point(0, 0), contentGrid);
+
+                    Assert.True(timePos.Y >= titlePos.Y + titleBlock.ActualHeight - 0.5);
+                    Assert.True(bellPos.X >= timePos.X + timeBlock.ActualWidth - 0.5);
+                    Assert.True(bellPos.X + bellBlock.ActualWidth <= contentGrid.ActualWidth + 0.5);
+                    Assert.True(titleBlock.ActualWidth <= contentGrid.ActualWidth + 0.5);
+
+                    var tagsGoalsPanel = FindVisualChildren<WrapPanel>(contentGrid)
+                        .First(p => p.Visibility == Visibility.Visible);
+                    var tagsPos = tagsGoalsPanel.TranslatePoint(new Point(0, 0), contentGrid);
+                    Assert.True(tagsPos.Y >= timePos.Y + timeBlock.ActualHeight - 0.5);
+                    Assert.True(tagsPos.Y + tagsGoalsPanel.ActualHeight <= contentGrid.ActualHeight + 0.5);
+                }
+                finally
+                {
+                    window.ForceCloseForExit();
+                    vm.StopBackgroundTimers();
+                }
+            });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", prevDir);
+            try { Directory.Delete(testDataDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void TaskFailedStateIsMutuallyExclusiveWithDoneAndExitsOverdue()
+    {
+        var task = new TaskVM
+        {
+            Title = "健身",
+            Due = DateTime.Today.AddDays(-1)
+        };
+        var tag = new TagVM("运动") { Color = DayStore.BrushFromHex("#10B981") };
+        task.Tags.Add(tag);
+
+        Assert.True(task.IsOverdue);
+        Assert.False(task.IsEnded);
+        Assert.True(task.HasActiveTagTheme);
+
+        task.Done = true;
+        Assert.True(task.Done);
+        Assert.False(task.Failed);
+        Assert.True(task.IsEnded);
+        Assert.False(task.IsOverdue);
+        Assert.False(task.HasActiveTagTheme);
+
+        task.Failed = true;
+        Assert.True(task.Failed);
+        Assert.False(task.Done);
+        Assert.True(task.IsEnded);
+        Assert.False(task.IsOverdue);
+        Assert.False(task.HasActiveTagTheme);
+
+        task.Done = true;
+        Assert.True(task.Done);
+        Assert.False(task.Failed);
+
+        task.Done = false;
+        Assert.False(task.IsEnded);
+        Assert.True(task.IsOverdue);
+        Assert.True(task.HasActiveTagTheme);
+    }
+
+    [Fact]
+    public void FailedScheduleExitsOverdueStaysInTodayAndDoesNotAdvanceRepeat()
+    {
+        var testDataDir = Path.Combine(Path.GetTempPath(), "daynew-failed-vm-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(testDataDir);
+        var prevDir = Environment.GetEnvironmentVariable("DAYNEW_DATA_DIR");
+        Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", testDataDir);
+
+        try
+        {
+            WpfUiDispatcher.Value.Invoke(() =>
+            {
+                var vm = new MainViewModel();
+                try
+                {
+                    // 1. 昨天逾期的重复日程标记失败：退出逾期，但不推进 Due
+                    var yesterday = DateTime.Today.AddDays(-1);
+                    vm.OpenNewSchedule(yesterday, 17 * 60, 18 * 60);
+                    vm.Editor.Title = "昨天健身";
+                    vm.Editor.Repeat = "每天";
+                    vm.SaveEditor();
+
+                    var overdueTask = vm.AllSchedules.First(t => t.Title == "昨天健身");
+                    Assert.Contains(overdueTask, vm.OverdueLane.Items);
+
+                    vm.SetFailed(overdueTask, true);
+                    Assert.True(overdueTask.Failed);
+                    Assert.False(overdueTask.Done);
+                    Assert.Equal(yesterday, overdueTask.Due);
+                    Assert.DoesNotContain(overdueTask, vm.OverdueLane.Items);
+                    Assert.DoesNotContain(overdueTask, vm.LaneOfKind(LaneKind.Today).Items);
+
+                    // 撤销后恢复为逾期待办
+                    Assert.True(vm.CanUndo);
+                    vm.Undo();
+                    overdueTask = vm.AllSchedules.First(t => t.Title == "昨天健身");
+                    Assert.False(overdueTask.Failed);
+                    Assert.Contains(overdueTask, vm.OverdueLane.Items);
+
+                    // 重做再次失败
+                    Assert.True(vm.CanRedo);
+                    vm.Redo();
+                    overdueTask = vm.AllSchedules.First(t => t.Title == "昨天健身");
+                    Assert.True(overdueTask.Failed);
+                    Assert.DoesNotContain(overdueTask, vm.OverdueLane.Items);
+
+                    // 2. 今天的逾期日程标记失败：留在「今天」档位，不再算逾期
+                    var today = DateTime.Today;
+                    vm.OpenNewDeadlineSchedule(today);
+                    vm.Editor.Title = "今天健身";
+                    vm.Editor.HasDueTime = true;
+                    vm.Editor.DueTimeText = "00:01";
+                    vm.SaveEditor();
+
+                    var todayTask = vm.AllSchedules.First(t => t.Title == "今天健身");
+                    Assert.Contains(todayTask, vm.OverdueLane.Items);
+
+                    vm.SetFailed(todayTask, true);
+                    Assert.DoesNotContain(todayTask, vm.OverdueLane.Items);
+                    Assert.Contains(todayTask, vm.LaneOfKind(LaneKind.Today).Items);
+                }
+                finally
+                {
+                    vm.StopBackgroundTimers();
+                }
+            });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", prevDir);
+            try { Directory.Delete(testDataDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void StoreRoundTripAndSyncMergeConvergeDoneVsFailedByLatestHlc()
+    {
+        var store = new DayStore();
+        var s = store.AddSchedule();
+        s.Id = "sched-fail-1";
+        s.Title = "跑步";
+        s.Due = new DateTime(2026, 12, 7);
+        s.Failed = true;
+
+        var dto = StoreFile.ToDto(store);
+        Assert.Single(dto.Schedules);
+        Assert.True(dto.Schedules[0].Failed);
+        Assert.False(dto.Schedules[0].Done);
+
+        var restored = new DayStore();
+        StoreFile.Apply(dto, restored);
+        Assert.Single(restored.Schedules);
+        Assert.True(restored.Schedules[0].Failed);
+        Assert.False(restored.Schedules[0].Done);
+
+        // 并发冲突测试：local 标为 Done（较早 HLC），remote 标为 Failed（较新 HLC）
+        var local = new StoreDto
+        {
+            Schedules =
+            [
+                new ScheduleDto
+                {
+                    Id = "s1",
+                    Title = "健身",
+                    Done = true,
+                    Failed = false,
+                    Hlc = "000000000100-0001-devA",
+                    FieldHlcs = new Dictionary<string, string>
+                    {
+                        ["done"] = "000000000100-0001-devA",
+                        ["failed"] = "000000000050-0001-devA"
+                    }
+                }
+            ]
+        };
+
+        var remote = new StoreDto
+        {
+            Schedules =
+            [
+                new ScheduleDto
+                {
+                    Id = "s1",
+                    Title = "健身",
+                    Done = false,
+                    Failed = true,
+                    Hlc = "000000000200-0001-devB",
+                    FieldHlcs = new Dictionary<string, string>
+                    {
+                        ["done"] = "000000000050-0001-devB",
+                        ["failed"] = "000000000200-0001-devB"
+                    }
+                }
+            ]
+        };
+
+        var merged = SyncMergeEngine.MergeStore(local, remote, lastSyncedRemoteHlc: "");
+        Assert.Single(merged.MergedDto.Schedules);
+        var m = merged.MergedDto.Schedules[0];
+        Assert.True(m.Failed);
+        Assert.False(m.Done);
+    }
+
+    [Fact]
+    public void FailedScheduleUiRenderingAndInteractionsWork()
+    {
+        var testDataDir = Path.Combine(Path.GetTempPath(), $"DayNewFailedUi_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(testDataDir);
+        var prevDir = Environment.GetEnvironmentVariable("DAYNEW_DATA_DIR");
+        Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", testDataDir);
+
+        try
+        {
+            WpfUiDispatcher.Value.Invoke(() =>
+            {
+                var vm = new MainViewModel();
+                var window = new MainWindow(vm, () => { }, () => { }, () => { });
+                try
+                {
+                    window.Width = 1360;
+                    window.Height = 820;
+                    window.Show();
+                    Pump(250);
+
+                    // 1. 新建昨日逾期日程，切换到「逾期」页并用「失败」快捷按钮标为失败
+                    vm.OpenNewSchedule(DateTime.Today.AddDays(-1), 17 * 60, 18 * 60);
+                    vm.Editor.Title = "昨日逾期健身";
+                    vm.SaveEditor();
+                    var overdueTask = vm.AllSchedules.First(t => t.Title == "昨日逾期健身");
+                    Assert.Contains(overdueTask, vm.OverdueLane.Items);
+
+                    vm.SelectedNav = vm.NavItems.First(n => n.Kind == PageKind.Overdue);
+                    Pump(150);
+                    window.UpdateLayout();
+
+                    Border? overdueCard = null;
+                    Assert.True(
+                        PumpUntil(() =>
+                        {
+                            overdueCard = FindVisualChildren<Border>(window)
+                                .FirstOrDefault(b => Equals(b.Tag, "card") && ReferenceEquals(b.DataContext, overdueTask));
+                            return overdueCard is not null && overdueCard.IsVisible;
+                        }, 2000),
+                        "逾期页卡片未渲染");
+
+                    var failBtn = FindVisualChildren<Button>(overdueCard!)
+                        .FirstOrDefault(b => Equals(b.Content, "失败"));
+                    Assert.NotNull(failBtn);
+                    Assert.Equal(Visibility.Visible, failBtn!.Visibility);
+
+                    var overdueFailMethod = typeof(MainWindow).GetMethod(
+                        "OverdueFail_Click",
+                        BindingFlags.NonPublic | BindingFlags.Instance)!;
+                    overdueFailMethod.Invoke(window, new object?[] { failBtn, new RoutedEventArgs() });
+                    Pump(120);
+
+                    Assert.True(overdueTask.Failed);
+                    Assert.DoesNotContain(overdueTask, vm.OverdueLane.Items);
+
+                    // 2. 新建今日带时段日程，通过编辑弹窗状态切换设为「已失败」
+                    vm.SelectedNav = vm.NavItems.First(n => n.Kind == PageKind.Overview);
+                    Pump(120);
+                    vm.OpenNewSchedule(DateTime.Today, 18 * 60, 19 * 60);
+                    vm.Editor.Title = "今日健身计划";
+                    vm.SaveEditor();
+                    var todayTask = vm.AllSchedules.First(t => t.Title == "今日健身计划");
+
+                    vm.OpenSchedule(todayTask);
+                    Assert.True(vm.Editor.IsStatusPending);
+                    vm.Editor.SetStatus(2);
+                    Assert.True(vm.Editor.IsStatusFailed);
+                    Assert.False(vm.Editor.IsStatusPending);
+                    Assert.False(vm.Editor.IsStatusDone);
+                    vm.SaveEditor();
+                    Pump(150);
+                    window.UpdateLayout();
+
+                    Assert.True(todayTask.Failed);
+                    Assert.False(todayTask.Done);
+                    Assert.Contains(todayTask, vm.LaneOfKind(LaneKind.Today).Items);
+
+                    // 验证概览卡片视觉元素：failedBadge、删除线、CheckDot 的叉号与红底
+                    var todayCard = FindVisualChildren<Border>(window)
+                        .First(b => Equals(b.Tag, "card") && ReferenceEquals(b.DataContext, todayTask));
+                    var failedBadge = FindVisualChildren<Border>(todayCard)
+                        .First(b => b.Name == "failedBadge");
+                    var titleText = FindVisualChildren<TextBlock>(todayCard)
+                        .First(t => t.Name == "titleText");
+                    var checkDot = FindVisualChildren<System.Windows.Controls.Primitives.ToggleButton>(todayCard).First();
+                    checkDot.ApplyTemplate();
+                    var crossPath = (System.Windows.Shapes.Path)checkDot.Template.FindName("cross", checkDot)!;
+                    var failFill = (Border)checkDot.Template.FindName("failFill", checkDot)!;
+
+                    Assert.Equal(Visibility.Visible, failedBadge.Visibility);
+                    Assert.Contains(TextDecorations.Strikethrough[0], titleText.TextDecorations);
+                    Assert.Equal(1.0, crossPath.Opacity);
+                    Assert.Equal(1.0, failFill.Opacity);
+
+                    // 导出概览页渲染截图供视觉审查
+                    window.UpdateLayout();
+                    Pump(120);
+                    var previewDir = @"C:\Users\chife\.gemini\antigravity\brain\d8f5b7d9-6645-4216-851b-51dfb27b11f9\scratch";
+                    Directory.CreateDirectory(previewDir);
+                    var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                        (int)Math.Max(1, window.ActualWidth),
+                        (int)Math.Max(1, window.ActualHeight),
+                        96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                    rtb.Render(window);
+                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+                    using (var fs = File.Create(Path.Combine(previewDir, "failed-ui-preview.png")))
+                        encoder.Save(fs);
+
+                    // 3. 切换到「视图（时间轴）」页确认已失败时间轴块渲染与删除线
+                    vm.SelectedNav = vm.NavItems.First(n => n.Kind == PageKind.Timeline);
+                    Border? failedBlock = null;
+                    Assert.True(
+                        PumpUntil(() =>
+                        {
+                            failedBlock = FindVisualChildren<Border>(window)
+                                .FirstOrDefault(b => Equals(b.Tag, "block")
+                                    && b.DataContext is TimelineBlockVM blk
+                                    && ReferenceEquals(blk.Task, todayTask));
+                            return failedBlock is not null && failedBlock.ActualHeight > 0;
+                        }, 2000),
+                        "时间轴失败日程块未渲染");
+                    window.UpdateLayout();
+                    var blkTitle = FindVisualChildren<TextBlock>(failedBlock!).First(t => t.Name == "blkTitle");
+                    Assert.Contains(TextDecorations.Strikethrough[0], blkTitle.TextDecorations);
+
+                    // 4. 切换明/暗主题验证无异常
+                    ThemeService.Toggle();
+                    vm.RefreshTimelineBrushes();
+                    Pump(80);
+                    ThemeService.Toggle();
+                    vm.RefreshTimelineBrushes();
+                    Pump(80);
+
+                    // 5. 切回概览页点击失败卡片的 CheckDot，直接恢复待办
+                    vm.SelectedNav = vm.NavItems.First(n => n.Kind == PageKind.Overview);
+                    Pump(120);
+                    todayCard = FindVisualChildren<Border>(window)
+                        .First(b => Equals(b.Tag, "card") && ReferenceEquals(b.DataContext, todayTask));
+                    checkDot = FindVisualChildren<System.Windows.Controls.Primitives.ToggleButton>(todayCard).First();
+                    var checkClickMethod = typeof(MainWindow).GetMethod(
+                        "Check_Click",
+                        BindingFlags.NonPublic | BindingFlags.Instance)!;
+                    checkClickMethod.Invoke(window, new object?[] { checkDot, new RoutedEventArgs() });
+                    Pump(100);
+
+                    Assert.False(todayTask.Failed);
+                    Assert.False(todayTask.Done);
+                }
+                finally
+                {
+                    window.ForceCloseForExit();
+                    vm.StopBackgroundTimers();
+                }
+            });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", prevDir);
+        }
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject
+    {
+        var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent);
+        for (var i = 0; i < count; i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is T typed) yield return typed;
+            foreach (var nested in FindVisualChildren<T>(child))
+                yield return nested;
+        }
+    }
+
     private static bool PumpUntil(Func<bool> condition, int timeoutMs = 1500)
     {
         var deadline = Environment.TickCount64 + timeoutMs;

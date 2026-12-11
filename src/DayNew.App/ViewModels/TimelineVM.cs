@@ -53,11 +53,46 @@ public sealed class TimelineBlockVM : ObservableObject
     private double _width = 150;
     private string? _previewTimeText;
 
+    private readonly IReadOnlyList<GoalChipVM> _compactGoalChips;
+    private readonly IReadOnlyList<GoalChipVM> _fullGoalChips;
+    private readonly bool _hasDistinctFullGoalChips;
+    private readonly string _notePreview;
+    private readonly double _titleWidth12;
+    private readonly double _compactChipsWidth;
+    private readonly double _fullChipsWidth;
+    private readonly double _peopleLocWidth;
+
+    private bool _isSingleLine;
+    private bool _isCompact;
+    private bool _isSmallBlock;
+    private bool _hasInlineDots;
+    private bool _canWrapTitle;
+    private bool _useFullGoalChips;
+    private double _chipTextMaxWidth;
+    private bool _showTagsAndGoals;
+    private bool _showPeopleOrLocations;
+    private bool _showNote;
+    private double _noteMaxHeight;
+    private bool _layoutDirty;
+
     public TimelineBlockVM(TaskVM task, double top, double height)
     {
         Task = task;
         _top = top;
         _height = height;
+
+        _compactGoalChips = task.CompactGoalChips;
+        _fullGoalChips = task.FullGoalChips;
+        _hasDistinctFullGoalChips = AreGoalChipListsDifferent(_compactGoalChips, _fullGoalChips);
+        _notePreview = BuildNotePreview(task);
+        _titleWidth12 = EstimateTextWidth(Title, 12);
+        _compactChipsWidth = ComputeChipsWidth(task, _compactGoalChips);
+        _fullChipsWidth = ComputeChipsWidth(task, _fullGoalChips);
+        _peopleLocWidth = (task.HasPersons && task.HasLocations)
+            ? EstimateTextWidth(task.PersonsText, 10) + 18 + EstimateTextWidth(task.LocationsText, 10) + 18
+            : 0;
+
+        UpdateLayoutState(notify: false);
     }
 
     public TaskVM Task { get; }
@@ -74,13 +109,26 @@ public sealed class TimelineBlockVM : ObservableObject
         set
         {
             if (!Set(ref _height, value)) return;
-            OnPropertyChanged(nameof(HasRoomForMeta));
-            OnPropertyChanged(nameof(HasSideMeta));
-            OnPropertyChanged(nameof(HasInlineDots));
-            OnPropertyChanged(nameof(IsSingleLine));
-            OnPropertyChanged(nameof(IsCompact));
-            OnPropertyChanged(nameof(IsSmallBlock));
+            _layoutDirty = false;
+            UpdateLayoutState(notify: true);
         }
+    }
+
+    public void SetGeometry(double top, double height, bool deferLayout = false)
+    {
+        Set(ref _top, top, nameof(Top));
+        if (!Set(ref _height, height, nameof(Height))) return;
+        if (deferLayout)
+            _layoutDirty = true;
+        else
+            UpdateLayoutState(notify: true);
+    }
+
+    public void CommitDeferredLayout()
+    {
+        if (!_layoutDirty) return;
+        _layoutDirty = false;
+        UpdateLayoutState(notify: true);
     }
 
     /// <summary>重叠避让后的横坐标与宽度（同一时段多条就并排分宽度）。</summary>
@@ -96,8 +144,7 @@ public sealed class TimelineBlockVM : ObservableObject
         set
         {
             if (!Set(ref _width, value)) return;
-            OnPropertyChanged(nameof(HasSideMeta));
-            OnPropertyChanged(nameof(HasInlineDots));
+            if (!_layoutDirty) UpdateLayoutState(notify: true);
         }
     }
 
@@ -117,10 +164,18 @@ public sealed class TimelineBlockVM : ObservableObject
     {
         get
         {
-            var lines = new List<string>(4);
+            var lines = new List<string>(6);
+            if (Task.Failed) lines.Add("状态：已失败");
+            else if (Task.Done) lines.Add("状态：已完成");
             if (Task.HasGoal) lines.Add($"目标：{Task.GoalLabel}");
             if (Task.HasPersons) lines.Add($"人物：{Task.PersonsText}");
             if (Task.HasLocations) lines.Add($"地点：{Task.LocationsText}");
+            if (HasNote)
+            {
+                var preview = NotePreview.Replace('\n', ' ');
+                if (preview.Length > 120) preview = preview[..120] + "…";
+                lines.Add($"备注：{preview}");
+            }
             lines.Add("双击编辑");
             return string.Join("\n", lines);
         }
@@ -128,25 +183,166 @@ public sealed class TimelineBlockVM : ObservableObject
 
     public bool HasMeta => Task.Tags.Count > 0 || Task.HasGoal || Task.HasPeopleOrLocations;
 
-    /// <summary>块够不够高再写标签和目标；太矮就只写标题和时间，不留半行。</summary>
-    public bool HasRoomForMeta => Height >= 60;
+    public bool HasTagsOrGoals => Task.Tags.Count > 0 || Task.HasGoal;
 
-    /// <summary>常规高度且宽度足够时，在块右侧并排显示标签和目标。</summary>
-    public bool HasSideMeta => !IsSingleLine && Width >= 96 && HasMeta;
+    public bool HasNote => Task.HasNote;
+
+    public string NotePreview => _notePreview;
+
+    public bool CanWrapTitle => _canWrapTitle;
+
+    public double ChipTextMaxWidth => _chipTextMaxWidth;
+
+    public IReadOnlyList<GoalChipVM> GoalChips => _useFullGoalChips ? _fullGoalChips : _compactGoalChips;
+
+    public bool ShowTagsAndGoals => _showTagsAndGoals;
+
+    public bool ShowPeopleOrLocations => _showPeopleOrLocations;
+
+    public bool ShowNote => _showNote;
+
+    public double NoteMaxHeight => _noteMaxHeight;
+
+    private void UpdateLayoutState(bool notify)
+    {
+        var isSingleLine = _height < 38;
+        var isCompact = _height >= 38 && _height < 50;
+        var isSmallBlock = _height < 26;
+        var hasInlineDots = isSingleLine && _width >= 110 && HasMeta;
+        var canWrapTitle = _height >= 72;
+        var useFullGoalChips = _height >= 92;
+        var chipTextMaxWidth = Math.Max(40, _width - 30);
+
+        var showTagsGoals = false;
+        var showPeopleLoc = false;
+        var showNote = false;
+        var noteMaxHeight = 0.0;
+
+        if (!isSingleLine && !isCompact)
+        {
+            var usableWidth = Math.Max(48, _width - 18);
+            var remaining = _height - 10;
+            var titleHeight = (canWrapTitle && _titleWidth12 > usableWidth) ? 32.0 : 16.0;
+            remaining -= titleHeight + 16;
+
+            if (HasTagsOrGoals && remaining >= 15)
+            {
+                showTagsGoals = true;
+                var chipsWidth = useFullGoalChips ? _fullChipsWidth : _compactChipsWidth;
+                var wraps = Task.Tags.Count > 0 && Task.HasGoal && chipsWidth > usableWidth;
+                remaining -= wraps ? 32 : 17;
+            }
+
+            if (Task.HasPeopleOrLocations && remaining >= 15)
+            {
+                showPeopleLoc = true;
+                var wraps = Task.HasPersons && Task.HasLocations && _peopleLocWidth > usableWidth;
+                remaining -= wraps ? 30 : 16;
+            }
+
+            if (HasNote && remaining >= 17)
+            {
+                showNote = true;
+                var lines = Math.Max(1, (int)Math.Floor((remaining - 3) / 14.0));
+                noteMaxHeight = lines * 14.0 + 1.0;
+            }
+        }
+
+        SetAndNotify(ref _isSingleLine, isSingleLine, nameof(IsSingleLine), notify);
+        SetAndNotify(ref _isCompact, isCompact, nameof(IsCompact), notify);
+        SetAndNotify(ref _isSmallBlock, isSmallBlock, nameof(IsSmallBlock), notify);
+        SetAndNotify(ref _hasInlineDots, hasInlineDots, nameof(HasInlineDots), notify);
+        SetAndNotify(ref _canWrapTitle, canWrapTitle, nameof(CanWrapTitle), notify);
+
+        if (_useFullGoalChips != useFullGoalChips)
+        {
+            _useFullGoalChips = useFullGoalChips;
+            if (notify && _hasDistinctFullGoalChips)
+                OnPropertyChanged(nameof(GoalChips));
+        }
+
+        if (Math.Abs(_chipTextMaxWidth - chipTextMaxWidth) > 0.001)
+        {
+            _chipTextMaxWidth = chipTextMaxWidth;
+            if (notify) OnPropertyChanged(nameof(ChipTextMaxWidth));
+        }
+
+        SetAndNotify(ref _showTagsAndGoals, showTagsGoals, nameof(ShowTagsAndGoals), notify);
+        SetAndNotify(ref _showPeopleOrLocations, showPeopleLoc, nameof(ShowPeopleOrLocations), notify);
+        SetAndNotify(ref _showNote, showNote, nameof(ShowNote), notify);
+
+        if (Math.Abs(_noteMaxHeight - noteMaxHeight) > 0.001)
+        {
+            _noteMaxHeight = noteMaxHeight;
+            if (notify) OnPropertyChanged(nameof(NoteMaxHeight));
+        }
+    }
+
+    private void SetAndNotify(ref bool field, bool value, string propertyName, bool notify)
+    {
+        if (field == value) return;
+        field = value;
+        if (notify) OnPropertyChanged(propertyName);
+    }
+
+    private static bool AreGoalChipListsDifferent(IReadOnlyList<GoalChipVM> a, IReadOnlyList<GoalChipVM> b)
+    {
+        if (a.Count != b.Count) return true;
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (a[i].IsRoot != b[i].IsRoot || !string.Equals(a[i].DisplayText, b[i].DisplayText, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static string BuildNotePreview(TaskVM task)
+    {
+        if (!task.HasNote) return "";
+        var normalized = task.Note.Trim().Replace("\r\n", "\n").Replace('\r', '\n');
+        while (normalized.Contains("\n\n", StringComparison.Ordinal))
+            normalized = normalized.Replace("\n\n", "\n", StringComparison.Ordinal);
+        return normalized;
+    }
+
+    private static double ComputeChipsWidth(TaskVM task, IReadOnlyList<GoalChipVM> goalChips)
+    {
+        if (task.Tags.Count == 0 || !task.HasGoal) return 0;
+
+        double width = 0;
+        for (var i = 0; i < task.Tags.Count; i++)
+            width += EstimateTextWidth(task.Tags[i].Name, 10) + 14;
+        for (var i = 0; i < goalChips.Count; i++)
+            width += EstimateTextWidth(goalChips[i].DisplayText, 10) + (goalChips[i].IsRoot ? 14 : 8);
+        return width;
+    }
+
+    private static double EstimateTextWidth(string text, double fontSize)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        double width = 0;
+        foreach (var ch in text)
+            width += ch <= 0x7F ? fontSize * 0.55 : fontSize;
+        return width;
+    }
 
     /// <summary>单行矮块且宽度够时，仅展示小色点，避免裁切文字。</summary>
-    public bool HasInlineDots => IsSingleLine && Width >= 110 && HasMeta;
+    public bool HasInlineDots => _hasInlineDots;
 
     /// <summary>太矮放不下两行时（如 1 时缩放下的 15–45 分钟）改成单行并排，绝不纵向裁切。</summary>
-    public bool IsSingleLine => Height < 38;
+    public bool IsSingleLine => _isSingleLine;
 
-    /// <summary>略紧凑的两行块（38–48px）收紧上下边距与字号。</summary>
-    public bool IsCompact => Height >= 38 && Height < 48;
+    /// <summary>略紧凑的两行块（38–50px）收紧上下边距与字号。</summary>
+    public bool IsCompact => _isCompact;
 
     /// <summary>极矮块收窄上下边缘拖拽热区，给中间留出移动/双击区域。</summary>
-    public bool IsSmallBlock => Height < 26;
+    public bool IsSmallBlock => _isSmallBlock;
 
     public bool Done => Task.Done;
+
+    public bool Failed => Task.Failed;
+
+    public bool IsEnded => Task.IsEnded;
 
     public string TimeText => _previewTimeText ?? Task.TimeLabel;
 

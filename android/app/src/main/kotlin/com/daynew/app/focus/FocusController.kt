@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import com.daynew.app.data.DayNewRepository
 import com.daynew.sync.DeadlineRules
+import com.daynew.sync.isEnded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -110,8 +111,8 @@ class FocusController(
                     return@serialized
                 }
                 val task = repository.getScheduleById(taskId)
-                if (task == null || task.done) {
-                    notice = "该日程已完成或不存在，无法开启专注"
+                if (task == null || task.isEnded) {
+                    notice = "该日程已结束或不存在，无法开启专注"
                     publish()
                     return@serialized
                 }
@@ -285,7 +286,7 @@ class FocusController(
         val nowTime = LocalTime.now()
         val candidate = repository.currentStore().schedules
             .asSequence()
-            .filter { !it.del && !it.done && DeadlineRules.parseDue(it.due).date == today }
+            .filter { !it.del && !it.isEnded && DeadlineRules.parseDue(it.due).date == today }
             .mapNotNull { item ->
                 val startClock = DeadlineRules.tryParseClock(item.start) ?: return@mapNotNull null
                 val endClock = DeadlineRules.tryParseClock(item.end) ?: return@mapNotNull null

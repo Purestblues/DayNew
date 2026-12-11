@@ -5,6 +5,8 @@ import com.daynew.app.data.DayNewRepository
 import com.daynew.sync.ConnectionTestResult
 import com.daynew.sync.DeviceSnapshotDto
 import com.daynew.sync.HlcClock
+import com.daynew.sync.S3Client
+import com.daynew.sync.S3Config
 import com.daynew.sync.WebDavClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -28,13 +30,14 @@ sealed interface SyncExecutionResult {
 }
 
 /**
- * 协调 WebDAV 拉取 -> HLC 字段级合并 -> 推送本机快照 (.json.gz)，由互斥锁保护防止并发冲突。
+ * 协调 WebDAV / S3 拉取 -> HLC 字段级合并 -> 推送本机快照 (.json.gz)，由互斥锁保护防止并发冲突。
  */
 class SyncCoordinator(
     private val appContext: Context,
     private val repository: DayNewRepository,
     val preferencesStore: SyncPreferencesStore,
     private val clientFactory: () -> WebDavClient = { WebDavClient() },
+    private val s3ClientFactory: () -> S3Client = { S3Client() },
 ) {
     private val syncMutex = Mutex()
     private val timeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
@@ -55,6 +58,50 @@ class SyncCoordinator(
         }
     }
 
+    suspend fun testS3Connection(
+        endpoint: String,
+        bucket: String,
+        region: String,
+        prefix: String,
+        accessKeyId: String,
+        secretInput: String,
+        forcePathStyle: Boolean,
+    ): ConnectionTestResult = withContext(Dispatchers.IO) {
+        val resolvedSecret = secretInput.ifEmpty { preferencesStore.readDecryptedS3Secret() }
+        if (endpoint.isBlank() || bucket.isBlank() || accessKeyId.isBlank() || resolvedSecret.isEmpty()) {
+            return@withContext ConnectionTestResult(false, "请填写完整的 Endpoint、Bucket、AccessKey 与 Secret")
+        }
+        runCatching {
+            s3ClientFactory().testConnection(
+                S3Config(
+                    endpoint = endpoint.trim(),
+                    bucket = bucket.trim(),
+                    region = region.trim(),
+                    prefix = prefix.trim(),
+                    accessKeyId = accessKeyId.trim(),
+                    accessKeySecret = resolvedSecret,
+                    forcePathStyle = forcePathStyle,
+                ),
+            )
+        }.getOrElse { ex ->
+            ConnectionTestResult(false, ex.message ?: "连接异常")
+        }
+    }
+
+    fun setSyncProvider(provider: String) {
+        val next = if (provider.equals("s3", ignoreCase = true)) "s3" else "webdav"
+        val updated = preferencesStore.updateConfig { old ->
+            if (old.syncProvider.equals(next, ignoreCase = true)) return@updateConfig old
+            old.copy(
+                syncProvider = next,
+                peerEtags = emptyMap(),
+                lastSyncedFingerprint = "",
+                lastSyncError = "",
+            )
+        }
+        refreshSchedule(updated)
+    }
+
     fun saveConfig(
         folderUrl: String,
         username: String,
@@ -67,34 +114,70 @@ class SyncCoordinator(
             preferencesStore.currentConfig().encryptedPassword
         }
         val updated = preferencesStore.updateConfig { old ->
-            val urlChanged = old.serverUrl.trim() != folderUrl.trim()
+            val targetChanged = !old.syncProvider.equals("webdav", ignoreCase = true) ||
+                old.serverUrl.trim() != folderUrl.trim()
             old.copy(
+                syncProvider = "webdav",
                 serverUrl = folderUrl.trim(),
                 username = username.trim(),
                 encryptedPassword = encrypted,
                 autoSyncEnabled = autoSyncEnabled,
-                peerEtags = if (urlChanged) emptyMap() else old.peerEtags,
-                peerWatermarks = if (urlChanged) emptyMap() else old.peerWatermarks,
+                peerEtags = if (targetChanged) emptyMap() else old.peerEtags,
+                peerWatermarks = if (targetChanged) emptyMap() else old.peerWatermarks,
+                lastSyncedFingerprint = if (targetChanged) "" else old.lastSyncedFingerprint,
                 lastSyncError = "",
             )
         }
+        refreshSchedule(updated)
+    }
 
-        val ready = updated.serverUrl.isNotBlank() &&
-            updated.username.isNotBlank() &&
-            updated.encryptedPassword.isNotBlank()
-        if (updated.autoSyncEnabled && ready) {
-            SyncWorkScheduler.ensurePeriodic(appContext)
+    fun saveS3Config(
+        endpoint: String,
+        bucket: String,
+        region: String,
+        prefix: String,
+        accessKeyId: String,
+        secretInput: String,
+        forcePathStyle: Boolean,
+        autoSyncEnabled: Boolean,
+    ) {
+        val encrypted = if (secretInput.isNotEmpty()) {
+            KeystoreCrypto.encrypt(secretInput)
         } else {
-            SyncWorkScheduler.cancelPeriodic(appContext)
+            preferencesStore.currentConfig().s3EncryptedSecret
         }
+        val updated = preferencesStore.updateConfig { old ->
+            val targetChanged = !old.syncProvider.equals("s3", ignoreCase = true) ||
+                old.s3Endpoint.trim() != endpoint.trim() ||
+                old.s3Bucket.trim() != bucket.trim() ||
+                old.s3Prefix.trim() != prefix.trim()
+            old.copy(
+                syncProvider = "s3",
+                s3Endpoint = endpoint.trim(),
+                s3Bucket = bucket.trim(),
+                s3Region = region.trim(),
+                s3Prefix = prefix.trim(),
+                s3AccessKeyId = accessKeyId.trim(),
+                s3EncryptedSecret = encrypted,
+                s3ForcePathStyle = forcePathStyle,
+                autoSyncEnabled = autoSyncEnabled,
+                peerEtags = if (targetChanged) emptyMap() else old.peerEtags,
+                peerWatermarks = if (targetChanged) emptyMap() else old.peerWatermarks,
+                lastSyncedFingerprint = if (targetChanged) "" else old.lastSyncedFingerprint,
+                lastSyncError = "",
+            )
+        }
+        refreshSchedule(updated)
     }
 
     fun setAutoSyncEnabled(enabled: Boolean) {
         val updated = preferencesStore.updateConfig { it.copy(autoSyncEnabled = enabled) }
-        val ready = updated.serverUrl.isNotBlank() &&
-            updated.username.isNotBlank() &&
-            updated.encryptedPassword.isNotBlank()
-        if (enabled && ready) {
+        refreshSchedule(updated)
+    }
+
+    private fun refreshSchedule(cfg: SyncConfigDto) {
+        val ready = SyncPreferencesStore.isConfigReady(cfg)
+        if (cfg.autoSyncEnabled && ready) {
             SyncWorkScheduler.ensurePeriodic(appContext)
         } else {
             SyncWorkScheduler.cancelPeriodic(appContext)
@@ -103,22 +186,52 @@ class SyncCoordinator(
 
     suspend fun syncNow(forcePush: Boolean = false): SyncExecutionResult = syncMutex.withLock {
         val cfg = preferencesStore.currentConfig()
-        val password = preferencesStore.readDecryptedPassword()
-        if (cfg.serverUrl.isBlank() || cfg.username.isBlank() || password.isEmpty()) {
-            return@withLock SyncExecutionResult.NotConfigured("尚未配置 WebDAV 同步信息")
+        val useS3 = cfg.syncProvider.equals("s3", ignoreCase = true)
+        val webDavPassword = if (useS3) "" else preferencesStore.readDecryptedPassword()
+        val s3Secret = if (useS3) preferencesStore.readDecryptedS3Secret() else ""
+
+        if (useS3) {
+            if (cfg.s3Endpoint.isBlank() || cfg.s3Bucket.isBlank() || cfg.s3AccessKeyId.isBlank() || s3Secret.isEmpty()) {
+                return@withLock SyncExecutionResult.NotConfigured("尚未配置 S3 / 阿里云 OSS 同步信息")
+            }
+        } else {
+            if (cfg.serverUrl.isBlank() || cfg.username.isBlank() || webDavPassword.isEmpty()) {
+                return@withLock SyncExecutionResult.NotConfigured("尚未配置 WebDAV 同步信息")
+            }
+        }
+
+        val s3Config = if (useS3) {
+            S3Config(
+                endpoint = cfg.s3Endpoint,
+                bucket = cfg.s3Bucket,
+                region = cfg.s3Region,
+                prefix = cfg.s3Prefix,
+                accessKeyId = cfg.s3AccessKeyId,
+                accessKeySecret = s3Secret,
+                forcePathStyle = cfg.s3ForcePathStyle,
+            )
+        } else {
+            null
         }
 
         preferencesStore.setSyncing(true)
         try {
             withContext(Dispatchers.IO) {
-                val client = clientFactory()
-                val pullBundle = client.pullRemoteSnapshots(
-                    folderUrl = cfg.serverUrl,
-                    user = cfg.username,
-                    password = password,
-                    ownDeviceId = repository.deviceId,
-                    cachedPeerEtags = cfg.peerEtags,
-                )
+                val pullBundle = if (s3Config != null) {
+                    s3ClientFactory().pullRemoteSnapshots(
+                        cfg = s3Config,
+                        ownDeviceId = repository.deviceId,
+                        cachedPeerEtags = cfg.peerEtags,
+                    )
+                } else {
+                    clientFactory().pullRemoteSnapshots(
+                        folderUrl = cfg.serverUrl,
+                        user = cfg.username,
+                        password = webDavPassword,
+                        ownDeviceId = repository.deviceId,
+                        cachedPeerEtags = cfg.peerEtags,
+                    )
+                }
 
                 val nextEtags = cfg.peerEtags.toMutableMap()
                 val nextWatermarks = cfg.peerWatermarks.toMutableMap()
@@ -164,12 +277,19 @@ class SyncCoordinator(
                         store = currentStore,
                         completions = currentCompletions,
                     )
-                    client.pushDeviceSnapshot(
-                        folderUrl = cfg.serverUrl,
-                        user = cfg.username,
-                        password = password,
-                        snapshot = snapshot,
-                    )
+                    if (s3Config != null) {
+                        s3ClientFactory().pushDeviceSnapshot(
+                            cfg = s3Config,
+                            snapshot = snapshot,
+                        )
+                    } else {
+                        clientFactory().pushDeviceSnapshot(
+                            folderUrl = cfg.serverUrl,
+                            user = cfg.username,
+                            password = webDavPassword,
+                            snapshot = snapshot,
+                        )
+                    }
                     pushed = true
                 }
 
