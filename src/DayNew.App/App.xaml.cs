@@ -51,6 +51,7 @@ public partial class App : Application
     private McpServerService? _mcpServer;
     private FocusMiniWindow? _focusMini;
     private DispatcherTimer? _trimTimer;
+    private DispatcherTimer? _autoUpdateTimer;
     private Rect? _savedWindowBounds;
     private WindowState? _savedWindowState;
     private bool _exiting;
@@ -128,6 +129,33 @@ public partial class App : Application
             _mcpServer = new McpServerService(_vm, Dispatcher);
             _vm.AttachMcpServer(_mcpServer);
             _mcpServer.StartOrRestart();
+
+            _vm.PrepareForUpdateRestart = () =>
+            {
+                _exiting = true;
+                _trimTimer?.Stop();
+                _autoUpdateTimer?.Stop();
+                _vm.StopBackgroundTimers();
+                _vm.FlushSave();
+                _mcpServer?.Dispose();
+                _hotKeys?.Dispose();
+                _notifications?.Dispose();
+                _tray?.Dispose();
+                _wakeupWindow?.Dispose();
+                try { _instanceMutex?.ReleaseMutex(); } catch { }
+                _instanceMutex?.Dispose();
+                _instanceMutex = null;
+            };
+
+            _autoUpdateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            _autoUpdateTimer.Tick += async (_, _) =>
+            {
+                _autoUpdateTimer?.Stop();
+                if (_exiting || _vm is null || !_vm.AutoCheckUpdateEnabled) return;
+                await _vm.CheckForUpdatesAsync(silent: true);
+            };
+            if (_vm.AutoCheckUpdateEnabled)
+                _autoUpdateTimer.Start();
 
             var (todayPending, overdueCount) = _vm.GetSummaryCounts();
             _tray.UpdateTooltip(todayPending, overdueCount);
@@ -356,6 +384,7 @@ public partial class App : Application
             _cleanedUp = true;
             _exiting = true;
             _trimTimer?.Stop();
+            _autoUpdateTimer?.Stop();
 
             if (_vm is not null)
             {

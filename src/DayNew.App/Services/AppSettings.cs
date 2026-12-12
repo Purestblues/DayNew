@@ -27,6 +27,10 @@ public sealed class AppSettings
 
     public bool NotifyEnabled { get; set; } = true;
 
+    public bool AutoCheckUpdateEnabled { get; set; } = true;
+
+    public string UpdateMirrorPrefix { get; set; } = "";
+
     public bool DailyDigestEnabled { get; set; } = true;
 
     /// <summary>开始专注时自动弹出桌面迷你悬浮胶囊。</summary>
@@ -192,6 +196,8 @@ public sealed class AppSettings
                 loaded.DefaultRemind = loaded.DefaultRemind is null
                     ? RemindRules.Default
                     : RemindRules.Normalize(loaded.DefaultRemind);
+
+                loaded.UpdateMirrorPrefix ??= "";
 
                 if (string.IsNullOrWhiteSpace(loaded.WebDavUrl))
                     loaded.WebDavUrl = "https://dav.jianguoyun.com/dav/DayNew/";

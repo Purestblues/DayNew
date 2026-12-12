@@ -91,6 +91,10 @@ public sealed class MainViewModel : ObservableObject
     private bool _isGoalPickerOpen;
     private string _webDavPasswordCache = "";
     private string _s3SecretCache = "";
+    private readonly AppUpdateService _updateService = new();
+    private UpdateStateSnapshot _updateState;
+    private bool _updateBannerDismissed;
+    public Action? PrepareForUpdateRestart { get; set; }
     private DataTransferService.ImportPackagePreview? _pendingImportPackage;
     private string _pendingImportFileName = "";
     private string _pendingImportSummary = "";
@@ -102,6 +106,7 @@ public sealed class MainViewModel : ObservableObject
     private GoalNodeVM? _selectedGoalNodeDetail;
     private int _tagDetailTodayIndex;
     private string? _goalTreeOpenSnapshot;
+    private bool _goalTreeNeedsRefresh;
 
     public bool IsEditorOpen
     {
@@ -296,7 +301,24 @@ public sealed class MainViewModel : ObservableObject
           ?? SelectedLocationDetail?.Name
           ?? "";
 
-    public ObservableCollection<TagDayColumnVM> TagDetailDays { get; } = new();
+    public IReadOnlyList<TagDayColumnVM> TagDetailDays { get; private set; } = Array.Empty<TagDayColumnVM>();
+    private DateTime _detailBuiltDate;
+
+    internal void PrepareDetailDays()
+    {
+        if (TagDetailDays.Count == 0) EnsureDetailDays(TimelineStart(), DayCount);
+    }
+
+    private void EnsureDetailDays(DateTime start, int count)
+    {
+        var today = DateTime.Today;
+        _tagDetailTodayIndex = (today - start).Days;
+        if (_detailBuiltDate == today && TagDetailDays.Count == count && TagDetailDays[0].Date == start) return;
+        _detailBuiltDate = today;
+        TagDetailDays = Enumerable.Range(0, count)
+            .Select(index => new TagDayColumnVM(start.AddDays(index))).ToArray();
+        OnPropertyChanged(nameof(TagDetailDays));
+    }
 
     public int TagDetailTodayIndex => _tagDetailTodayIndex;
 
@@ -467,6 +489,123 @@ public sealed class MainViewModel : ObservableObject
     public string DataFolderPath => StoreFile.Folder;
 
     public string AppVersion => "v" + (typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "0.1.0");
+
+    public bool AutoCheckUpdateEnabled
+    {
+        get => Settings.AutoCheckUpdateEnabled;
+        set
+        {
+            if (Settings.AutoCheckUpdateEnabled == value) return;
+            Settings.AutoCheckUpdateEnabled = value;
+            Settings.Save();
+            OnPropertyChanged();
+            Notify(value ? "已开启启动自动检查并静默下载更新" : "已关闭自动检查更新");
+        }
+    }
+
+    public string UpdateMirrorPrefix
+    {
+        get => Settings.UpdateMirrorPrefix;
+        set
+        {
+            var next = (value ?? "").Trim();
+            if (Settings.UpdateMirrorPrefix == next) return;
+            Settings.UpdateMirrorPrefix = next;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public string UpdateStatusText => _updateState.StatusMessage;
+
+    public string UpdateLatestVersion => _updateState.LatestVersion;
+
+    public int UpdateProgress => _updateState.ProgressPercent;
+
+    public bool IsUpdateBusy => _updateState.Status is UpdateStatus.Checking or UpdateStatus.Downloading;
+
+    public bool IsUpdateIdle => !IsUpdateBusy;
+
+    public bool IsUpdateDownloading => _updateState.Status == UpdateStatus.Downloading;
+
+    public bool IsUpdateReady => _updateState.Status == UpdateStatus.ReadyToInstall;
+
+    public bool ShowUpdateBanner => IsUpdateReady && !_updateBannerDismissed;
+
+    public string UpdateActionButtonText => _updateState.IsVelopackReady ? "立即重启更新" : "运行安装程序";
+
+    public string UpdateCheckButtonText => _updateState.Status switch
+    {
+        UpdateStatus.Checking => "检查中…",
+        UpdateStatus.Downloading => $"下载中 {_updateState.ProgressPercent}%",
+        _ => "检查更新",
+    };
+
+    public string UpdateBannerTitle => string.IsNullOrEmpty(_updateState.LatestVersion)
+        ? "新版本已下载完成"
+        : $"新版本 v{_updateState.LatestVersion} 已就绪";
+
+    public async Task CheckForUpdatesAsync(bool silent = false)
+    {
+        var result = await _updateService.CheckAndAutoDownloadAsync(
+            AppVersion,
+            Settings.UpdateMirrorPrefix,
+            silent);
+
+        if (!silent)
+        {
+            if (result.Status == UpdateStatus.UpToDate)
+                Notify(result.StatusMessage);
+            else if (result.Status == UpdateStatus.Error)
+                Notify(result.StatusMessage, highlight: true);
+            else if (result.Status == UpdateStatus.ReadyToInstall)
+                Notify(result.StatusMessage);
+        }
+    }
+
+    public void ApplyDownloadedUpdate()
+    {
+        if (!_updateService.ApplyUpdate(PrepareForUpdateRestart))
+            Notify("更新尚未准备就绪或安装程序不存在", highlight: true);
+    }
+
+    public void DismissUpdateBanner()
+    {
+        if (_updateBannerDismissed) return;
+        _updateBannerDismissed = true;
+        OnPropertyChanged(nameof(ShowUpdateBanner));
+    }
+
+    private void OnUpdateStateChanged(UpdateStateSnapshot snapshot)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(() => ApplyUpdateSnapshot(snapshot));
+            return;
+        }
+        ApplyUpdateSnapshot(snapshot);
+    }
+
+    private void ApplyUpdateSnapshot(UpdateStateSnapshot snapshot)
+    {
+        var becameReady = _updateState.Status != UpdateStatus.ReadyToInstall &&
+                          snapshot.Status == UpdateStatus.ReadyToInstall;
+        _updateState = snapshot;
+        if (becameReady) _updateBannerDismissed = false;
+
+        OnPropertyChanged(nameof(UpdateStatusText));
+        OnPropertyChanged(nameof(UpdateLatestVersion));
+        OnPropertyChanged(nameof(UpdateProgress));
+        OnPropertyChanged(nameof(IsUpdateBusy));
+        OnPropertyChanged(nameof(IsUpdateIdle));
+        OnPropertyChanged(nameof(IsUpdateDownloading));
+        OnPropertyChanged(nameof(IsUpdateReady));
+        OnPropertyChanged(nameof(ShowUpdateBanner));
+        OnPropertyChanged(nameof(UpdateActionButtonText));
+        OnPropertyChanged(nameof(UpdateCheckButtonText));
+        OnPropertyChanged(nameof(UpdateBannerTitle));
+    }
 
     public string WebDavUrl
     {
@@ -1345,7 +1484,7 @@ public sealed class MainViewModel : ObservableObject
 
     private void RebuildSearchResults()
     {
-        SearchResults.Clear();
+        var results = new List<SearchItemVM>();
         var raw = (SearchQuery ?? "").Trim();
         var tokens = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
@@ -1359,12 +1498,12 @@ public sealed class MainViewModel : ObservableObject
                          .ThenBy(t => t.Order)
                          .Take(10))
             {
-                SearchResults.Add(CreateScheduleSearchItem(task));
+                results.Add(CreateScheduleSearchItem(task));
             }
 
             foreach (var goal in ActiveGoals.Take(4))
             {
-                SearchResults.Add(new SearchItemVM
+                results.Add(new SearchItemVM
                 {
                     Kind = SearchResultKind.Goal,
                     KindBadge = "目标",
@@ -1388,14 +1527,14 @@ public sealed class MainViewModel : ObservableObject
                          .ThenBy(t => t.StartTime ?? TimeSpan.MaxValue)
                          .Take(20))
             {
-                SearchResults.Add(CreateScheduleSearchItem(task));
+                results.Add(CreateScheduleSearchItem(task));
             }
 
             foreach (var goal in Goals
                          .Where(g => MatchesAllTokens(tokens, g.Title, string.Join(' ', g.Nodes.Select(n => n.Title))))
                          .Take(8))
             {
-                SearchResults.Add(new SearchItemVM
+                results.Add(new SearchItemVM
                 {
                     Kind = SearchResultKind.Goal,
                     KindBadge = "目标",
@@ -1410,7 +1549,7 @@ public sealed class MainViewModel : ObservableObject
             foreach (var tag in Tags.Where(t => MatchesAllTokens(tokens, t.Name)).Take(6))
             {
                 var count = _all.Count(s => s.Tags.Contains(tag));
-                SearchResults.Add(new SearchItemVM
+                results.Add(new SearchItemVM
                 {
                     Kind = SearchResultKind.Tag,
                     KindBadge = "标签",
@@ -1424,7 +1563,7 @@ public sealed class MainViewModel : ObservableObject
             foreach (var person in Persons.Where(p => MatchesAllTokens(tokens, p.Name)).Take(6))
             {
                 var count = _all.Count(s => s.Persons.Contains(person));
-                SearchResults.Add(new SearchItemVM
+                results.Add(new SearchItemVM
                 {
                     Kind = SearchResultKind.Person,
                     KindBadge = "人物",
@@ -1437,7 +1576,7 @@ public sealed class MainViewModel : ObservableObject
             foreach (var loc in Locations.Where(l => MatchesAllTokens(tokens, l.Name)).Take(6))
             {
                 var count = _all.Count(s => s.Locations.Contains(loc));
-                SearchResults.Add(new SearchItemVM
+                results.Add(new SearchItemVM
                 {
                     Kind = SearchResultKind.Location,
                     KindBadge = "地点",
@@ -1448,6 +1587,11 @@ public sealed class MainViewModel : ObservableObject
             }
         }
 
+        for (var index = 0; index < Math.Min(SearchResults.Count, results.Count); index++)
+        {
+            if (SearchResults[index].Matches(results[index])) results[index] = SearchResults[index];
+        }
+        SyncItems(SearchResults, results);
         SelectSearchIndex(SearchResults.Count > 0 ? 0 : -1);
         OnPropertyChanged(nameof(HasSearchResults));
         OnPropertyChanged(nameof(SearchEmptyHint));
@@ -1729,6 +1873,8 @@ public sealed class MainViewModel : ObservableObject
         _webDavPasswordCache = Settings.GetWebDavPassword();
         _s3SecretCache = Settings.GetS3AccessKeySecret();
         _mcpPortText = Settings.McpPort.ToString();
+        _updateState = _updateService.CurrentState;
+        _updateService.StateChanged += OnUpdateStateChanged;
         Editor = new ScheduleEditorVM(this);
         PresetManager = new PresetManagerVM(this);
         GoalTreeEditor = new GoalTreeEditorVM(this);
@@ -1908,7 +2054,7 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (Set(ref _eisenhowerNextThreeDaysOnly, value))
-                RebuildQuadrants();
+                RebuildQuadrants(_all.OrderBy(task => task.Order));
         }
     }
 
@@ -2117,14 +2263,17 @@ public sealed class MainViewModel : ObservableObject
         DeadlineGroups.Clear();
         FutureTasks.Clear();
         FocusCandidateTasks.Clear();
-        TagDetailDays.Clear();
+        TagDetailDays = Array.Empty<TagDayColumnVM>();
+        OnPropertyChanged(nameof(TagDetailDays));
         TimelineDays.Clear();
         TimelineHours.Clear();
         GridBrush = Brushes.Transparent;
         OnPropertyChanged(nameof(GridBrush));
     }
 
-    public void Rebuild()
+    public void Rebuild() => RebuildViews(null);
+
+    private void RebuildViews(TaskVM? changedTask)
     {
         Focus.SyncWithSchedules();
         if (!_hasActiveView)
@@ -2139,37 +2288,48 @@ public sealed class MainViewModel : ObservableObject
         }
 
         _uiDirty = false;
-        foreach (var lane in Lanes) lane.Items.Clear();
-
-        foreach (var task in _all.OrderBy(t => t.Order))
-        {
-            if (LaneFor(task) is { } kind)
-                LaneOfKind(kind).Items.Add(task);
-        }
+        var ordered = _all.OrderBy(task => task.Order).ToList();
+        var lanes = ordered.ToLookup(LaneFor);
+        foreach (var lane in Lanes) SyncItems(lane.Items, lanes[lane.Kind].ToList());
 
         SyncGoalGroups();
 
+        var goalTasks = ordered.Where(task => task.HasGoal)
+            .SelectMany(task => task.GoalBindings.Select(binding => binding.Goal).Distinct(),
+                (task, goal) => (task, goal)).ToLookup(pair => pair.goal, pair => pair.task);
+        var nodeCounts = new Dictionary<GoalNodeVM, (int Total, int Done)>();
+        foreach (var task in ordered)
+        {
+            foreach (var binding in task.GoalBindings)
+            {
+                if (binding.Node is not { } node) continue;
+                var counts = nodeCounts.GetValueOrDefault(node);
+                nodeCounts[node] = (counts.Total + 1, counts.Done + (task.Done ? 1 : 0));
+            }
+        }
+
         foreach (var goal in Goals)
         {
-            goal.Tasks.Clear();
-            foreach (var task in _all.Where(t => t.HasGoalRef(goal)).OrderBy(t => t.Order))
-                goal.Tasks.Add(task);
+            SyncItems(goal.Tasks, goalTasks[goal].ToList());
 
             goal.RootNode.TaskCount = goal.Total;
             goal.RootNode.DoneTaskCount = goal.DoneCount;
 
             foreach (var node in goal.Nodes)
             {
-                var nodeTasks = _all.Where(t => t.GoalBindings.Any(b => ReferenceEquals(b.Goal, goal) && ReferenceEquals(b.Node, node))).ToList();
-                node.TaskCount = nodeTasks.Count;
-                node.DoneTaskCount = nodeTasks.Count(t => t.Done);
+                var counts = nodeCounts.GetValueOrDefault(node);
+                node.TaskCount = counts.Total;
+                node.DoneTaskCount = counts.Done;
             }
 
             goal.Refresh();
         }
 
-        foreach (var task in _all) task.NotifyGoalDisplayChanged();
-        foreach (var preset in _store.Presets) preset.RefreshSummary();
+        if (changedTask is null)
+        {
+            foreach (var task in _all) task.NotifyGoalDisplayChanged();
+            foreach (var preset in _store.Presets) preset.RefreshSummary();
+        }
 
         // 标签 / 人物 / 地点：按使用次数降序排列（0 次也保留列出，方便管理与清理）
         RebuildUsageRows(_store.Tags, _all.SelectMany(t => t.Tags), t => t.Name, TagRows, (t, n) => new TagRowVM(t, n));
@@ -2177,7 +2337,7 @@ public sealed class MainViewModel : ObservableObject
         RebuildUsageRows(_store.Locations, _all.SelectMany(t => t.Locations), l => l.Name, LocationRows, (l, n) => new LocationRowVM(l, n));
 
         // 四象限：两个标记决定一格；两个都没打的落「没标记」
-        RebuildQuadrants();
+        RebuildQuadrants(ordered);
 
         NavItems.First(n => n.Kind == PageKind.Overdue).BadgeCount = OverdueLane.Count;
 
@@ -2194,7 +2354,7 @@ public sealed class MainViewModel : ObservableObject
         if (IsTimeline)
         {
             _timelineDirty = false;
-            RebuildTimeline();
+            if (changedTask is null || !TryRefreshTimelineTask(changedTask)) RebuildTimeline();
         }
         else
         {
@@ -2211,24 +2371,18 @@ public sealed class MainViewModel : ObservableObject
         _lastOverdueSnapshot = ComputeTodayTimedOverdueSnapshot(DateTime.Now);
     }
 
-    private void RebuildQuadrants()
+    private void RebuildQuadrants(IEnumerable<TaskVM> ordered)
     {
-        foreach (var quadrant in Quadrants) quadrant.Items.Clear();
         var today = DateTime.Today;
         var windowEnd = today.AddDays(2);
-        foreach (var task in _all.OrderBy(t => t.Order))
+        var groups = ordered.Where(task => !task.IsEnded && (!_eisenhowerNextThreeDaysOnly ||
+                (task.Due is { } due && due.Date >= today && due.Date <= windowEnd)))
+            .ToLookup(task => (task.IsUrgent, task.IsImportant));
+        foreach (var quadrant in Quadrants)
         {
-            if (task.IsEnded) continue;
-            if (_eisenhowerNextThreeDaysOnly)
-            {
-                if (!task.Due.HasValue) continue;
-                var d = task.Due.Value.Date;
-                if (d < today || d > windowEnd) continue;
-            }
-            var quadrant = Quadrants.First(q => q.IsUrgent == task.IsUrgent && q.IsImportant == task.IsImportant);
-            quadrant.Items.Add(task);
+            SyncItems(quadrant.Items, groups[(quadrant.IsUrgent, quadrant.IsImportant)].ToList());
+            quadrant.RaiseCount();
         }
-        foreach (var quadrant in Quadrants) quadrant.RaiseCount();
     }
 
     private void RebuildDeadlines()
@@ -2266,28 +2420,24 @@ public sealed class MainViewModel : ObservableObject
             GroupFor(due).Tasks.Add(task);
         }
 
-        DeadlineGroups.Clear();
-        var total = 0;
+        var existing = DeadlineGroups.ToDictionary(group => group.Date);
+        var desired = new List<DeadlineDayGroupVM>(byDate.Count);
         foreach (var group in byDate.Values)
         {
-            if (group.Goals.Count > 1)
-            {
-                var sortedGoals = group.Goals.OrderBy(g => g.DueTime ?? TimeSpan.MaxValue).ToList();
-                group.Goals.Clear();
-                foreach (var g in sortedGoals) group.Goals.Add(g);
-            }
-            DeadlineGroups.Add(group);
-            total += group.TotalCount;
+            var current = existing.GetValueOrDefault(group.Date) ?? new DeadlineDayGroupVM(group.Date);
+            SyncItems(current.Tasks, group.Tasks);
+            SyncItems(current.Goals, group.Goals.OrderBy(item => item.DueTime ?? TimeSpan.MaxValue).ToList());
+            current.Refresh();
+            desired.Add(current);
         }
-
-        DeadlineCount = total;
+        SyncItems(DeadlineGroups, desired);
+        DeadlineCount = desired.Sum(group => group.TotalCount);
     }
 
     private void RebuildFutureTasks()
     {
-        FutureTasks.Clear();
-        foreach (var task in _all.Where(t => t.Due is null).OrderBy(t => t.IsEnded).ThenBy(t => t.Order))
-            FutureTasks.Add(task);
+        SyncItems(FutureTasks, _all.Where(task => task.Due is null)
+            .OrderBy(task => task.IsEnded).ThenBy(task => task.Order).ToList());
 
         OnPropertyChanged(nameof(FutureTaskCount));
     }
@@ -2309,9 +2459,7 @@ public sealed class MainViewModel : ObservableObject
             .ThenBy(t => t.Order)
             .ToList();
 
-        FocusCandidateTasks.Clear();
-        foreach (var task in candidates)
-            FocusCandidateTasks.Add(task);
+        SyncItems(FocusCandidateTasks, candidates);
     }
 
     public void NavigateToFocusPage()
@@ -2322,17 +2470,46 @@ public sealed class MainViewModel : ObservableObject
         var desiredActive = Goals.Where(g => !g.IsCompleted).ToList();
         var desiredCompleted = Goals.Where(g => g.IsCompleted).ToList();
 
-        SyncGoalCollection(ActiveGoals, desiredActive);
-        SyncGoalCollection(CompletedGoals, desiredCompleted);
+        SyncItems(ActiveGoals, desiredActive);
+        SyncItems(CompletedGoals, desiredCompleted);
         OnPropertyChanged(nameof(HasActiveGoals));
         OnPropertyChanged(nameof(HasCompletedGoals));
     }
 
-    private static void SyncGoalCollection(ObservableCollection<GoalVM> target, IList<GoalVM> desired)
+    private static void SyncItems<T>(ObservableCollection<T> target, IReadOnlyList<T> desired) where T : class
     {
-        if (target.Count == desired.Count && target.SequenceEqual(desired)) return;
-        target.Clear();
-        foreach (var item in desired) target.Add(item);
+        var first = 0;
+        var oldEnd = target.Count;
+        var newEnd = desired.Count;
+        while (first < oldEnd && first < newEnd && ReferenceEquals(target[first], desired[first])) first++;
+        while (oldEnd > first && newEnd > first && ReferenceEquals(target[oldEnd - 1], desired[newEnd - 1]))
+        {
+            oldEnd--;
+            newEnd--;
+        }
+
+        if (oldEnd == newEnd && oldEnd - first > 1)
+        {
+            if (ReferenceEquals(target[first], desired[newEnd - 1]) &&
+                Enumerable.Range(first, oldEnd - first - 1).All(index => ReferenceEquals(target[index + 1], desired[index])))
+            {
+                target.Move(first, oldEnd - 1);
+                return;
+            }
+            if (ReferenceEquals(target[oldEnd - 1], desired[first]) &&
+                Enumerable.Range(first, oldEnd - first - 1).All(index => ReferenceEquals(target[index], desired[index + 1])))
+            {
+                target.Move(oldEnd - 1, first);
+                return;
+            }
+        }
+
+        for (var index = oldEnd - 1; index >= newEnd; index--) target.RemoveAt(index);
+        for (var index = first; index < newEnd; index++)
+        {
+            if (index >= oldEnd) target.Insert(index, desired[index]);
+            else if (!ReferenceEquals(target[index], desired[index])) target[index] = desired[index];
+        }
     }
 
     // ---------------- 操作 ----------------
@@ -2362,7 +2539,7 @@ public sealed class MainViewModel : ObservableObject
         for (var i = 0; i < ordered.Count; i++) ordered[i].Order = (i + 1) * 1024;
 
         _all.Add(task);
-        Rebuild();
+        RebuildViews(task);
         CommitUndoSnapshot(crossLane ? $"移动「{task.Title}」到{target.Title}" : $"调整「{task.Title}」顺序", before);
         TaskTouched?.Invoke(task);
         if (crossLane) Notify($"已移到「{target.Title}」");
@@ -2409,7 +2586,7 @@ public sealed class MainViewModel : ObservableObject
                     }
                 }
 
-                Rebuild();
+                RebuildViews(task);
                 CommitUndoSnapshot($"完成重复日程「{task.Title}」", before, [new CompletionUndoEvent(task.Id, recordedForDate, true)]);
                 TaskTouched?.Invoke(task);
                 Notify($"已完成本次「{task.Title}」，已推进至 {nextDue:M月d日}{shiftedHint}");
@@ -2423,7 +2600,7 @@ public sealed class MainViewModel : ObservableObject
         // 完成记录单独追加一行，不进主文件（重复日程的历史会把它撞爆）
         _history.Append(task.Id, forDate, task.Done);
 
-        Rebuild();
+        RebuildViews(task);
         CommitUndoSnapshot(task.Done ? $"完成「{task.Title}」" : $"恢复待办「{task.Title}」", before, [new CompletionUndoEvent(task.Id, forDate, task.Done)]);
         TaskTouched?.Invoke(task);
         Notify(task.Done ? $"已完成「{task.Title}」" : $"已恢复待办「{task.Title}」");
@@ -2449,7 +2626,7 @@ public sealed class MainViewModel : ObservableObject
 
         task.Failed = failed;
 
-        Rebuild();
+        RebuildViews(task);
         CommitUndoSnapshot(
             failed ? $"标记失败「{task.Title}」" : $"恢复待办「{task.Title}」",
             before,
@@ -2483,7 +2660,7 @@ public sealed class MainViewModel : ObservableObject
             task.Due = date.Date;
             if (date.Date == DateTime.Today && task.DueTime is { } dt && DateTime.Now.TimeOfDay >= dt)
                 task.DueTime = null;
-            Rebuild();
+            RebuildViews(task);
         });
         TaskTouched?.Invoke(task);
         Notify($"已移到{label}");
@@ -2497,7 +2674,7 @@ public sealed class MainViewModel : ObservableObject
             task.DueTime = null;
             task.StartTime = null;
             task.EndTime = null;
-            Rebuild();
+            RebuildViews(task);
         });
         TaskTouched?.Invoke(task);
         Notify("已移到「未来事项」");
@@ -2853,8 +3030,6 @@ public sealed class MainViewModel : ObservableObject
 
     public void RebuildTagDetail()
     {
-        TagDetailDays.Clear();
-
         List<TaskVM> detailTasks;
         if (SelectedGoalDetail is not null)
         {
@@ -2928,20 +3103,10 @@ public sealed class MainViewModel : ObservableObject
                       .ThenBy(t => t.Order)
                       .ToList());
 
-        _tagDetailTodayIndex = 0;
-        var index = 0;
+        EnsureDetailDays(minDate, (maxDate - minDate).Days + 1);
 
-        for (var d = minDate; d <= maxDate; d = d.AddDays(1))
-        {
-            if (d == today) _tagDetailTodayIndex = index;
-
-            var col = new TagDayColumnVM(d);
-            if (byDate.TryGetValue(d, out var list))
-                foreach (var task in list) col.Items.Add(task);
-
-            TagDetailDays.Add(col);
-            index++;
-        }
+        foreach (var column in TagDetailDays)
+            column.SetItems(byDate.TryGetValue(column.Date, out var items) ? items : Array.Empty<TaskVM>());
 
         RaiseDetailHeaderProperties();
     }
@@ -2953,7 +3118,7 @@ public sealed class MainViewModel : ObservableObject
         RecordUndo($"标记紧急「{task.Title}」", () =>
         {
             task.IsUrgent = !task.IsUrgent;
-            Rebuild();
+            RebuildViews(task);
         });
     }
 
@@ -2962,7 +3127,7 @@ public sealed class MainViewModel : ObservableObject
         RecordUndo($"标记重要「{task.Title}」", () =>
         {
             task.IsImportant = !task.IsImportant;
-            Rebuild();
+            RebuildViews(task);
         });
     }
 
@@ -2975,7 +3140,7 @@ public sealed class MainViewModel : ObservableObject
         {
             task.IsUrgent = quadrant.IsUrgent;
             task.IsImportant = quadrant.IsImportant;
-            Rebuild();
+            RebuildViews(task);
         });
         TaskTouched?.Invoke(task);
         Notify($"已移到「{quadrant.Title}」");
@@ -3002,7 +3167,7 @@ public sealed class MainViewModel : ObservableObject
             task.Due = date;
             task.StartTime = newStart;
             task.EndTime = newEnd;
-            Rebuild();
+            RebuildViews(task);
         });
         if (changed) TaskTouched?.Invoke(task);
 
@@ -3018,7 +3183,7 @@ public sealed class MainViewModel : ObservableObject
         {
             task.StartTime = null;
             task.EndTime = null;
-            Rebuild();
+            RebuildViews(task);
         });
     }
 
@@ -3042,7 +3207,7 @@ public sealed class MainViewModel : ObservableObject
 
     private int _zoomIndex = 1;
     private double _pxPerHour = 88;
-    private int _tickStepMinutes = 30;
+    private Rect _timelineViewport;
     private int _currentMinutes = DateTime.Now.Hour * 60 + DateTime.Now.Minute;
     private DateTime _timelineBuiltDate = DateTime.Today;
     private bool _isTimelineZooming;
@@ -3180,13 +3345,15 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>连续缩放 24h 纵轴，并按当前像素密度自动切换刻度粒度与档位高亮（不重建视图树）。</summary>
-    public void SetPxPerHour(double pxPerHour)
+    public void SetPxPerHour(double pxPerHour, double? verticalOffset = null)
     {
         var clamped = Math.Clamp(pxPerHour, MinPxPerHour, MaxPxPerHour);
+        _timelineViewport.Y = Math.Clamp(verticalOffset ?? _timelineViewport.Y, 0,
+            Math.Max(0, 24 * clamped - _timelineViewport.Height));
         _pxPerHour = clamped;
         _zoomIndex = ZoomIndexForPxPerHour(clamped);
 
-        if (TimelineDays.Count == 0 || TimelineHours.Count == 0)
+        if (TimelineDays.Count == 0)
         {
             RebuildTimeline();
             return;
@@ -3230,15 +3397,80 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private void RebuildTimelineHours(double pxPerHour, int step)
+    internal void SetTimelineViewport(double left, double top, double width, double height)
     {
-        _tickStepMinutes = step;
-        var slotHeight = pxPerHour * step / 60.0;
-        TimelineHours.Clear();
-        for (var m = 0; m < 24 * 60; m += step)
-            TimelineHours.Add(new TimelineHourVM(m, Clock(m), slotHeight, isHour: m % 60 == 0));
+        if (width <= 0 || height <= 0 || !IsTimeline) return;
+        var viewport = new Rect(left, top, width, height);
+        if (_timelineViewport == viewport) return;
+        _timelineViewport = viewport;
+        RefreshTimelineViewport();
+    }
 
+    private void RefreshTimelineViewport()
+    {
+        var step = TickStepMinutes();
+        var spacing = PxPerHourValue * step / 60.0;
+        var first = Math.Max(0, (int)Math.Floor(_timelineViewport.Top / spacing) - 2);
+        var end = Math.Min(1440 / step, (int)Math.Ceiling(_timelineViewport.Bottom / spacing) + 2);
+        var count = Math.Max(0, end - first);
+        while (TimelineHours.Count > count) TimelineHours.RemoveAt(TimelineHours.Count - 1);
+        while (TimelineHours.Count < count) TimelineHours.Add(new TimelineHourVM());
+        for (var index = first; index < end; index++)
+        {
+            TimelineHours[index % count].Position(index * step, index * spacing);
+        }
         UpdateTimelineTickOverlap();
+
+        var buffer = Math.Max(_timelineViewport.Height * 0.25, PxPerHourValue);
+        var top = _timelineViewport.Top - buffer;
+        var bottom = _timelineViewport.Bottom + buffer;
+        for (var index = 0; index < TimelineDays.Count; index++)
+        {
+            var day = TimelineDays[index];
+            if (index * DayWidth > _timelineViewport.Right + DayWidth ||
+                (index + 1) * DayWidth < _timelineViewport.Left - DayWidth)
+            {
+                if (day.VisibleBlocks.Count > 0) day.VisibleBlocks.Clear();
+                continue;
+            }
+            if (day.Blocks.Count == 0 && day.VisibleBlocks.Count == 0) continue;
+            var visible = day.Blocks.Where(block =>
+                (block.Top < bottom && block.Top + block.Height > top) ||
+                (block.Top < bottom + 2 * buffer && block.Top + block.Height > top - 2 * buffer &&
+                 day.VisibleBlocks.Contains(block))).ToList();
+            SyncItems(day.VisibleBlocks, visible);
+        }
+    }
+
+    private TimelineBlockVM CreateTimelineBlock(TaskVM task)
+    {
+        var start = task.StartTime!.Value.TotalMinutes;
+        var end = task.EndTime?.TotalMinutes ?? start + 30;
+        if (end <= start) end = start + 30;
+        return new TimelineBlockVM(task, start / 60.0 * PxPerHourValue,
+            Math.Max(22, (end - start) / 60.0 * PxPerHourValue));
+    }
+
+    private bool TryRefreshTimelineTask(TaskVM task)
+    {
+        if (_timelineBuiltDate != DateTime.Today || TimelineDays.Count != DayCount) return false;
+        foreach (var day in TimelineDays)
+        {
+            var previous = day.Blocks.FirstOrDefault(block => ReferenceEquals(block.Task, task));
+            var belongs = task.Due?.Date == day.Date && task.StartTime.HasValue;
+            if (previous is null && !belongs) continue;
+            if (previous is not null) day.Blocks.Remove(previous);
+            if (belongs)
+            {
+                var block = CreateTimelineBlock(task);
+                var index = 0;
+                while (index < day.Blocks.Count && day.Blocks[index].Top <= block.Top) index++;
+                day.Blocks.Insert(index, block);
+            }
+            LayoutOverlaps(day.Blocks);
+        }
+        RefreshTimelineViewport();
+        return true;
     }
 
     public void RebuildTimeline()
@@ -3248,37 +3480,26 @@ public sealed class MainViewModel : ObservableObject
         var intervalPx = pxPerHour * IntervalMinutes / 60.0;
         GridBrush = CreateGridBrush(intervalPx);
 
-        RebuildTimelineHours(pxPerHour, TickStepMinutes());
-
         foreach (var option in ZoomOptions) option.IsCurrent = option.Index == _zoomIndex;
 
         TimelineDays.Clear();
         var start = TimelineStart();
 
+        var byDate = _all.Where(task => task.Due.HasValue && task.StartTime.HasValue)
+            .ToLookup(task => task.Due!.Value.Date);
         for (var i = 0; i < DayCount; i++)
         {
             var date = start.AddDays(i);
             var day = new TimelineDayVM(date, GridBrush);
 
-            var blocks = _all
-                .Where(t => t.Due is { } due && due.Date == date && t.StartTime is not null)
-                .Select(t =>
-                {
-                    var startMin = t.StartTime!.Value.TotalMinutes;
-                    var endMin = t.EndTime?.TotalMinutes ?? startMin + 30;
-                    if (endMin <= startMin) endMin = startMin + 30;
-
-                    return new TimelineBlockVM(t,
-                        startMin / 60.0 * pxPerHour,
-                        Math.Max(22, (endMin - startMin) / 60.0 * pxPerHour));
-                })
-                .OrderBy(b => b.Top);
+            var blocks = byDate[date].OrderBy(task => task.StartTime).Select(CreateTimelineBlock);
 
             foreach (var block in blocks) day.Blocks.Add(block);
             LayoutOverlaps(day.Blocks);
             TimelineDays.Add(day);
         }
 
+        RefreshTimelineViewport();
         OnPropertyChanged(nameof(GridHeight));
         OnPropertyChanged(nameof(GridBrush));
         OnPropertyChanged(nameof(PxPerHourValue));
@@ -3295,18 +3516,6 @@ public sealed class MainViewModel : ObservableObject
         GridBrush = CreateGridBrush(intervalPx);
 
         foreach (var option in ZoomOptions) option.IsCurrent = option.Index == _zoomIndex;
-
-        var step = TickStepMinutes();
-        if (step != _tickStepMinutes)
-        {
-            RebuildTimelineHours(pxPerHour, step);
-        }
-        else
-        {
-            var slotHeight = pxPerHour * step / 60.0;
-            foreach (var hour in TimelineHours) hour.Height = slotHeight;
-            UpdateTimelineTickOverlap();
-        }
 
         foreach (var day in TimelineDays)
         {
@@ -3325,6 +3534,7 @@ public sealed class MainViewModel : ObservableObject
             LayoutOverlaps(day.Blocks);
         }
 
+        RefreshTimelineViewport();
         OnPropertyChanged(nameof(GridHeight));
         OnPropertyChanged(nameof(GridBrush));
         OnPropertyChanged(nameof(PxPerHourValue));
@@ -3449,7 +3659,7 @@ public sealed class MainViewModel : ObservableObject
             task.Due = date.Date;
             task.StartTime = TimeSpan.FromMinutes(start);
             task.EndTime = TimeSpan.FromMinutes(start + duration);
-            Rebuild();
+            RebuildViews(task);
         });
         TaskTouched?.Invoke(task);
 
@@ -3490,7 +3700,7 @@ public sealed class MainViewModel : ObservableObject
         {
             task.StartTime = TimeSpan.FromMinutes(startMinutes);
             task.EndTime = TimeSpan.FromMinutes(endMinutes);
-            Rebuild();
+            RebuildViews(task);
         });
         TaskTouched?.Invoke(task);
         Notify($"已调整至 {Clock(startMinutes)}–{Clock(endMinutes)}");
@@ -3593,11 +3803,7 @@ public sealed class MainViewModel : ObservableObject
 
     public void OpenGoalTreeEditor(GoalVM goal)
     {
-        if (GoalTreeEditor.Goal is not null && !IsGoalTreeEditorOpen)
-        {
-            GoalTreeEditor.Close();
-            Rebuild();
-        }
+        FinalizeGoalTreeEditorClosed();
         _goalTreeOpenSnapshot = BeginUndoSnapshot();
         GoalTreeEditor.Open(goal);
         IsGoalTreeEditorOpen = true;
@@ -3613,7 +3819,13 @@ public sealed class MainViewModel : ObservableObject
             if (_goalTreeOpenSnapshot is { } snap)
             {
                 _goalTreeOpenSnapshot = null;
-                CommitUndoSnapshot("编辑目标结构", snap);
+                var after = UndoManager.CaptureJson(_store);
+                _goalTreeNeedsRefresh = !string.Equals(snap, after, StringComparison.Ordinal);
+                if (_goalTreeNeedsRefresh)
+                {
+                    _undo.Push("编辑目标结构", snap, after);
+                    RaiseUndoStateChanged();
+                }
             }
         }
 
@@ -3626,6 +3838,8 @@ public sealed class MainViewModel : ObservableObject
     {
         if (IsGoalTreeEditorOpen || GoalTreeEditor.Goal is null) return;
         GoalTreeEditor.Close();
+        if (!_goalTreeNeedsRefresh) return;
+        _goalTreeNeedsRefresh = false;
         Rebuild();
     }
 
@@ -3932,7 +4146,7 @@ public sealed class MainViewModel : ObservableObject
         foreach (var location in ResolveSelectedLocations(Editor.SelectedLocationPicks)) task.Locations.Add(location);
 
         IsEditorOpen = false;
-        Rebuild();
+        RebuildViews(task);
         var undoDesc = markDone
             ? $"记录并完成「{title}」"
             : isNew
@@ -4181,7 +4395,7 @@ public sealed class MainViewModel : ObservableObject
             foreach (var location in preset.Locations)
                 if (!task.Locations.Contains(location)) task.Locations.Add(location);
 
-            Rebuild();
+            RebuildViews(task);
         });
         TaskTouched?.Invoke(task);
 

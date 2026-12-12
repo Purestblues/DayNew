@@ -24,6 +24,44 @@ public static class Motion
         return freezable;
     }
 
+    public static void TransitionDialog(FrameworkElement dialog, bool open, bool fresh,
+        UIElement? scrim = null, Action? onClosed = null)
+    {
+        if (dialog.RenderTransform is not TranslateTransform shift || shift.IsFrozen)
+        {
+            shift = new TranslateTransform();
+            dialog.RenderTransform = shift;
+        }
+
+        var opacity = fresh ? 0 : dialog.Opacity;
+        var offset = fresh ? 8 : shift.Y;
+        var backdrop = fresh ? 0 : scrim?.Opacity ?? 0;
+        var target = open ? 1.0 : 0.0;
+        var destination = open ? 0.0 : 4.0;
+        var animated = SystemParameters.ClientAreaAnimation;
+
+        dialog.Opacity = target;
+        shift.Y = destination;
+        if (scrim is not null) scrim.Opacity = target;
+        if (!animated)
+        {
+            dialog.BeginAnimation(UIElement.OpacityProperty, null);
+            scrim?.BeginAnimation(UIElement.OpacityProperty, null);
+            shift.BeginAnimation(TranslateTransform.YProperty, null);
+            if (!open) onClosed?.Invoke();
+            return;
+        }
+
+        static DoubleAnimation Tween(double from, double to, TimeSpan duration, IEasingFunction curve)
+            => new(from, to, duration) { EasingFunction = curve, FillBehavior = FillBehavior.Stop };
+
+        scrim?.BeginAnimation(UIElement.OpacityProperty, Tween(backdrop, target, S, open ? EaseOut : EaseInOut));
+        shift.BeginAnimation(TranslateTransform.YProperty, Tween(offset, destination, open ? M : S, open ? EaseOut : EaseInOut));
+        var fade = Tween(opacity, target, S, EaseOut);
+        if (!open && onClosed is not null) fade.Completed += (_, _) => onClosed();
+        dialog.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
     public static void AnimateOpacity(UIElement element, double to, TimeSpan duration,
         IEasingFunction? easing = null, Action? onCompleted = null)
     {

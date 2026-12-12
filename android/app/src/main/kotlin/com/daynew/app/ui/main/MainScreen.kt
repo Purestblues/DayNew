@@ -63,6 +63,7 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
@@ -129,6 +130,8 @@ import com.daynew.app.ui.screens.FutureScreen
 import com.daynew.app.ui.screens.GoalsScreen
 import com.daynew.app.ui.screens.TagsHubScreen
 import com.daynew.app.ui.screens.TimelineScreen
+import com.daynew.app.update.UpdateStatus
+import com.daynew.app.update.UpdateUiState
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.NordFrostTheme
 import com.daynew.app.ui.theme.NordMotion
@@ -176,7 +179,17 @@ fun DayNewAppScreen(
     viewModel: MainScreenViewModel,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val app = context.applicationContext as? DayNewApplication
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val updateState by (app?.appUpdateManager?.state?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(UpdateUiState()) })
+    var autoCheckUpdateEnabled by remember {
+        mutableStateOf(app?.uiPreferences?.isAutoCheckUpdateEnabled() ?: true)
+    }
+    var updateMirrorPrefix by remember {
+        mutableStateOf(app?.uiPreferences?.getUpdateMirrorPrefix() ?: "")
+    }
     val systemDark = isSystemInDarkTheme()
     val isDark = uiState.isDarkThemeOverride ?: systemDark
     val view = LocalView.current
@@ -261,6 +274,40 @@ fun DayNewAppScreen(
             onUpdateFocusTitle = viewModel::updateFocusTitle,
             onCompleteFreeFocusToSchedule = viewModel::completeFreeFocusToSchedule,
             onFocusAction = viewModel::focusAction,
+            updateState = updateState,
+            autoCheckUpdateEnabled = autoCheckUpdateEnabled,
+            updateMirrorPrefix = updateMirrorPrefix,
+            onToggleAutoCheckUpdate = { enabled ->
+                autoCheckUpdateEnabled = enabled
+                app?.uiPreferences?.setAutoCheckUpdateEnabled(enabled)
+                viewModel.showToastMessage(
+                    if (enabled) "已开启启动自动检查并静默下载更新" else "已关闭自动检查更新"
+                )
+            },
+            onSaveUpdateMirror = { prefix ->
+                val normalized = prefix.trim()
+                updateMirrorPrefix = normalized
+                app?.uiPreferences?.setUpdateMirrorPrefix(normalized)
+                viewModel.showToastMessage(
+                    if (normalized.isEmpty()) "已恢复 GitHub 直连下载" else "已保存镜像加速前缀"
+                )
+            },
+            onCheckUpdate = {
+                app?.appUpdateManager?.checkAndAutoDownloadAsync(
+                    silent = false,
+                    onMessage = viewModel::showToastMessage,
+                )
+            },
+            onInstallUpdate = {
+                val activity = context.findActivity()
+                if (activity != null && app != null) {
+                    val notice = app.appUpdateManager.installDownloadedApk(activity)
+                    if (notice != null) viewModel.showToastMessage(notice)
+                }
+            },
+            onDismissUpdateBanner = {
+                app?.appUpdateManager?.dismissBanner()
+            },
             modifier = modifier,
         )
     }
@@ -337,6 +384,14 @@ internal fun MainScreenContent(
     onUpdateFocusTitle: (String) -> Unit = {},
     onCompleteFreeFocusToSchedule: (FocusSession) -> Unit = {},
     onFocusAction: (String, Long, FocusAction) -> Unit = { _, _, _ -> },
+    updateState: UpdateUiState = UpdateUiState(),
+    autoCheckUpdateEnabled: Boolean = true,
+    updateMirrorPrefix: String = "",
+    onToggleAutoCheckUpdate: (Boolean) -> Unit = {},
+    onSaveUpdateMirror: (String) -> Unit = {},
+    onCheckUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
+    onDismissUpdateBanner: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalNordPalette.current
@@ -663,6 +718,13 @@ internal fun MainScreenContent(
                                 onExportData = onExportData,
                                 onInspectImport = onInspectImport,
                                 onShowToast = onShowToast,
+                                updateState = updateState,
+                                autoCheckUpdateEnabled = autoCheckUpdateEnabled,
+                                updateMirrorPrefix = updateMirrorPrefix,
+                                onToggleAutoCheckUpdate = onToggleAutoCheckUpdate,
+                                onSaveUpdateMirror = onSaveUpdateMirror,
+                                onCheckUpdate = onCheckUpdate,
+                                onInstallUpdate = onInstallUpdate,
                             )
                         }
                     }
@@ -1016,7 +1078,72 @@ internal fun MainScreenContent(
                 }
             }
 
-            // 6. 底部轻量状态胶囊 Toast
+            // 6. 新版本已下载完成非打扰提示条
+            AnimatedVisibility(
+                visible = updateState.showBanner && uiState.selectedPage != AppPage.SETTINGS,
+                enter = fadeIn(tween(NordMotion.S)) + slideInVertically(tween(NordMotion.S)) { it / 2 },
+                exit = fadeOut(tween(NordMotion.S)) + slideOutVertically(tween(NordMotion.S)) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(14f)
+                    .padding(start = 16.dp, end = 16.dp, bottom = bottomBarHeightDp + 12.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.surface4,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, palette.borderPopup),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent),
+                        )
+                        Text(
+                            text = "新版本 v${updateState.latestVersion} 已下载",
+                            color = palette.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                haptics.tap()
+                                onDismissUpdateBanner()
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text("稍后", fontSize = 12.sp, color = palette.textSecondary)
+                        }
+                        Button(
+                            onClick = {
+                                haptics.confirm()
+                                onInstallUpdate()
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent,
+                            ),
+                        ) {
+                            Text("立即安装", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            // 7. 底部轻量状态胶囊 Toast
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1247,6 +1374,13 @@ private fun SettingsPage(
     onExportData: ((() -> OutputStream?) -> Unit),
     onInspectImport: ((String, () -> InputStream?) -> Unit),
     onShowToast: (String) -> Unit,
+    updateState: UpdateUiState = UpdateUiState(),
+    autoCheckUpdateEnabled: Boolean = true,
+    updateMirrorPrefix: String = "",
+    onToggleAutoCheckUpdate: (Boolean) -> Unit = {},
+    onSaveUpdateMirror: (String) -> Unit = {},
+    onCheckUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
 ) {
     val palette = LocalNordPalette.current
     val haptics = rememberDayNewHaptics()
@@ -1815,6 +1949,164 @@ private fun SettingsPage(
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("导入备份包", fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            var mirrorInput by remember(updateMirrorPrefix) { mutableStateOf(updateMirrorPrefix) }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = palette.surface2,
+                shadowElevation = 0.dp,
+                border = BorderStroke(1.dp, palette.borderSubtle),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "应用更新",
+                                color = palette.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = updateState.statusMessage,
+                                color = palette.textSecondary,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        Text(
+                            text = if (updateState.currentVersion.isNotBlank()) "v${updateState.currentVersion}" else "",
+                            color = palette.textSecondary,
+                            style = TextStyle(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        )
+                    }
+
+                    if (updateState.status == UpdateStatus.DOWNLOADING) {
+                        LinearProgressIndicator(
+                            progress = { (updateState.progressPercent / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp)),
+                            color = palette.accent,
+                            trackColor = palette.surface3,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "启动时自动检查并静默下载",
+                                color = palette.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = "发现新版本时后台自动下载 APK，下完后提示安装",
+                                color = palette.textSecondary,
+                                fontSize = 11.5.sp,
+                            )
+                        }
+                        Switch(
+                            checked = autoCheckUpdateEnabled,
+                            onCheckedChange = { enabled ->
+                                haptics.tap()
+                                onToggleAutoCheckUpdate(enabled)
+                            },
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = mirrorInput,
+                            onValueChange = { mirrorInput = it },
+                            label = { Text("GitHub 镜像前缀（可选）", fontSize = 12.sp) },
+                            placeholder = { Text("留空直连，如 https://gh-proxy.com/", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                haptics.tap()
+                                onSaveUpdateMirror(mirrorInput)
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        ) {
+                            Text("保存", fontSize = 12.5.sp)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                haptics.tap()
+                                onCheckUpdate()
+                            },
+                            enabled = !updateState.isBusy,
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            val checkLabel = when (updateState.status) {
+                                UpdateStatus.CHECKING -> "检查中…"
+                                UpdateStatus.DOWNLOADING -> "下载中 ${updateState.progressPercent}%"
+                                else -> "检查更新"
+                            }
+                            Text(checkLabel, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (updateState.isReadyToInstall) {
+                            Button(
+                                onClick = {
+                                    haptics.confirm()
+                                    onInstallUpdate()
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accent,
+                                    contentColor = palette.onAccent,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("立即安装新版本", fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }

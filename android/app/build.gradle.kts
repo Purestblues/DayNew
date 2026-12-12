@@ -11,8 +11,8 @@ android {
     applicationId = "com.daynew.app"
     minSdk = 29
     targetSdk = 35
-    versionCode = 9
-    versionName = "1.2.0"
+    versionCode = 10
+    versionName = "1.3.0"
   }
 
   buildTypes {
@@ -48,6 +48,7 @@ kotlin {
 dependencies {
   implementation(project(":core-sync"))
   implementation(libs.kotlinx.serialization.json)
+  implementation(libs.okhttp)
 
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)

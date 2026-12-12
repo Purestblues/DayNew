@@ -67,6 +67,7 @@ src/DayNew.App/
     McpServerService.cs       P3 主进程内嵌 `127.0.0.1` HTTP `/mcp`（默认端口 37092，Bearer Token 鉴权，UI 线程单一写入，14 个工具）
     McpStdioBridge.cs         P3 `DayNew.exe --mcp` 极薄 STDIO JSON-RPC 桥接（转发 stdin/stdout 到本地 HTTP `/mcp`）
     AutoStartService.cs       当前用户注册表 HKCU\...\Run 开机静默自启（带 `--tray`）
+    AppUpdateService.cs       应用自动更新（安装版走 Velopack GithubSource 静默增量下载与重启应用；非安装版下载 Setup.exe 至下载目录并拉起安装器；支持可选镜像前缀）
     TrayService.cs            系统托盘常驻（WinForms NotifyIcon + 跟随主题的 WPF 右键菜单，含开机自启开关）
     NotificationService.cs    Windows Toast 系统通知（日程节点提醒、贪睡延后、今日待办摘要）
   ViewModels/
@@ -233,12 +234,9 @@ src/DayNew.App/
 dotnet build DayNew.sln -c Debug
 
 # 发布 Velopack 安装包（输出到 releases\win-x64\，自动检测 net10.0-x64-desktop 运行时）
+# 注意：以后发版不再提供便携版程序包（Portable.zip），仅提供安装版（DayNew.App-win-Setup.exe 与 Velopack 更新包）及 Android APK
 .\scripts\pack.ps1                # 读取 csproj 中的 <Version>
 .\scripts\pack.ps1 -Version 0.2.0 # 指定新版本号（vpk 要求递增，或先清理同版本包）
-
-# 旧版单文件直出（如需保留便携单文件到 dist\）
-dotnet publish src\DayNew.App\DayNew.App.csproj -c Release -r win-x64 `
-  --self-contained false -p:PublishSingleFile=true -o dist
 
 # 运行（进程在跑会锁住 bin 输出，先杀进程再 build）
 Get-Process DayNew -ErrorAction SilentlyContinue | Stop-Process -Force

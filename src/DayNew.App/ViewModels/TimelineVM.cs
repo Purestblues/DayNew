@@ -41,6 +41,8 @@ public sealed class TimelineDayVM : ObservableObject
 
     public ObservableCollection<TimelineBlockVM> Blocks { get; } = new();
 
+    public ObservableCollection<TimelineBlockVM> VisibleBlocks { get; } = new();
+
     public override string ToString() => $"{DayName} {DayNumber}";
 }
 
@@ -299,7 +301,14 @@ public sealed class TimelineBlockVM : ObservableObject
     private static string BuildNotePreview(TaskVM task)
     {
         if (!task.HasNote) return "";
-        var normalized = task.Note.Trim().Replace("\r\n", "\n").Replace('\r', '\n');
+        const int previewLimit = 4096;
+        var text = task.Note.Trim();
+        if (text.Length > previewLimit)
+        {
+            var end = char.IsHighSurrogate(text[previewLimit - 1]) ? previewLimit - 1 : previewLimit;
+            text = text[..end] + "…";
+        }
+        var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
         while (normalized.Contains("\n\n", StringComparison.Ordinal))
             normalized = normalized.Replace("\n\n", "\n", StringComparison.Ordinal);
         return normalized;
@@ -352,27 +361,30 @@ public sealed class TimelineBlockVM : ObservableObject
 /// <summary>左侧刻度（整点或细分刻度）。</summary>
 public sealed class TimelineHourVM : ObservableObject
 {
-    private double _height;
+    private double _top;
     private bool _isCoveredByNow;
 
-    public TimelineHourVM(int minutes, string text, double height, bool isHour = true)
+    public int Minutes { get; private set; } = -1;
+
+    public string Text { get; private set; } = "";
+
+    public bool IsHour => Minutes % 60 == 0;
+
+    internal void Position(int minutes, double top)
     {
+        Top = top;
+        if (minutes == Minutes) return;
+        var wasHour = IsHour;
         Minutes = minutes;
-        Text = text;
-        _height = height;
-        IsHour = isHour;
+        Text = $"{minutes / 60:00}:{minutes % 60:00}";
+        OnPropertyChanged(nameof(Text));
+        if (wasHour != IsHour) OnPropertyChanged(nameof(IsHour));
     }
 
-    public int Minutes { get; }
-
-    public string Text { get; }
-
-    public bool IsHour { get; }
-
-    public double Height
+    public double Top
     {
-        get => _height;
-        set => Set(ref _height, value);
+        get => _top;
+        set => Set(ref _top, value);
     }
 
     public bool IsCoveredByNow

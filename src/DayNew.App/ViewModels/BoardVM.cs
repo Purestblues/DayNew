@@ -68,6 +68,8 @@ public sealed class LocationRowVM
 /// <summary>标签详情弹窗里按日划分的一条纵向日期列。</summary>
 public sealed class TagDayColumnVM : ObservableObject
 {
+    public const double ColumnWidth = 188;
+
     public TagDayColumnVM(DateTime date)
     {
         Date = date.Date;
@@ -91,7 +93,16 @@ public sealed class TagDayColumnVM : ObservableObject
 
     public bool IsToday => Date.Date == DateTime.Today;
 
-    public ObservableCollection<TaskVM> Items { get; } = new();
+    public IReadOnlyList<TaskVM> Items { get; private set; } = Array.Empty<TaskVM>();
+
+    internal void SetItems(IReadOnlyList<TaskVM> items)
+    {
+        if (Items.SequenceEqual(items)) return;
+        Items = items;
+        OnPropertyChanged(nameof(Items));
+        OnPropertyChanged(nameof(Count));
+        OnPropertyChanged(nameof(HasItems));
+    }
 
     public int Count => Items.Count;
 

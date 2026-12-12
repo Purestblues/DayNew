@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
+using DayNew.Core;
 
 namespace DayNew.Views;
 
@@ -12,6 +13,7 @@ public partial class McpDeleteConfirmWindow : Window
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private int _remainingSeconds;
+    private bool _dismissing;
 
     public bool Approved { get; private set; }
 
@@ -32,6 +34,7 @@ public partial class McpDeleteConfirmWindow : Window
         Loaded += (_, _) =>
         {
             CenterOnWorkArea();
+            Motion.TransitionDialog(DialogSurface, open: true, fresh: true);
             Activate();
         };
 
@@ -42,9 +45,7 @@ public partial class McpDeleteConfirmWindow : Window
             _remainingSeconds--;
             if (_remainingSeconds <= 0)
             {
-                Approved = false;
-                _timer.Stop();
-                Close();
+                Dismiss(false);
                 return;
             }
 
@@ -62,23 +63,27 @@ public partial class McpDeleteConfirmWindow : Window
         Top = Math.Max(area.Top, area.Top + (area.Height - ActualHeight) / 2);
     }
 
-    private void Approve_Click(object sender, RoutedEventArgs e)
+    private void Dismiss(bool approved)
     {
-        Approved = true;
-        Close();
+        if (_dismissing) return;
+        _dismissing = true;
+        _timer.Stop();
+        Approved = approved;
+        DialogSurface.IsHitTestVisible = false;
+        Motion.TransitionDialog(DialogSurface, open: false, fresh: false, onClosed: () =>
+        {
+            if (IsVisible) Close();
+        });
     }
 
-    private void Deny_Click(object sender, RoutedEventArgs e)
-    {
-        Approved = false;
-        Close();
-    }
+    private void Approve_Click(object sender, RoutedEventArgs e) => Dismiss(true);
+
+    private void Deny_Click(object sender, RoutedEventArgs e) => Dismiss(false);
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape) return;
-        Approved = false;
         e.Handled = true;
-        Close();
+        Dismiss(false);
     }
 }

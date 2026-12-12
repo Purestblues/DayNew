@@ -9,6 +9,7 @@ import com.daynew.app.focus.FocusController
 import com.daynew.app.sync.SyncCoordinator
 import com.daynew.app.sync.SyncPreferencesStore
 import com.daynew.app.sync.SyncWorkScheduler
+import com.daynew.app.update.AppUpdateManager
 import com.daynew.app.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,14 @@ class DayNewApplication : Application() {
         )
     }
 
+    val appUpdateManager: AppUpdateManager by lazy {
+        AppUpdateManager(
+            appContext = applicationContext,
+            uiPreferences = uiPreferences,
+            scope = appScope,
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         ReminderNotificationHelper.ensureChannel(this)
@@ -76,6 +85,10 @@ class DayNewApplication : Application() {
             WidgetUpdater.refreshAllAsync(this@DayNewApplication)
             if (syncPreferences.currentConfig().autoSyncEnabled && syncPreferences.isConfigured()) {
                 SyncWorkScheduler.ensurePeriodic(this@DayNewApplication)
+            }
+            if (uiPreferences.isAutoCheckUpdateEnabled()) {
+                delay(2050L)
+                appUpdateManager.checkAndAutoDownload(silent = true)
             }
         }
     }

@@ -299,7 +299,17 @@ public partial class MainWindow : Window
             if (_cleanedUp) return;
             EnsureTemplateLoaded(SearchBodyHost, "SearchBodyTemplate");
             EnsureTemplateLoaded(GoalTreeEditorBodyHost, "GoalTreeEditorBodyTemplate");
+            EnsureTemplateLoaded(EditorBodyHost, "EditorBodyTemplate");
+            PrewarmDetailColumns();
         }), DispatcherPriority.ContextIdle);
+    }
+
+    private void PrewarmDetailColumns()
+    {
+        if (_cleanedUp || _vm.IsTagDetailOpen || _vm.TagDetailDays.Count != 0 || (!_vm.IsTags && !_vm.IsGoals)) return;
+        _vm.PrepareDetailDays();
+        EnsureTemplateLoaded(TagDetailBodyHost, "TagDetailBodyTemplate");
+        TagDetailDialog.Measure(new Size(TagDetailDialog.Width, TagDetailDialog.Height));
     }
 
     private void EnsureTemplateLoaded(ContentControl host, string templateKey)
@@ -357,6 +367,8 @@ public partial class MainWindow : Window
         EnsurePageTemplateLoaded(_vm.SelectedNav.Kind);
         CancelPendingExpand();
         AnimateActivePage();
+        if (_vm.IsTags || _vm.IsGoals)
+            Dispatcher.BeginInvoke(new Action(PrewarmDetailColumns), DispatcherPriority.ContextIdle);
 
         if (!_vm.IsTimeline || _timelineScrolled) return;
         _timelineScrolled = true;
@@ -398,7 +410,8 @@ public partial class MainWindow : Window
     private ItemsControl? DeadlinesHost => FindTemplateChild<ItemsControl>(DeadlinesPageHost, "DeadlinesHost");
     private ItemsControl? FutureHost => FindTemplateChild<ItemsControl>(FuturePageHost, "FutureHost");
     private ItemsControl? OverdueHost => FindTemplateChild<ItemsControl>(OverduePageHost, "OverdueHost");
-    private ScrollViewer? TagDetailScroll => FindTemplateChild<ScrollViewer>(TagDetailBodyHost, "TagDetailScroll");
+    private ScrollViewer? TagDetailScroll => TagDetailDaysHost is { } host
+        ? host.Template?.FindName("TagDetailScroll", host) as ScrollViewer : null;
     private ItemsControl? TagDetailDaysHost => FindTemplateChild<ItemsControl>(TagDetailBodyHost, "TagDetailDaysHost");
     private TextBox? EditorTitle => FindTemplateChild<TextBox>(EditorBodyHost, "EditorTitle");
     private TextBox? SearchInputBox => FindTemplateChild<TextBox>(SearchBodyHost, "SearchInputBox");
@@ -438,12 +451,16 @@ public partial class MainWindow : Window
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MainViewModel.IsEditorOpen))
-            AnimateModalVisibility(EditorLayer, EditorScrim, EditorDialog, EditorScale, EditorShift,
+        {
+            AnimateModalVisibility(EditorLayer, EditorScrim, EditorDialog,
                 EditorBodyHost, "EditorBodyTemplate",
-                _vm.IsEditorOpen, () => _vm.IsEditorOpen);
+                _vm.IsEditorOpen, () => _vm.IsEditorOpen, keepTemplate: true);
+            if (_vm.IsEditorOpen)
+                FindTemplateChild<ScrollViewer>(EditorBodyHost, "EditorFormScroll")?.ScrollToTop();
+        }
         else if (e.PropertyName == nameof(MainViewModel.IsSettingsOpen))
         {
-            AnimateModalVisibility(SettingsLayer, SettingsScrim, SettingsDialog, SettingsScale, SettingsShift,
+            AnimateModalVisibility(SettingsLayer, SettingsScrim, SettingsDialog,
                 SettingsBodyHost, "SettingsBodyTemplate",
                 _vm.IsSettingsOpen, () => _vm.IsSettingsOpen);
             if (_vm.IsSettingsOpen)
@@ -453,23 +470,32 @@ public partial class MainWindow : Window
             }
         }
         else if (e.PropertyName == nameof(MainViewModel.IsImportConfirmOpen))
-            AnimateModalVisibility(ImportConfirmLayer, ImportConfirmScrim, ImportConfirmDialog, ImportConfirmScale, ImportConfirmShift,
+            AnimateModalVisibility(ImportConfirmLayer, ImportConfirmScrim, ImportConfirmDialog,
                 ImportConfirmBodyHost, "ImportConfirmBodyTemplate",
                 _vm.IsImportConfirmOpen, () => _vm.IsImportConfirmOpen);
         else if (e.PropertyName == nameof(MainViewModel.IsPresetManagerOpen))
-            AnimateModalVisibility(PresetManagerLayer, PresetManagerScrim, PresetManagerDialog, PresetManagerScale, PresetManagerShift,
+            AnimateModalVisibility(PresetManagerLayer, PresetManagerScrim, PresetManagerDialog,
                 PresetManagerBodyHost, "PresetManagerBodyTemplate",
                 _vm.IsPresetManagerOpen, () => _vm.IsPresetManagerOpen);
         else if (e.PropertyName == nameof(MainViewModel.IsTagDetailOpen))
-            AnimateModalVisibility(TagDetailLayer, TagDetailScrim, TagDetailDialog, TagDetailScale, TagDetailShift,
+        {
+            StopTagDetailScrollAnimation();
+            AnimateModalVisibility(TagDetailLayer, TagDetailScrim, TagDetailDialog,
                 TagDetailBodyHost, "TagDetailBodyTemplate",
-                _vm.IsTagDetailOpen, () => _vm.IsTagDetailOpen);
+                _vm.IsTagDetailOpen, () => _vm.IsTagDetailOpen, keepTemplate: true);
+            if (_vm.IsTagDetailOpen)
+            {
+                TagDetailDaysHost?.ApplyTemplate();
+                ScrollTagDetailToToday(animate: false);
+            }
+            else if (TagDetailScroll is { } scroll) _smoothScroller.Stop(scroll);
+        }
         else if (e.PropertyName == nameof(MainViewModel.IsGoalTreeEditorOpen))
         {
             if (_vm.IsGoalTreeEditorOpen)
             {
                 SetGoalTreeFullscreen(false, animate: false);
-                AnimateModalVisibility(GoalTreeEditorLayer, GoalTreeEditorScrim, GoalTreeEditorDialog, GoalTreeEditorScale, GoalTreeEditorShift,
+                AnimateModalVisibility(GoalTreeEditorLayer, GoalTreeEditorScrim, GoalTreeEditorDialog,
                     GoalTreeEditorBodyHost, "GoalTreeEditorBodyTemplate",
                     true, () => _vm.IsGoalTreeEditorOpen, keepTemplate: true);
                 UpdateTreeEditorFullscreenButtonVisual();
@@ -477,7 +503,7 @@ public partial class MainWindow : Window
             else
             {
                 StopTreePanAnimation();
-                AnimateModalVisibility(GoalTreeEditorLayer, GoalTreeEditorScrim, GoalTreeEditorDialog, GoalTreeEditorScale, GoalTreeEditorShift,
+                AnimateModalVisibility(GoalTreeEditorLayer, GoalTreeEditorScrim, GoalTreeEditorDialog,
                     GoalTreeEditorBodyHost, "GoalTreeEditorBodyTemplate",
                     false, () => _vm.IsGoalTreeEditorOpen, keepTemplate: true, onClosed: () =>
                     {
@@ -487,19 +513,23 @@ public partial class MainWindow : Window
             }
         }
         else if (e.PropertyName == nameof(MainViewModel.IsGoalPickerOpen))
-            AnimateModalVisibility(GoalPickerLayer, GoalPickerScrim, GoalPickerDialog, GoalPickerScale, GoalPickerShift,
+            AnimateModalVisibility(GoalPickerLayer, GoalPickerScrim, GoalPickerDialog,
                 GoalPickerBodyHost, "GoalPickerBodyTemplate",
                 _vm.IsGoalPickerOpen, () => _vm.IsGoalPickerOpen);
         else if (e.PropertyName == nameof(MainViewModel.IsSearchOpen))
-            AnimateModalVisibility(SearchLayer, SearchScrim, SearchDialog, SearchScale, SearchShift,
+        {
+            AnimateModalVisibility(SearchLayer, SearchScrim, SearchDialog,
                 SearchBodyHost, "SearchBodyTemplate",
                 _vm.IsSearchOpen, () => _vm.IsSearchOpen, keepTemplate: true);
+            if (_vm.IsSearchOpen)
+                FindTemplateChild<ScrollViewer>(SearchBodyHost, "SearchResultsScroll")?.ScrollToTop();
+        }
     }
 
     private void OnDeadlinePickerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(DeadlinePickerVM.IsOpen))
-            AnimateModalVisibility(DeadlinePickerLayer, DeadlinePickerScrim, DeadlinePickerDialog, DeadlinePickerScale, DeadlinePickerShift,
+            AnimateModalVisibility(DeadlinePickerLayer, DeadlinePickerScrim, DeadlinePickerDialog,
                 DeadlinePickerBodyHost, "DeadlinePickerBodyTemplate",
                 _vm.DeadlinePicker.IsOpen, () => _vm.DeadlinePicker.IsOpen);
     }
@@ -1138,6 +1168,12 @@ public partial class MainWindow : Window
 
     private void TestNotify_Click(object sender, RoutedEventArgs e) => _onTestNotify();
 
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e) => await _vm.CheckForUpdatesAsync(silent: false);
+
+    private void ApplyUpdate_Click(object sender, RoutedEventArgs e) => _vm.ApplyDownloadedUpdate();
+
+    private void DismissUpdateBanner_Click(object sender, RoutedEventArgs e) => _vm.DismissUpdateBanner();
+
     private void SettingsDefaultRemind_Click(object sender, RoutedEventArgs e)
         => HandleRemindChipClick(sender, _vm.ToggleDefaultRemindNode);
 
@@ -1537,26 +1573,7 @@ public partial class MainWindow : Window
     private void OpenFocusDurationPicker()
     {
         _isFocusDurationOpen = true;
-        FocusDurationLayer.Visibility = Visibility.Visible;
-        FocusDurationLayer.IsHitTestVisible = true;
-
-        FocusDurationScrim.BeginAnimation(OpacityProperty, null);
-        FocusDurationDialog.BeginAnimation(OpacityProperty, null);
-        FocusDurationScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        FocusDurationScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        FocusDurationShift.BeginAnimation(TranslateTransform.YProperty, null);
-
-        FocusDurationScrim.Opacity = 0;
-        FocusDurationDialog.Opacity = 0;
-        FocusDurationScale.ScaleX = 0.97;
-        FocusDurationScale.ScaleY = 0.97;
-        FocusDurationShift.Y = 10;
-
-        Motion.AnimateOpacity(FocusDurationScrim, 1, TimeSpan.FromMilliseconds(180));
-        Motion.AnimateOpacity(FocusDurationDialog, 1, Motion.M);
-        FocusDurationScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, Motion.M) { EasingFunction = Motion.EaseOut });
-        FocusDurationScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, Motion.M) { EasingFunction = Motion.EaseOut });
-        Motion.AnimateOffsetY(FocusDurationShift, 0, Motion.M);
+        TransitionLayer(FocusDurationLayer, FocusDurationScrim, FocusDurationDialog, true);
     }
 
     private void CloseFocusDurationPicker()
@@ -1564,17 +1581,7 @@ public partial class MainWindow : Window
         if (!_isFocusDurationOpen) return;
         _isFocusDurationOpen = false;
         _pendingFocusTask = null;
-        FocusDurationLayer.IsHitTestVisible = false;
-
-        Motion.AnimateOpacity(FocusDurationScrim, 0, Motion.S, Motion.EaseIn);
-        FocusDurationScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.98, Motion.S) { EasingFunction = Motion.EaseIn });
-        FocusDurationScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.98, Motion.S) { EasingFunction = Motion.EaseIn });
-        Motion.AnimateOffsetY(FocusDurationShift, 6, Motion.S, Motion.EaseIn);
-        Motion.AnimateOpacity(FocusDurationDialog, 0, Motion.S, Motion.EaseIn, () =>
-        {
-            if (!_isFocusDurationOpen)
-                FocusDurationLayer.Visibility = Visibility.Collapsed;
-        });
+        TransitionLayer(FocusDurationLayer, FocusDurationScrim, FocusDurationDialog, false);
     }
 
     private void FocusDurationScrim_Click(object sender, MouseButtonEventArgs e) => CloseFocusDurationPicker();
@@ -1744,7 +1751,7 @@ public partial class MainWindow : Window
     {
         if (sender is not FrameworkElement { Tag: GoalNodeVM node }) return;
         node.Owner.ClearHoverNode();
-        OpenDetailModal(() => _vm.OpenGoalNodeDetail(node.Owner, node));
+        _vm.OpenGoalNodeDetail(node.Owner, node);
     }
 
     private void GoalCardNodeSetDue_Click(object sender, RoutedEventArgs e)
@@ -2349,18 +2356,19 @@ public partial class MainWindow : Window
 
     // ==================== 标签 / 人物 / 地点 / 目标详情按日时间流弹窗 ====================
 
-    private void OpenTagDetailModal(TagVM tag) => OpenDetailModal(() => _vm.OpenTagDetail(tag));
+    private void OpenTagDetailModal(TagVM tag) => _vm.OpenTagDetail(tag);
 
-    private void OpenPersonDetailModal(PersonVM person) => OpenDetailModal(() => _vm.OpenPersonDetail(person));
+    private void OpenPersonDetailModal(PersonVM person) => _vm.OpenPersonDetail(person);
 
-    private void OpenLocationDetailModal(LocationVM location) => OpenDetailModal(() => _vm.OpenLocationDetail(location));
+    private void OpenLocationDetailModal(LocationVM location) => _vm.OpenLocationDetail(location);
 
-    private void OpenGoalDetailModal(GoalVM goal) => OpenDetailModal(() => _vm.OpenGoalDetail(goal));
+    private void OpenGoalDetailModal(GoalVM goal) => _vm.OpenGoalDetail(goal);
 
-    private void OpenDetailModal(Action openAction)
+    private void DetailColumn_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        openAction();
-        Dispatcher.BeginInvoke(new Action(() => ScrollTagDetailToToday(animate: false)), DispatcherPriority.Loaded);
+        if (sender is not ScrollViewer scroll || e.NewValue is not TagDayColumnVM || scroll.VerticalOffset == 0) return;
+        _smoothScroller.Stop(scroll);
+        scroll.ScrollToTop();
     }
 
     private void TagDetailClose_Click(object sender, RoutedEventArgs e)
@@ -2405,10 +2413,7 @@ public partial class MainWindow : Window
         if (_vm.TagDetailDays.Count == 0 || TagDetailScroll is not { } scroll) return;
         _smoothScroller.Stop(scroll);
 
-        scroll.UpdateLayout();
-
-        const double columnWidth = 188;
-        var targetH = Math.Clamp((_vm.TagDetailTodayIndex - 1) * columnWidth, 0, scroll.ScrollableWidth);
+        var targetH = Math.Max(0, _vm.TagDetailTodayIndex - 1) * TagDayColumnVM.ColumnWidth;
 
         if (!animate)
         {
@@ -2417,7 +2422,7 @@ public partial class MainWindow : Window
         }
 
         _tagDetailScrollFromH = scroll.HorizontalOffset;
-        _tagDetailScrollToH = targetH;
+        _tagDetailScrollToH = Math.Min(targetH, scroll.ScrollableWidth);
         if (Math.Abs(_tagDetailScrollToH - _tagDetailScrollFromH) < 1) return;
 
         _tagDetailScrollAnimStart = DateTime.UtcNow;
@@ -2587,10 +2592,9 @@ public partial class MainWindow : Window
         var done = Math.Abs(diff) < 0.35;
         var nextPx = done ? _zoomTargetPx : current + diff * (1.0 - Math.Exp(-dt * 28.0));
 
-        _vm.SetPxPerHour(nextPx);
-
-        var scrollableHeight = Math.Max(0, _vm.GridHeight - body.ViewportHeight);
+        var scrollableHeight = Math.Max(0, 24 * nextPx - body.ViewportHeight);
         var offset = Math.Clamp(_zoomAnchorHours * nextPx - _zoomAnchorViewportY, 0, scrollableHeight);
+        _vm.SetPxPerHour(nextPx, offset);
         body.ScrollToVerticalOffset(offset);
 
         if (done) StopZoomAnimation();
@@ -2672,9 +2676,12 @@ public partial class MainWindow : Window
 
     private void BodyScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        if (BodyScroll is not { } body) return;
-        HeaderScroll?.ScrollToHorizontalOffset(body.HorizontalOffset);
-        GutterScroll?.ScrollToVerticalOffset(body.VerticalOffset);
+        if (sender is not ScrollViewer body || !ReferenceEquals(e.OriginalSource, body)) return;
+        if (e.HorizontalChange != 0 || e.ViewportWidthChange != 0)
+            HeaderScroll?.ScrollToHorizontalOffset(body.HorizontalOffset);
+        if (e.VerticalChange != 0 || e.ViewportHeightChange != 0 || e.ExtentHeightChange != 0)
+            GutterScroll?.ScrollToVerticalOffset(body.VerticalOffset);
+        _vm.SetTimelineViewport(body.HorizontalOffset, body.VerticalOffset, body.ViewportWidth, body.ViewportHeight);
     }
 
     // ==================== 时间是手打字 ====================
@@ -4341,6 +4348,14 @@ public partial class MainWindow : Window
 
     // ==================== 日程编辑弹窗 ====================
 
+    private void TimelineCard_EditRequested(object? sender, EventArgs e)
+    {
+        if (!_vm.IsTimeline || _vm.IsEditorOpen || _vm.IsSettingsOpen || _vm.IsSearchOpen ||
+            _vm.IsImportConfirmOpen || _vm.IsPresetManagerOpen || _vm.IsGoalTreeEditorOpen ||
+            _vm.IsTagDetailOpen || _vm.IsGoalPickerOpen || _vm.DeadlinePicker.IsOpen || _isFocusDurationOpen) return;
+        if (sender is TimelineCard { DataContext: TimelineBlockVM block }) OpenEditor(block.Task);
+    }
+
     private void OpenEditor(TaskVM task)
     {
         // 卡片里的就地编辑器与弹窗同时开着会让人分心，先收起来
@@ -5294,8 +5309,6 @@ public partial class MainWindow : Window
         Grid layer,
         Border scrim,
         FrameworkElement dialog,
-        ScaleTransform scale,
-        TranslateTransform shift,
         ContentControl bodyHost,
         string templateKey,
         bool open,
@@ -5303,57 +5316,35 @@ public partial class MainWindow : Window
         bool keepTemplate = false,
         Action? onClosed = null)
     {
-        if (open)
+        if (open) EnsureTemplateLoaded(bodyHost, templateKey);
+        TransitionLayer(layer, scrim, dialog, open, () =>
         {
-            EnsureTemplateLoaded(bodyHost, templateKey);
+            if (isStillOpen()) return;
+            if (!keepTemplate) bodyHost.Template = null;
+            onClosed?.Invoke();
+        });
+    }
 
-            layer.Visibility = Visibility.Visible;
-            layer.IsHitTestVisible = true;
-
-            scrim.BeginAnimation(OpacityProperty, null);
-            dialog.BeginAnimation(OpacityProperty, null);
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            shift.BeginAnimation(TranslateTransform.YProperty, null);
-
-            scrim.Opacity = 0;
-            dialog.Opacity = 0;
-            scale.ScaleX = 0.97;
-            scale.ScaleY = 0.97;
-            shift.Y = 10;
-
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                if (!isStillOpen() || _cleanedUp) return;
-
-                dialog.UpdateLayout();
-                Motion.AnimateOpacity(scrim, 1, TimeSpan.FromMilliseconds(180));
-                Motion.AnimateOpacity(dialog, 1, Motion.M);
-                scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, Motion.M) { EasingFunction = Motion.EaseOut });
-                scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, Motion.M) { EasingFunction = Motion.EaseOut });
-                Motion.AnimateOffsetY(shift, 0, Motion.M);
-            }), DispatcherPriority.Loaded);
-        }
-        else
+    private static void TransitionLayer(Grid layer, Border scrim, FrameworkElement dialog, bool open, Action? onClosed = null)
+    {
+        var fresh = layer.Visibility != Visibility.Visible;
+        if (open) layer.Visibility = Visibility.Visible;
+        layer.IsHitTestVisible = open;
+        if (open && fresh && dialog.ActualWidth == 0 && SystemParameters.ClientAreaAnimation)
         {
-            layer.IsHitTestVisible = false;
-            var closeDuration = TimeSpan.FromMilliseconds(170);
-
-            Motion.AnimateOpacity(scrim, 0, closeDuration, Motion.EaseIn);
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.97, closeDuration) { EasingFunction = Motion.EaseIn });
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.97, closeDuration) { EasingFunction = Motion.EaseIn });
-            Motion.AnimateOffsetY(shift, 8, closeDuration, Motion.EaseIn);
-            Motion.AnimateOpacity(dialog, 0, closeDuration, Motion.EaseIn, () =>
+            dialog.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
             {
-                if (!isStillOpen())
-                {
-                    layer.Visibility = Visibility.Collapsed;
-                    if (!keepTemplate)
-                        bodyHost.Template = null;
-                    onClosed?.Invoke();
-                }
-            });
+                if (layer.Visibility == Visibility.Visible && layer.IsHitTestVisible)
+                    Motion.TransitionDialog(dialog, true, true, scrim);
+            }));
+            return;
         }
+        Motion.TransitionDialog(dialog, open, fresh, scrim, () =>
+        {
+            if (layer.IsHitTestVisible) return;
+            layer.Visibility = Visibility.Collapsed;
+            onClosed?.Invoke();
+        });
     }
 
     private void ShowToast(string message, bool highlight)

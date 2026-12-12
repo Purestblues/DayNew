@@ -28,7 +28,7 @@
                       UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
 
-    <Border Background="{DynamicResource Surface4}"
+    <Border x:Name="DialogSurface" Background="{DynamicResource Surface4}"
             BorderBrush="{DynamicResource BorderStrong}"
             BorderThickness="1">
         <DockPanel>

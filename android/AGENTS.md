@@ -21,6 +21,7 @@ android/
 └── app/                       # Android 原生应用（minSdk 29, targetSdk 35）
     └── src/main/kotlin/com/daynew/app/
         ├── MainActivity.kt
+        ├── update/AppUpdateManager.kt  # GitHub Releases 自动检查更新、流式下载 APK（支持镜像前缀）与 FileProvider 拉起安装
         └── ui/theme/NordFrostTheme.kt  # Nord Frost 主题令牌与动效常量
 ```
 

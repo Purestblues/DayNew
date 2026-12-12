@@ -32,6 +32,13 @@ public sealed class SearchItemVM : ObservableObject
     public PersonVM? Person { get; init; }
     public LocationVM? Location { get; init; }
 
+    internal bool Matches(SearchItemVM other) =>
+        Kind == other.Kind && KindBadge == other.KindBadge && Title == other.Title &&
+        Subtitle == other.Subtitle && AccentBrush == other.AccentBrush &&
+        IsDone == other.IsDone && IsFailed == other.IsFailed &&
+        Task == other.Task && Goal == other.Goal && Tag == other.Tag &&
+        Person == other.Person && Location == other.Location;
+
     public bool IsSelected
     {
         get => _isSelected;

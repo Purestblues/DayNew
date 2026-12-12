@@ -2,6 +2,8 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Shell;
 using System.Windows.Threading;
@@ -154,9 +156,141 @@ public sealed class InteractionRegressionTests
     }
 
     [Fact]
+    public void SaveReusesCardsAndTimelineWhileSearchAndGoalEditsStayCurrent()
+    {
+        var previous = Environment.GetEnvironmentVariable("DAYNEW_DATA_DIR");
+        var directory = Path.Combine(Path.GetTempPath(), $"DayNewUpdates_{Guid.NewGuid():N}");
+        Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", directory);
+        try
+        {
+            WpfUiDispatcher.Value.Invoke(() =>
+            {
+                var vm = new MainViewModel();
+                try
+                {
+                    var today = vm.LaneOfKind(LaneKind.Today);
+                    var changes = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+                    today.Items.CollectionChanged += (_, args) => changes.Add(args.Action);
+                    vm.OpenNewDeadlineSchedule();
+                    vm.Editor.Title = "Incremental test";
+                    vm.SaveEditor();
+                    Assert.Equal(System.Collections.Specialized.NotifyCollectionChangedAction.Add, Assert.Single(changes));
+                    var task = today.Items.Single(item => item.Title == "Incremental test");
+                    var group = vm.DeadlineGroups.Single(item => item.Date == DateTime.Today);
+                    Assert.Contains(task, group.Tasks);
+
+                    vm.NavigateToTimeline();
+                    var day = vm.TimelineDays.Single(item => item.IsToday);
+                    var tick = vm.TimelineHours.First();
+                    vm.OpenNewSchedule(DateTime.Today, 60, 90);
+                    vm.Editor.Title = "Timed test";
+                    vm.SaveEditor();
+                    var block = day.Blocks.Single(item => item.Task.Title == "Timed test");
+                    Assert.Contains(group, vm.DeadlineGroups);
+                    Assert.Same(tick, vm.TimelineHours.First());
+                    vm.MoveBlock(block.Task, DateTime.Today.AddDays(1), 90);
+                    Assert.DoesNotContain(block, day.Blocks);
+                    Assert.Contains(vm.TimelineDays[vm.TodayIndex + 1].Blocks, item => item.Task == block.Task);
+
+                    vm.OpenSearch();
+                    var first = vm.SearchResults.First();
+                    vm.CloseSearch();
+                    vm.OpenSearch();
+                    Assert.Same(first, vm.SearchResults.First());
+                    vm.SearchQuery = "Incremental test";
+                    Assert.Same(task, Assert.Single(vm.SearchResults).Task);
+                    vm.CloseSearch();
+
+                    var goal = vm.Goals.First();
+                    var title = goal.Title;
+                    vm.OpenGoalTreeEditor(goal);
+                    vm.CloseGoalTreeEditor(immediate: true);
+                    Assert.Contains(day, vm.TimelineDays);
+                    vm.OpenGoalTreeEditor(goal);
+                    vm.GoalTreeEditor.SelectedNodeTitle = "Edited goal";
+                    vm.CloseGoalTreeEditor(immediate: true);
+                    Assert.Equal("Edited goal", goal.Title);
+                    Assert.True(vm.Undo());
+                    Assert.Equal(title, vm.Goals.First().Title);
+                    Assert.True(vm.Redo());
+                    Assert.Equal("Edited goal", vm.Goals.First().Title);
+                }
+                finally
+                {
+                    vm.StopBackgroundTimers();
+                    vm.FlushSave();
+                }
+            });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", previous);
+        }
+    }
+
+    [Fact]
+    public void DetailVirtualizesDaysAndReopensWithoutLosingTodayOrInput()
+    {
+        var previous = Environment.GetEnvironmentVariable("DAYNEW_DATA_DIR");
+        var directory = Path.Combine(Path.GetTempPath(), $"DayNewDetail_{Guid.NewGuid():N}");
+        Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", directory);
+        try
+        {
+            WpfUiDispatcher.Value.Invoke(() =>
+            {
+                var vm = new MainViewModel();
+                var window = new MainWindow(vm, () => { }, () => { }, () => { });
+                try
+                {
+                    window.Show();
+                    Pump(250);
+                    var tag = vm.Tags.First();
+                    var task = vm.Lanes.SelectMany(lane => lane.Items).First();
+                    if (!task.Tags.Contains(tag)) task.Tags.Add(tag);
+                    task.Due = DateTime.Today.AddDays(-180);
+                    vm.OpenTagDetail(tag);
+                    var layer = (Grid)window.FindName("TagDetailLayer")!;
+                    var dialog = (Grid)window.FindName("TagDetailDialog")!;
+                    var body = (ContentControl)window.FindName("TagDetailBodyHost")!;
+                    var host = (ItemsControl)body.Template.FindName("TagDetailDaysHost", body)!;
+                    var scroll = (ScrollViewer)host.Template.FindName("TagDetailScroll", host)!;
+                    var target = (vm.TagDetailTodayIndex - 1) * TagDayColumnVM.ColumnWidth;
+                    Assert.True(PumpUntil(() => scroll.HorizontalOffset == target));
+                    Assert.Contains(task, vm.TagDetailDays[0].Items);
+                    Assert.True(vm.TagDetailDays[vm.TagDetailTodayIndex].IsToday);
+                    Assert.NotNull(host.ItemContainerGenerator.ContainerFromIndex(vm.TagDetailTodayIndex));
+                    Assert.True(PumpUntil(() => host.ItemContainerGenerator.ContainerFromIndex(0) is null));
+                    scroll.ScrollToLeftEnd();
+                    Assert.True(PumpUntil(() => scroll.HorizontalOffset == 0));
+                    Assert.NotNull(host.ItemContainerGenerator.ContainerFromIndex(0));
+                    vm.CloseTagDetail();
+                    Pump(30);
+                    vm.OpenTagDetail(tag);
+                    Pump(300);
+                    Assert.True(layer.IsVisible && layer.IsHitTestVisible);
+                    Assert.Equal(1, dialog.Opacity);
+                    Assert.Equal(0, Assert.IsType<System.Windows.Media.TranslateTransform>(dialog.RenderTransform).Y);
+                    Assert.Equal(target, scroll.HorizontalOffset);
+                    vm.CloseTagDetail();
+                    Assert.True(PumpUntil(() => !layer.IsVisible));
+                }
+                finally
+                {
+                    window.ForceCloseForExit();
+                    vm.StopBackgroundTimers();
+                }
+            });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", previous);
+        }
+    }
+
+    [Fact]
     public void MainWindowPrewarmsTemplatesKeepsSearchTemplateTogglesFullscreenAndSmoothScrolls()
     {
-        var testDataDir = Path.Combine(Path.GetTempPath(), "DayNewSyncTestData");
+        var testDataDir = Path.Combine(Path.GetTempPath(), $"DayNewWindow_{Guid.NewGuid():N}");
         Directory.CreateDirectory(testDataDir);
         var prevDir = Environment.GetEnvironmentVariable("DAYNEW_DATA_DIR");
         Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", testDataDir);
@@ -435,6 +569,7 @@ public sealed class InteractionRegressionTests
                     vm.RebuildTimeline();
 
                     vm.SelectedNav = vm.NavItems.First(n => n.Kind == PageKind.Timeline);
+                    ScrollToSchedule(window, vm, created);
 
                     Border? blockBorder = null;
                     Assert.True(
@@ -785,6 +920,7 @@ public sealed class InteractionRegressionTests
 
                     // 3. 切换到「视图（时间轴）」页确认已失败时间轴块渲染与删除线
                     vm.SelectedNav = vm.NavItems.First(n => n.Kind == PageKind.Timeline);
+                    ScrollToSchedule(window, vm, todayTask);
                     Border? failedBlock = null;
                     Assert.True(
                         PumpUntil(() =>
@@ -857,6 +993,85 @@ public sealed class InteractionRegressionTests
             Pump(30);
         }
         return true;
+    }
+
+    private static ScrollViewer ScrollToSchedule(MainWindow window, MainViewModel vm, TaskVM task)
+    {
+        var host = (ContentControl)window.FindName("TimelinePageHost")!;
+        var body = (ScrollViewer)host.Template.FindName("BodyScroll", host)!;
+        Assert.True(PumpUntil(() => body.ViewportHeight > 0));
+        Pump(100);
+        body.ScrollToHorizontalOffset((vm.TodayIndex - 1) * MainViewModel.DayWidth);
+        body.ScrollToVerticalOffset(task.StartTime!.Value.TotalHours * vm.PxPerHourValue - 20);
+        return body;
+    }
+
+    [Fact]
+    public void MinuteZoomKeepsOnlyNearbyBlocksAndTicksInTheVisualTree()
+    {
+        var previous = Environment.GetEnvironmentVariable("DAYNEW_DATA_DIR");
+        var directory = Path.Combine(Path.GetTempPath(), $"DayNewViewport_{Guid.NewGuid():N}");
+        Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", directory);
+        try
+        {
+            WpfUiDispatcher.Value.Invoke(() =>
+            {
+                var vm = new MainViewModel();
+                var window = new MainWindow(vm, () => { }, () => { }, () => { });
+                try
+                {
+                    window.Show();
+                    vm.OpenNewSchedule(DateTime.Today, 1065, 1140);
+                    vm.Editor.Title = "Viewport test";
+                    vm.Editor.Note = string.Concat(Enumerable.Repeat("多行备注测试内容\n", 40));
+                    vm.SaveEditor();
+                    var task = vm.AllSchedules.Single(item => item.Title == "Viewport test");
+                    vm.NavigateToTimeline();
+                    vm.SetZoom(4);
+                    var body = ScrollToSchedule(window, vm, task);
+                    var day = vm.TimelineDays[vm.TodayIndex];
+                    var block = day.Blocks.Single(item => item.Task == task);
+                    Assert.True(PumpUntil(() => day.VisibleBlocks.Contains(block)));
+                    Assert.InRange(vm.TimelineHours.Count, 1, (int)Math.Ceiling(body.ViewportHeight * 60 / vm.PxPerHourValue) + 5);
+                    Assert.Contains(vm.TimelineHours, tick => Math.Abs(tick.Top - block.Top) < 0.01);
+                    body.ScrollToTop();
+                    Assert.True(PumpUntil(() => !day.VisibleBlocks.Contains(block)));
+                    Assert.Contains(block, day.Blocks);
+                    body.ScrollToVerticalOffset(block.Top - 20);
+                    Assert.True(PumpUntil(() => day.VisibleBlocks.Contains(block)));
+                    var card = FindVisualChildren<TimelineCard>(window).Single(item => item.DataContext == block);
+                    var peer = UIElementAutomationPeer.CreatePeerForElement(card)!;
+                    Assert.Contains(task.Title, peer.GetName());
+                    Assert.Contains("多行备注", peer.GetHelpText());
+                    Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();
+                    Assert.True(PumpUntil(() => vm.IsEditorOpen));
+                    Assert.Same(task, vm.Editor.Task);
+                    vm.CloseEditor();
+                    body.ScrollToLeftEnd();
+                    Assert.True(PumpUntil(() => day.VisibleBlocks.Count == 0));
+                    Assert.True(vm.TimelineHours.Min(tick => tick.Top) <= body.VerticalOffset);
+                    var overview = (PageSurface)window.FindName("PageOverview")!;
+                    var timeline = (PageSurface)window.FindName("PageTimeline")!;
+                    var overviewPeer = UIElementAutomationPeer.CreatePeerForElement(overview)!;
+                    var timelinePeer = UIElementAutomationPeer.CreatePeerForElement(timeline)!;
+                    Assert.Null(overviewPeer.GetChildren());
+                    Assert.NotEmpty(timelinePeer.GetChildren());
+                    vm.SelectedNav = vm.NavItems.First(item => item.Kind == PageKind.Overview);
+                    Pump(300);
+                    Assert.NotEmpty(overviewPeer.GetChildren());
+                    Assert.Null(timelinePeer.GetChildren());
+                }
+                finally
+                {
+                    window.ForceCloseForExit();
+                    vm.StopBackgroundTimers();
+                }
+            });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", previous);
+        }
     }
 
     private static void Pump(int ms = 100)

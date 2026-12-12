@@ -23,9 +23,23 @@ class UiPreferencesStore(context: Context) {
         prefs.edit().putString(KEY_THEME_MODE, value).apply()
     }
 
+    fun isAutoCheckUpdateEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_CHECK_UPDATE, true)
+
+    fun setAutoCheckUpdateEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATE, enabled).apply()
+    }
+
+    fun getUpdateMirrorPrefix(): String = prefs.getString(KEY_UPDATE_MIRROR_PREFIX, "") ?: ""
+
+    fun setUpdateMirrorPrefix(prefix: String) {
+        prefs.edit().putString(KEY_UPDATE_MIRROR_PREFIX, prefix.trim()).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "daynew_ui_prefs"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
+        private const val KEY_UPDATE_MIRROR_PREFIX = "update_mirror_prefix"
         private const val MODE_SYSTEM = "system"
         private const val MODE_DARK = "dark"
         private const val MODE_LIGHT = "light"

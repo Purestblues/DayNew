@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:core="clr-namespace:DayNew.Core"
         xmlns:vm="clr-namespace:DayNew.ViewModels"
+        xmlns:views="clr-namespace:DayNew.Views"
         Title="日新 DayNew"
         Width="1360" Height="820"
         MinWidth="1080" MinHeight="620"
@@ -642,10 +643,21 @@
                                       IsHitTestVisible="False" Focusable="False">
                             <Grid Width="66" Height="{Binding GridHeight}">
                                 <ItemsControl ItemsSource="{Binding TimelineHours}" Width="66">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <Canvas/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemContainerStyle>
+                                        <Style TargetType="ContentPresenter">
+                                            <Setter Property="Canvas.Top" Value="{Binding Top}"/>
+                                            <Setter Property="Canvas.Right" Value="8"/>
+                                        </Style>
+                                    </ItemsControl.ItemContainerStyle>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:TimelineHourVM}">
-                                            <TextBlock x:Name="tickText" Text="{Binding Text}" Height="{Binding Height}"
-                                                       FontSize="11.5" FontWeight="Medium" Margin="0,0,8,0"
+                                            <TextBlock x:Name="tickText" Text="{Binding Text}"
+                                                       FontSize="11.5" FontWeight="Medium"
                                                        HorizontalAlignment="Right"
                                                        Foreground="{DynamicResource TextTertiary}"
                                                        Typography.NumeralAlignment="Tabular"/>
@@ -700,7 +712,7 @@
                                                             IsHitTestVisible="False"
                                                             Visibility="{Binding IsToday, Converter={StaticResource BoolToVisible}}"/>
 
-                                                    <ItemsControl ItemsSource="{Binding Blocks}">
+                                                    <ItemsControl ItemsSource="{Binding VisibleBlocks}">
                                                         <ItemsControl.ItemsPanel>
                                                             <ItemsPanelTemplate>
                                                                 <Canvas/>
@@ -714,7 +726,8 @@
                                                         </ItemsControl.ItemContainerStyle>
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate DataType="{x:Type vm:TimelineBlockVM}">
-                                                                <Border x:Name="blk" Width="{Binding Width}" Height="{Binding Height}"
+                                                                <views:TimelineCard x:Name="blk" Width="{Binding Width}" Height="{Binding Height}"
+                                                                        EditRequested="TimelineCard_EditRequested"
                                                                         Tag="block" ClipToBounds="True"
                                                                         Background="{DynamicResource Surface2}"
                                                                         BorderBrush="{DynamicResource BorderStrong}"
@@ -901,16 +914,15 @@
                                                                                 </StackPanel>
                                                                             </WrapPanel>
 
-                                                                            <TextBlock Margin="0,3,0,0"
-                                                                                       Text="{Binding NotePreview}"
-                                                                                       FontSize="10" LineHeight="14"
-                                                                                       LineStackingStrategy="BlockLineHeight"
-                                                                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                                                                       VerticalAlignment="Top"
-                                                                                       MaxHeight="{Binding NoteMaxHeight}"
-                                                                                       Foreground="{DynamicResource TextTertiary}"
-                                                                                       Opacity="0.88"
-                                                                                       Visibility="{Binding ShowNote, Converter={StaticResource BoolToVisible}}"/>
+                                                                            <StackPanel Margin="0,3,0,0" ClipToBounds="True"
+                                                                                        MaxHeight="{Binding NoteMaxHeight}"
+                                                                                        Visibility="{Binding ShowNote, Converter={StaticResource BoolToVisible}}">
+                                                                                <TextBlock Text="{Binding NotePreview}"
+                                                                                           FontSize="10" LineHeight="14"
+                                                                                           LineStackingStrategy="BlockLineHeight"
+                                                                                           TextWrapping="Wrap"
+                                                                                           Foreground="{DynamicResource TextTertiary}"/>
+                                                                            </StackPanel>
                                                                         </StackPanel>
 
                                                                         <!-- 上下边缘调整时间热区（以 5 分钟为单位） -->
@@ -927,7 +939,7 @@
                                                                                     IsHitTestVisible="False"/>
                                                                         </Border>
                                                                     </Grid>
-                                                                </Border>
+                                                                </views:TimelineCard>
                                                                 <DataTemplate.Triggers>
                                                                     <Trigger SourceName="topResize" Property="IsMouseOver" Value="True">
                                                                         <Setter TargetName="topGrip" Property="Opacity" Value="0.85"/>
@@ -2278,19 +2290,27 @@
                     </Border>
 
                     <!-- 横向日期条状流 + 底部横向滚动条 -->
-                    <ScrollViewer x:Name="TagDetailScroll"
-                                  HorizontalScrollBarVisibility="Visible"
-                                  VerticalScrollBarVisibility="Disabled"
-                                  Margin="8,0,8,6" Padding="0,0,0,4">
-                        <ItemsControl x:Name="TagDetailDaysHost" ItemsSource="{Binding TagDetailDays}">
+                        <ItemsControl x:Name="TagDetailDaysHost" ItemsSource="{Binding TagDetailDays}"
+                                      Margin="8,0,8,6" VirtualizingPanel.IsVirtualizing="True"
+                                      VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+                                      VirtualizingPanel.CacheLength="1" VirtualizingPanel.CacheLengthUnit="Item">
+                            <ItemsControl.Template>
+                                <ControlTemplate TargetType="ItemsControl">
+                                    <ScrollViewer x:Name="TagDetailScroll" CanContentScroll="True"
+                                                  HorizontalScrollBarVisibility="Visible"
+                                                  VerticalScrollBarVisibility="Disabled" Padding="0,0,0,4">
+                                        <ItemsPresenter/>
+                                    </ScrollViewer>
+                                </ControlTemplate>
+                            </ItemsControl.Template>
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal"/>
+                                    <VirtualizingStackPanel Orientation="Horizontal"/>
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:TagDayColumnVM}">
-                                    <Border Width="188" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
+                                    <Border Width="{x:Static vm:TagDayColumnVM.ColumnWidth}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
                                         <Grid>
                                             <Border Background="{DynamicResource AccentTint}" Opacity="0.22"
                                                     IsHitTestVisible="False"
@@ -2319,10 +2339,24 @@
                                                     </Grid>
                                                 </Border>
 
-                                                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                                              HorizontalScrollBarVisibility="Disabled"
-                                                              Padding="8,10,8,10">
-                                                    <ItemsControl ItemsSource="{Binding Items}">
+                                                    <ItemsControl ItemsSource="{Binding Items}"
+                                                                  VirtualizingPanel.IsVirtualizing="True"
+                                                                  VirtualizingPanel.VirtualizationMode="Recycling"
+                                                                  VirtualizingPanel.ScrollUnit="Pixel">
+                                                        <ItemsControl.Template>
+                                                            <ControlTemplate TargetType="ItemsControl">
+                                                                <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto"
+                                                                              HorizontalScrollBarVisibility="Disabled" Padding="8,10,8,10"
+                                                                              DataContextChanged="DetailColumn_DataContextChanged">
+                                                                    <ItemsPresenter/>
+                                                                </ScrollViewer>
+                                                            </ControlTemplate>
+                                                        </ItemsControl.Template>
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <VirtualizingStackPanel/>
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate DataType="{x:Type vm:TaskVM}">
                                                                 <Border x:Name="tagTaskCard" Tag="tagtaskcard"
@@ -2442,7 +2476,6 @@
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
-                                                </ScrollViewer>
                                             </DockPanel>
                                         </Grid>
                                     </Border>
@@ -2455,7 +2488,6 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                    </ScrollViewer>
                 </DockPanel>
         </ControlTemplate>
 
@@ -2806,7 +2838,7 @@
                     </Border>
 
                     <!-- 表单 -->
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    <ScrollViewer x:Name="EditorFormScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                   Padding="20,0,14,0">
                         <StackPanel Margin="0,0,0,14">
 
@@ -3553,6 +3585,91 @@
                                                 Click="ImportData_Click"/>
                                     </StackPanel>
                                 </Grid>
+                            </Border>
+
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                                    Padding="14,12">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,12,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="应用更新" FontSize="13.5" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{Binding AppVersion}" Style="{StaticResource Caption}"
+                                                           VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding UpdateStatusText}"
+                                                       Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource GhostButton}"
+                                                    Content="{Binding UpdateCheckButtonText}"
+                                                    Background="{DynamicResource Surface2}"
+                                                    Padding="10,5"
+                                                    IsEnabled="{Binding IsUpdateIdle}"
+                                                    AutomationProperties.Name="检查更新"
+                                                    AutomationProperties.AutomationId="CheckUpdateButton"
+                                                    Click="CheckUpdate_Click"/>
+                                            <Button Style="{StaticResource PrimaryButton}"
+                                                    Content="{Binding UpdateActionButtonText}"
+                                                    Padding="12,5" Margin="6,0,0,0" FontSize="12"
+                                                    Visibility="{Binding IsUpdateReady, Converter={StaticResource BoolToVisible}}"
+                                                    AutomationProperties.Name="应用更新"
+                                                    AutomationProperties.AutomationId="ApplyUpdateButton"
+                                                    Click="ApplyUpdate_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <ProgressBar Height="4" Minimum="0" Maximum="100"
+                                                 Value="{Binding UpdateProgress, Mode=OneWay}"
+                                                 Foreground="{DynamicResource Accent}"
+                                                 Background="{DynamicResource Surface2}"
+                                                 BorderThickness="0"
+                                                 Margin="0,0,0,10"
+                                                 Visibility="{Binding IsUpdateDownloading, Converter={StaticResource BoolToVisible}}"/>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,14,0">
+                                            <TextBlock Text="启动时自动检查并静默下载更新" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="在后台获取新版本增量包或安装程序，下完后提示重启生效"
+                                                       Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" Style="{StaticResource SwitchToggle}"
+                                                      VerticalAlignment="Center"
+                                                      IsChecked="{Binding AutoCheckUpdateEnabled, Mode=TwoWay}"
+                                                      AutomationProperties.Name="启动时自动检查并静默下载更新"
+                                                      AutomationProperties.AutomationId="AutoCheckUpdateToggle"/>
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="镜像/加速前缀" Style="{StaticResource EditorLabel}" Margin="0" VerticalAlignment="Center"/>
+                                        <Grid Grid.Column="1">
+                                            <TextBox x:Name="UpdateMirrorBox" Style="{StaticResource SubtleInput}"
+                                                     Background="{DynamicResource Surface2}"
+                                                     Height="30" VerticalContentAlignment="Center"
+                                                     AutomationProperties.Name="GitHub 镜像加速前缀"
+                                                     AutomationProperties.AutomationId="UpdateMirrorBox"
+                                                     Text="{Binding UpdateMirrorPrefix, UpdateSourceTrigger=PropertyChanged}"/>
+                                            <TextBlock Text="可选，留空直连（如 https://gh-proxy.com/）"
+                                                       IsHitTestVisible="False" VerticalAlignment="Center"
+                                                       Margin="9,0,8,0" FontSize="11.5"
+                                                       Foreground="{DynamicResource TextDisabled}"
+                                                       Visibility="{Binding Text, ElementName=UpdateMirrorBox, UpdateSourceTrigger=PropertyChanged, Converter={StaticResource EmptyToVisible}}"/>
+                                        </Grid>
+                                    </Grid>
+                                </StackPanel>
                             </Border>
                             </StackPanel>
 
@@ -5687,7 +5804,7 @@
                 <Grid x:Name="PageHost" Grid.Row="1">
 
                     <!-- 概览：4 个任务档位 + 右侧目标列，五等分（逾期移到左侧 dock） -->
-                    <Grid x:Name="PageOverview" Margin="12,14,12,0"
+                    <core:PageSurface x:Name="PageOverview" Margin="12,14,12,0"
                           Visibility="{Binding IsOverview, Converter={StaticResource BoolToVisible}}">
                         <Grid.RenderTransform>
                             <TranslateTransform/>
@@ -5917,17 +6034,17 @@
                                 </Grid>
                             </DockPanel>
                         </Border>
-                    </Grid>
+                    </core:PageSurface>
 
                     <!-- 视图：24 小时 × 日期 -->
-                    <Grid x:Name="PageTimeline" Margin="16,14,16,0"
+                    <core:PageSurface x:Name="PageTimeline" Margin="16,14,16,0"
                           PreviewMouseWheel="PageTimeline_PreviewMouseWheel"
                           Visibility="{Binding IsTimeline, Converter={StaticResource BoolToVisible}}">
                         <Grid.RenderTransform>
                             <TranslateTransform/>
                         </Grid.RenderTransform>
                         <ContentControl x:Name="TimelinePageHost" IsTabStop="False" Template="{x:Null}"/>
-                    </Grid>
+                    </core:PageSurface>
 
                     <!-- 目标页：小卡与导图大卡错落 Bento 网格 + 下方已完成目标区 -->
                     <Grid x:Name="PageGoals" Margin="24,14,24,0"
@@ -6038,12 +6155,6 @@
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5"
                   PreviewMouseWheel="TagDetailScroll_PreviewMouseWheel">
-                <Grid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="TagDetailScale" ScaleX="0.97" ScaleY="0.97"/>
-                        <TranslateTransform x:Name="TagDetailShift" Y="10"/>
-                    </TransformGroup>
-                </Grid.RenderTransform>
                 <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
@@ -6065,12 +6176,6 @@
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5"
                   KeyDown="Editor_KeyDown">
-                <Grid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="EditorScale" ScaleX="0.97" ScaleY="0.97"/>
-                        <TranslateTransform x:Name="EditorShift" Y="10"/>
-                    </TransformGroup>
-                </Grid.RenderTransform>
                 <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
@@ -6091,12 +6196,6 @@
             <Grid x:Name="SettingsDialog" Width="540" MaxHeight="640"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Grid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="SettingsScale" ScaleX="0.97" ScaleY="0.97"/>
-                        <TranslateTransform x:Name="SettingsShift" Y="10"/>
-                    </TransformGroup>
-                </Grid.RenderTransform>
                 <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
@@ -6118,12 +6217,6 @@
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5"
                   KeyDown="PresetManager_KeyDown">
-                <Grid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="PresetManagerScale" ScaleX="0.97" ScaleY="0.97"/>
-                        <TranslateTransform x:Name="PresetManagerShift" Y="10"/>
-                    </TransformGroup>
-                </Grid.RenderTransform>
                 <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
@@ -6144,12 +6237,6 @@
             <Grid x:Name="GoalTreeEditorDialog" Width="940" Height="630"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Grid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="GoalTreeEditorScale" ScaleX="0.97" ScaleY="0.97"/>
-                        <TranslateTransform x:Name="GoalTreeEditorShift" Y="10"/>
-                    </TransformGroup>
-                </Grid.RenderTransform>
                 <Border x:Name="GoalTreeEditorShadow" Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
@@ -6170,12 +6257,6 @@
             <Grid x:Name="GoalPickerDialog" Width="780" Height="540"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Grid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="GoalPickerScale" ScaleX="0.97" ScaleY="0.97"/>
-                        <TranslateTransform x:Name="GoalPickerShift" Y="10"/>
-                    </TransformGroup>
-                </Grid.RenderTransform>
                 <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
@@ -6196,12 +6277,6 @@
             <Grid x:Name="DeadlinePickerDialog" Width="312"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Grid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="DeadlinePickerScale" ScaleX="0.97" ScaleY="0.97"/>
-                        <TranslateTransform x:Name="DeadlinePickerShift" Y="10"/>
-                    </TransformGroup>
-                </Grid.RenderTransform>
                 <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
@@ -6222,12 +6297,6 @@
             <Grid x:Name="ImportConfirmDialog" Width="468"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Grid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="ImportConfirmScale" ScaleX="0.97" ScaleY="0.97"/>
-                        <TranslateTransform x:Name="ImportConfirmShift" Y="10"/>
-                    </TransformGroup>
-                </Grid.RenderTransform>
                 <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
@@ -6249,12 +6318,6 @@
                   Margin="0,72,0,0"
                   VerticalAlignment="Top" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Grid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="SearchScale" ScaleX="0.97" ScaleY="0.97"/>
-                        <TranslateTransform x:Name="SearchShift" Y="10"/>
-                    </TransformGroup>
-                </Grid.RenderTransform>
                 <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
@@ -6275,12 +6338,6 @@
             <Grid x:Name="FocusDurationDialog" Width="340"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Grid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="FocusDurationScale" ScaleX="0.97" ScaleY="0.97"/>
-                        <TranslateTransform x:Name="FocusDurationShift" Y="10"/>
-                    </TransformGroup>
-                </Grid.RenderTransform>
                 <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
@@ -6322,6 +6379,33 @@
                 </Border>
             </Grid>
         </Grid>
+
+        <!-- 新版本下载完成提示横幅 -->
+        <Border x:Name="UpdateBanner" Grid.RowSpan="2"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Margin="0,0,22,42" Padding="14,10" CornerRadius="10"
+                Background="{DynamicResource Surface4}"
+                BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                Visibility="{Binding ShowUpdateBanner, Converter={StaticResource BoolToVisible}}">
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.22"/>
+            </Border.Effect>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Ellipse Width="7" Height="7" Fill="{DynamicResource Accent}"
+                         VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBlock Text="{Binding UpdateBannerTitle}" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <Button Style="{StaticResource PrimaryButton}"
+                        Content="{Binding UpdateActionButtonText}"
+                        Padding="10,4" FontSize="12" Margin="0,0,6,0"
+                        AutomationProperties.Name="更新重启"
+                        Click="ApplyUpdate_Click"/>
+                <Button Style="{StaticResource GhostButton}" Content="稍后"
+                        Padding="8,4" FontSize="12"
+                        AutomationProperties.Name="稍后更新"
+                        Click="DismissUpdateBanner_Click"/>
+            </StackPanel>
+        </Border>
 
         <!-- 操作反馈胶囊提示 -->
         <Border x:Name="ToastPill" Grid.RowSpan="2"

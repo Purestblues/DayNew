@@ -103,4 +103,14 @@ public sealed class DeadlineDayGroupVM : ObservableObject
     public bool HasGoals => Goals.Count > 0;
 
     public int TotalCount => Tasks.Count + Goals.Count;
+
+    internal void Refresh()
+    {
+        OnPropertyChanged(nameof(HasTasks));
+        OnPropertyChanged(nameof(HasGoals));
+        OnPropertyChanged(nameof(TotalCount));
+        OnPropertyChanged(nameof(IsOverdue));
+        OnPropertyChanged(nameof(IsToday));
+        OnPropertyChanged(nameof(HeaderText));
+    }
 }
