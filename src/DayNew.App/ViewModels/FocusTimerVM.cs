@@ -34,6 +34,8 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
     private string _freeDraftTitle = "";
     private DateTime _sessionStartedAt;
     private DateTime _lastTickAt;
+    private DateTime _lastIdleCheck;
+    private DateTime _nextAutoStart;
     private TimeSpan _plannedDuration;
     private TimeSpan _remaining;
     private TimeSpan _elapsed;
@@ -322,11 +324,12 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
     {
         if (!IsActive) return;
 
-        if (_mode == FocusMode.AutoSchedule && _currentTask is { Due: { } due, StartTime: { } s, EndTime: { } e })
+        if (_mode == FocusMode.AutoSchedule && _currentTask is { Due: { } due, StartTime: { } s, EndTime: { } e } task)
         {
-            _dismissedAutoKey = (_currentTask.Id, due.Date, s, e);
+            var title = string.IsNullOrWhiteSpace(task.Title) ? "该日程" : task.Title.Trim();
+            _dismissedAutoKey = (task.Id, due.Date, s, e);
             ClearSessionState(checkAutoFollow: false);
-            _onNotify($"已跳过「{(_currentTask.Title.Length > 0 ? _currentTask.Title : "该日程")}」本次自动专注", false);
+            _onNotify($"已跳过「{title}」本次自动专注", false);
             return;
         }
 
@@ -390,7 +393,9 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         var now = DateTime.Now;
         if (_mode == FocusMode.None)
         {
-            TryAutoFollow(now, playSound: true);
+            if (now < _lastIdleCheck || now >= _nextAutoStart)
+                TryAutoFollow(now, playSound: true);
+            _lastIdleCheck = now;
             return;
         }
 
@@ -468,12 +473,19 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         var today = now.Date;
         var tod = now.TimeOfDay;
 
+        _nextAutoStart = today.AddDays(1);
+        _lastIdleCheck = now;
         TaskVM? activeTask = null;
         foreach (var t in _getSchedules())
         {
             if (t.IsEnded || t.Due?.Date != today) continue;
             if (t.StartTime is not { } start || t.EndTime is not { } end || end <= start) continue;
-            if (tod < start || tod >= end) continue;
+            if (tod < start)
+            {
+                if (today + start < _nextAutoStart) _nextAutoStart = today + start;
+                continue;
+            }
+            if (tod >= end) continue;
 
             if (_dismissedAutoKey is { } d
                 && d.TaskId == t.Id
@@ -511,6 +523,7 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
     private void ClearSessionState(bool checkAutoFollow)
     {
         _mode = FocusMode.None;
+        _nextAutoStart = default;
         _currentTask = null;
         _isPaused = false;
         _isOvertime = false;

@@ -67,8 +67,18 @@ public sealed class StoreFile
 
         try
         {
-            var json = File.ReadAllText(DataPath);
-            var dto = JsonSerializer.Deserialize<StoreDto>(json, JsonOptions);
+            StoreDto? dto;
+            using (var input = File.OpenRead(DataPath))
+            {
+                var first = input.ReadByte();
+                input.Position = 0;
+                if (first is 0 or 0xFF or 0xFE)
+                {
+                    using var reader = new StreamReader(input);
+                    dto = DeserializeDto(reader.ReadToEnd());
+                }
+                else dto = JsonSerializer.Deserialize<StoreDto>(input, JsonOptions);
+            }
             if (dto is null) return false;
 
             var dedupCount = SyncMergeEngine.DeduplicateStore(dto);
@@ -145,7 +155,7 @@ public sealed class StoreFile
     }
 
     private Snapshot TakeSnapshot(DayStore store)
-        => new(++_snapshotVersion, ToDto(store));
+        => new(++_snapshotVersion, ToDto(store, shareUnchanged: true));
 
     private sealed record Snapshot(long Version, StoreDto Dto);
 
@@ -154,10 +164,9 @@ public sealed class StoreFile
         try
         {
             Directory.CreateDirectory(Folder);
-            var json = JsonSerializer.Serialize(snapshot.Dto, JsonOptions);
-
             var tmp = DataPath + ".tmp";
-            File.WriteAllText(tmp, json);
+            using (var output = File.Create(tmp))
+                JsonSerializer.Serialize(output, snapshot.Dto, JsonOptions);
 
             if (File.Exists(DataPath))
             {
@@ -203,7 +212,9 @@ public sealed class StoreFile
     internal static readonly string[] PresetFields =
         { "title", "duration", "remind", "note", "flags", "goals", "tags", "persons", "locations" };
 
-    public static StoreDto ToDto(DayStore store)
+    public static StoreDto ToDto(DayStore store) => ToDto(store, shareUnchanged: false);
+
+    private static StoreDto ToDto(DayStore store, bool shareUnchanged)
     {
         var goals = new List<GoalDto>(store.Goals.Count + store.DeletedGoals.Count);
         var activeGoalIds = new HashSet<string>(StringComparer.Ordinal);
@@ -266,12 +277,17 @@ public sealed class StoreFile
         PruneAndAppendTombstones(store.DeletedLocations, activeLocationIds, locations, l => l.Id, CloneLocationDto);
 
         var schedules = new List<ScheduleDto>(store.Schedules.Count + store.DeletedSchedules.Count);
-        var activeScheduleIds = new HashSet<string>(StringComparer.Ordinal);
+        var activeScheduleIds = new HashSet<string>(store.Schedules.Count, StringComparer.Ordinal);
         foreach (var s in store.Schedules)
         {
             activeScheduleIds.Add(s.Id);
-            var raw = BuildRawScheduleDto(s);
             store.BaselineSchedules.TryGetValue(s.Id, out var baseline);
+            var raw = CaptureSchedule(s, baseline, shareUnchanged, out var unchanged);
+            if (unchanged)
+            {
+                schedules.Add(raw);
+                continue;
+            }
             StampChanges(raw, baseline, ScheduleFields, ScheduleFieldEquals,
                 hlc => s.Hlc = hlc,
                 hlcs => s.FieldHlcs = hlcs);
@@ -308,7 +324,7 @@ public sealed class StoreFile
     }
 
     /// <summary>生成不修改 Baseline 与 HLC 的纯内存快照（用于撤销/重做与状态比对）。</summary>
-    public static StoreDto ToRawSnapshotDto(DayStore store)
+    public static StoreDto ToRawSnapshotDto(DayStore store, bool includeActiveSchedules = true)
     {
         var goals = store.Goals.Select(BuildRawGoalDto).ToList();
         goals.AddRange(store.DeletedGoals.Select(CloneGoalDto));
@@ -322,7 +338,7 @@ public sealed class StoreFile
         var locations = store.Locations.Select(BuildRawLocationDto).ToList();
         locations.AddRange(store.DeletedLocations.Select(CloneLocationDto));
 
-        var schedules = store.Schedules.Select(BuildRawScheduleDto).ToList();
+        var schedules = includeActiveSchedules ? store.Schedules.Select(BuildRawScheduleDto).ToList() : new List<ScheduleDto>();
         schedules.AddRange(store.DeletedSchedules.Select(CloneScheduleDto));
 
         var presets = store.Presets.Select(BuildRawPresetDto).ToList();
@@ -464,34 +480,56 @@ public sealed class StoreFile
         FieldHlcs = new Dictionary<string, string>(l.FieldHlcs, StringComparer.Ordinal)
     };
 
-    internal static ScheduleDto BuildRawScheduleDto(TaskVM s) => new()
+    internal static bool SameSchedule(ScheduleDto a, ScheduleDto b)
     {
-        Id = s.Id,
-        Title = s.Title,
-        Note = s.Note,
-        Due = DeadlineRules.FormatDue(s.Due, s.DueTime),
-        Start = s.StartTime is { } st ? $"{(int)st.TotalHours:00}:{st.Minutes:00}" : null,
-        End = s.EndTime is { } et ? $"{(int)et.TotalHours:00}:{et.Minutes:00}" : null,
-        Repeat = s.Repeat,
-        Remind = RemindRules.Normalize(s.Remind),
-        Done = s.Done,
-        Failed = s.Failed,
-        Urgent = s.IsUrgent,
-        Important = s.IsImportant,
-        GoalId = s.Goal?.Id,
-        GoalRefs = s.GoalBindings.Select(b => new GoalRefDto
+        if (ReferenceEquals(a, b)) return true;
+        if (a.Id != b.Id || a.Del != b.Del || a.Hlc != b.Hlc) return false;
+        foreach (var field in ScheduleFields)
+            if (!ScheduleFieldEquals(a, b, field)) return false;
+        if (a.FieldHlcs is null || b.FieldHlcs is null) return a.FieldHlcs == b.FieldHlcs;
+        if (a.FieldHlcs.Count != b.FieldHlcs.Count) return false;
+        foreach (var (key, value) in a.FieldHlcs)
+            if (!b.FieldHlcs.TryGetValue(key, out var other) || other != value) return false;
+        return true;
+    }
+
+    internal static ScheduleDto BuildRawScheduleDto(TaskVM s) => CaptureSchedule(s, null, false, out _);
+
+    internal static ScheduleDto CaptureSchedule(TaskVM s, ScheduleDto? previous, bool shareUnchanged, out bool unchanged)
+    {
+        var dto = new ScheduleDto
         {
-            GoalId = b.Goal.Id,
-            NodeId = b.Node?.Id
-        }).ToList(),
-        TagIds = s.Tags.Select(t => t.Id).ToList(),
-        PersonIds = s.Persons.Select(p => p.Id).ToList(),
-        LocationIds = s.Locations.Select(l => l.Id).ToList(),
-        Order = s.Order,
-        Hlc = s.Hlc,
-        Del = false,
-        FieldHlcs = new Dictionary<string, string>(s.FieldHlcs, StringComparer.Ordinal)
-    };
+            Id = s.Id,
+            Title = s.Title,
+            Note = s.Note,
+            Due = DeadlineRules.FormatDue(s.Due, s.DueTime),
+            Start = s.StartTime is { } st ? $"{(int)st.TotalHours:00}:{st.Minutes:00}" : null,
+            End = s.EndTime is { } et ? $"{(int)et.TotalHours:00}:{et.Minutes:00}" : null,
+            Repeat = s.Repeat,
+            Remind = s.Remind,
+            Done = s.Done,
+            Failed = s.Failed,
+            Urgent = s.IsUrgent,
+            Important = s.IsImportant,
+            GoalId = s.Goal?.Id,
+            Order = s.Order,
+            Hlc = s.Hlc,
+            FieldHlcs = s.FieldHlcs
+        };
+        for (var i = 0; i < s.GoalBindings.Count; i++)
+        {
+            var binding = s.GoalBindings[i];
+            dto.GoalRefs.Add(new GoalRefDto { GoalId = binding.Goal.Id, NodeId = binding.Node?.Id });
+        }
+        for (var i = 0; i < s.Tags.Count; i++) dto.TagIds.Add(s.Tags[i].Id);
+        for (var i = 0; i < s.Persons.Count; i++) dto.PersonIds.Add(s.Persons[i].Id);
+        for (var i = 0; i < s.Locations.Count; i++) dto.LocationIds.Add(s.Locations[i].Id);
+        unchanged = previous is not null && SameSchedule(dto, previous);
+        // 基线始终整条替换，只有内部只读快照可以共享；对外返回的 DTO 必须独立。
+        if (shareUnchanged && unchanged) return previous!;
+        dto.FieldHlcs = CopyFieldHlcs(s.FieldHlcs);
+        return dto;
+    }
 
     internal static PresetDto BuildRawPresetDto(SchedulePresetVM p) => new()
     {

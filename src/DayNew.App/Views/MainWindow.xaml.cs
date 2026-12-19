@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private readonly Action _onExitApp;
     private readonly Action _onTestNotify;
     private readonly Action? _onToggleFocusMini;
+    private readonly Action? _onWindowPlacementChanged;
     private readonly Rect? _savedBounds;
     private readonly WindowState? _savedState;
     private bool _allowExit;
@@ -88,6 +89,7 @@ public partial class MainWindow : Window
 
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromMilliseconds(1800) };
     private readonly DispatcherTimer _nowLineTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer _saveBoundsTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private int _toastSeq;
     private bool _blockGhostPlaced;
 
@@ -172,7 +174,7 @@ public partial class MainWindow : Window
     private GoalNodeVM? _pressedPickerNode;
 
     // 卡片 / 标签就地编辑的撤销前快照
-    private string? _inlineEditBeforeSnapshot;
+    private UndoManager.Snapshot? _inlineEditBeforeSnapshot;
     private string _inlineEditLabel = "编辑名称";
     private string? _inlineEditOriginalName;
     private TagVM? _colorPickerTag;
@@ -184,7 +186,8 @@ public partial class MainWindow : Window
         Action onTestNotify,
         Action? onToggleFocusMini = null,
         Rect? savedBounds = null,
-        WindowState? savedState = null)
+        WindowState? savedState = null,
+        Action? onWindowPlacementChanged = null)
     {
         _vm = vm;
         _onHideToTray = onHideToTray;
@@ -193,8 +196,14 @@ public partial class MainWindow : Window
         _onToggleFocusMini = onToggleFocusMini;
         _savedBounds = savedBounds;
         _savedState = savedState;
+        _onWindowPlacementChanged = onWindowPlacementChanged;
 
         InitializeComponent();
+        if (_savedBounds is { } initialBounds && initialBounds.Width > 0 && initialBounds.Height > 0)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            ApplySavedBounds(initialBounds);
+        }
         DataContext = _vm;
         EnsurePageTemplateLoaded(_vm.SelectedNav.Kind);
         ApplyThemeIcon();
@@ -211,6 +220,7 @@ public partial class MainWindow : Window
         Deactivated += OnWindowDeactivated;
         LostMouseCapture += OnWindowLostMouseCapture;
         StateChanged += OnWindowStateChangedEvent;
+        LocationChanged += OnWindowLocationChanged;
         SizeChanged += OnWindowSizeChanged;
         Closing += OnWindowClosing;
         Closed += OnWindowClosed;
@@ -228,6 +238,7 @@ public partial class MainWindow : Window
         _goalHoverHideTimer.Tick += OnGoalHoverHideTimerTick;
         _edgeHoverHideTimer.Tick += OnEdgeHoverHideTimerTick;
         _nowLineTimer.Tick += OnNowLineTimerTick;
+        _saveBoundsTimer.Tick += OnSaveBoundsTimerTick;
         _nowLineTimer.Start();
         _vm.RefreshCurrentTime();
         UpdateFocusStatusBrushes();
@@ -243,7 +254,13 @@ public partial class MainWindow : Window
             CancelActiveInteractions();
     }
 
-    private void OnWindowStateChangedEvent(object? sender, EventArgs e) => OnWindowStateChanged();
+    private void OnWindowStateChangedEvent(object? sender, EventArgs e)
+    {
+        OnWindowStateChanged();
+        ScheduleSaveWindowBounds();
+    }
+
+    private void OnWindowLocationChanged(object? sender, EventArgs e) => ScheduleSaveWindowBounds();
 
     private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -251,6 +268,77 @@ public partial class MainWindow : Window
             UpdateMaximizedLayout();
         else if (RootLayout.Margin != default)
             RootLayout.Margin = new Thickness(0);
+
+        ScheduleSaveWindowBounds();
+    }
+
+    private void ScheduleSaveWindowBounds()
+    {
+        if (!_hasCentered || _cleanedUp || _closingToTray || _allowExit) return;
+        _saveBoundsTimer.Stop();
+        _saveBoundsTimer.Start();
+    }
+
+    private void OnSaveBoundsTimerTick(object? sender, EventArgs e)
+    {
+        _saveBoundsTimer.Stop();
+        if (_cleanedUp || _closingToTray || _allowExit) return;
+        _onWindowPlacementChanged?.Invoke();
+    }
+
+    private void ApplySavedBounds(Rect b)
+    {
+        var workArea = SystemParameters.WorkArea;
+        var virtualArea = new Rect(
+            SystemParameters.VirtualScreenLeft,
+            SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth,
+            SystemParameters.VirtualScreenHeight);
+
+        var width = Math.Max(MinWidth, b.Width);
+        var height = Math.Max(MinHeight, b.Height);
+
+        if (virtualArea.Width > 0 && virtualArea.Height > 0)
+        {
+            var titleBar = new Rect(b.Left, b.Top, width, Math.Min(40, height));
+            var intersection = Rect.Intersect(titleBar, virtualArea);
+            var onScreen = !intersection.IsEmpty
+                           && intersection.Width >= 120
+                           && intersection.Height >= 20
+                           && b.Top >= virtualArea.Top - 16;
+
+            if (onScreen)
+            {
+                var insidePrimary = b.Left >= workArea.Left - 8
+                                    && b.Top >= workArea.Top - 8
+                                    && b.Left + width <= workArea.Right + 8
+                                    && b.Top + height <= workArea.Bottom + 8;
+
+                if (insidePrimary && workArea.Width > 0 && workArea.Height > 0)
+                {
+                    Width = Math.Min(width, Math.Max(MinWidth, workArea.Width));
+                    Height = Math.Min(height, Math.Max(MinHeight, workArea.Height));
+                    Left = Math.Clamp(b.Left, workArea.Left, Math.Max(workArea.Left, workArea.Right - Width));
+                    Top = Math.Clamp(b.Top, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - Height));
+                }
+                else
+                {
+                    Width = Math.Min(width, Math.Max(MinWidth, virtualArea.Width));
+                    Height = Math.Min(height, Math.Max(MinHeight, virtualArea.Height));
+                    Left = b.Left;
+                    Top = b.Top;
+                }
+                return;
+            }
+        }
+
+        if (workArea.Width > 0 && workArea.Height > 0)
+        {
+            Width = Math.Min(width, Math.Max(MinWidth, workArea.Width));
+            Height = Math.Min(height, Math.Max(MinHeight, workArea.Height));
+            Left = Math.Clamp(b.Left, workArea.Left, Math.Max(workArea.Left, workArea.Right - Width));
+            Top = Math.Clamp(b.Top, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - Height));
+        }
     }
 
     private void OnWindowLoaded(object sender, RoutedEventArgs e)
@@ -259,17 +347,14 @@ public partial class MainWindow : Window
         _hasCentered = true;
         if (_savedBounds is { } b && b.Width > 0 && b.Height > 0)
         {
-            var area = SystemParameters.WorkArea;
-            Width = Math.Min(b.Width, Math.Max(MinWidth, area.Width));
-            Height = Math.Min(b.Height, Math.Max(MinHeight, area.Height));
-            Left = Math.Clamp(b.Left, area.Left, Math.Max(area.Left, area.Right - Width));
-            Top = Math.Clamp(b.Top, area.Top, Math.Max(area.Top, area.Bottom - Height));
             if (_savedState == WindowState.Maximized)
                 WindowState = WindowState.Maximized;
         }
         else
         {
             CenterOnScreen();
+            if (_savedState == WindowState.Maximized)
+                WindowState = WindowState.Maximized;
         }
 
         UpdateMaximizedLayout();
@@ -349,18 +434,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private int _lastCheckedMinute = -1;
-
-    private void OnNowLineTimerTick(object? sender, EventArgs e)
-    {
-        _vm.RefreshCurrentTime();
-        var minute = DateTime.Now.Hour * 60 + DateTime.Now.Minute;
-        if (minute != _lastCheckedMinute)
-        {
-            _lastCheckedMinute = minute;
-            _vm.RefreshOverdueIfNeeded();
-        }
-    }
+    private void OnNowLineTimerTick(object? sender, EventArgs e) => _vm.RefreshCurrentTime();
 
     private void OnNavHostSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -916,23 +990,14 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        _vm.FlushSave();
-
-        if (_closingToTray)
-        {
-            e.Cancel = false;
-            return;
-        }
-
-        if (!_allowExit && _vm.CloseToTray)
+        if (!_closingToTray && !_allowExit && _vm.CloseToTray)
         {
             PrepareHideToTray();
             _closingToTray = true;
-            e.Cancel = false;
-            return;
         }
-
-        _allowExit = true;
+        _vm.FlushSave();
+        if (_closingToTray) e.Cancel = false;
+        else _allowExit = true;
     }
 
     public void ShowFromTray()
@@ -976,7 +1041,6 @@ public partial class MainWindow : Window
         _vm.CloseSettings();
         _vm.ClosePresetManager();
         _vm.CloseTagDetail();
-        _vm.FlushSave();
     }
 
     private void DetachWindowResources()
@@ -989,6 +1053,7 @@ public partial class MainWindow : Window
         _expandTimer.Stop();
         _goalHoverHideTimer.Stop();
         _edgeHoverHideTimer.Stop();
+        _saveBoundsTimer.Stop();
 
         StopScrollAnimation();
         StopTagDetailScrollAnimation();
@@ -1007,6 +1072,10 @@ public partial class MainWindow : Window
         _goalHoverHideTimer.Tick -= OnGoalHoverHideTimerTick;
         _edgeHoverHideTimer.Tick -= OnEdgeHoverHideTimerTick;
         _nowLineTimer.Tick -= OnNowLineTimerTick;
+        _saveBoundsTimer.Tick -= OnSaveBoundsTimerTick;
+        LocationChanged -= OnWindowLocationChanged;
+        SizeChanged -= OnWindowSizeChanged;
+        StateChanged -= OnWindowStateChangedEvent;
 
         NavHost.SelectionChanged -= OnNavHostSelectionChanged;
 
@@ -4984,26 +5053,33 @@ public partial class MainWindow : Window
         var itemsControl = LaneItemsControl(lane);
         if (itemsControl is null) return Math.Max(0, lane.Items.Count - 1);
 
-        var index = 0;
+        var source = _pressedTask is null ? -1 : lane.Items.IndexOf(_pressedTask);
+        return InsertIndex(itemsControl, p, source);
+    }
 
-        for (var i = 0; i < lane.Items.Count; i++)
+    private static IEnumerable<(int Index, FrameworkElement Container)> RealizedCards(ItemsControl items)
+    {
+        var panel = FindDescendant<VirtualizingStackPanel>(items, panel => panel.IsItemsHost);
+        if (panel is null) yield break;
+        foreach (FrameworkElement container in panel.Children)
         {
-            var item = lane.Items[i];
-            var isDragged = ReferenceEquals(item, _pressedTask);
-
-            if (itemsControl.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement container)
-            {
-                var shift = _gapTargets.TryGetValue(container, out var offset) ? offset : 0;
-                var topLeft = container.TranslatePoint(new Point(0, 0), this);
-                var center = topLeft.Y - shift + container.ActualHeight / 2;
-
-                if (p.Y < center) return index;
-            }
-
-            if (!isDragged) index++;
+            var index = items.ItemContainerGenerator.IndexFromContainer(container);
+            if (index >= 0) yield return (index, container);
         }
+    }
 
-        return index;
+    private int InsertIndex(ItemsControl items, Point p, int source)
+    {
+        var insertion = 0;
+        foreach (var (i, container) in RealizedCards(items))
+        {
+            var shift = _gapTargets.ContainsKey(container) && container.RenderTransform is TranslateTransform t ? t.Y : 0;
+            var center = container.TranslatePoint(new Point(0, 0), this).Y - shift + container.ActualHeight / 2;
+            insertion = i;
+            if (p.Y < center) break;
+            insertion++;
+        }
+        return source >= 0 && insertion > source ? insertion - 1 : insertion;
     }
 
     // ==================== 拖拽开缝（手机桌面拖图标那种手感） ====================
@@ -5029,37 +5105,28 @@ public partial class MainWindow : Window
         }
 
         var step = Math.Max(8, _pressedCard.ActualHeight + 8); // CardBorder 的下边距是 8
-        var index = InsertIndex(lane!, p);
         var source = lane!.Items.IndexOf(_pressedTask);
-        var index2 = 0;
-
-        for (var i = 0; i < lane.Items.Count; i++)
+        var index = InsertIndex(itemsControl, p, source);
+        foreach (var (i, container) in RealizedCards(itemsControl))
         {
-            var item = lane.Items[i];
-            var isDragged = ReferenceEquals(item, _pressedTask);
-            var container = itemsControl.ItemContainerGenerator.ContainerFromIndex(i) as FrameworkElement;
-
             var target = 0d;
-
-            if (!isDragged)
+            if (i != source)
             {
+                var index2 = source >= 0 && i > source ? i - 1 : i;
                 if (source < 0)
                     target = index2 >= index ? step : 0;                       // 跨档位：往下推开
                 else if (index > source)
                     target = index2 >= source && index2 < index ? -step : 0;   // 往下拖：中间的往上补
                 else if (index < source)
                     target = index2 >= index && index2 < source ? step : 0;    // 往上拖：中间的往下让
-
-                index2++;
             }
-
-            if (container is not null) ShiftTo(container, target);
+            ShiftTo(container, target);
         }
     }
 
     private void ShiftTo(FrameworkElement element, double target)
     {
-        if (_gapTargets.TryGetValue(element, out var current) && Math.Abs(current - target) < 0.5) return;
+        if (Math.Abs(_gapTargets.GetValueOrDefault(element) - target) < 0.5) return;
 
         _gapTargets[element] = target;
 
@@ -5100,9 +5167,8 @@ public partial class MainWindow : Window
             var itemsControl = LaneItemsControl(lane);
             if (itemsControl is null) continue;
 
-            for (var i = 0; i < lane.Items.Count; i++)
+            foreach (var (_, container) in RealizedCards(itemsControl))
             {
-                if (itemsControl.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement container) continue;
                 if (container.RenderTransform is not TranslateTransform transform) continue;
 
                 transform.BeginAnimation(TranslateTransform.YProperty, null);

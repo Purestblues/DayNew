@@ -383,7 +383,7 @@ public static partial class S3Service
         CancellationToken ct)
     {
         using var client = CreateClient();
-        var gzBytes = WebDavService.SerializeSnapshotGzip(snapshot);
+        var gzBytes = await Task.Run(() => WebDavService.SerializeSnapshotGzip(snapshot), ct).ConfigureAwait(false);
         var objectKey = target.Prefix + WebDavService.GetDeviceSnapshotFileName(snapshot.DeviceId);
 
         using var putResp = await SendWithRetryAsync(

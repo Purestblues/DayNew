@@ -1,18 +1,20 @@
+using System.IO;
+using System.IO.Compression;
+using System.Text.Json;
+
 namespace DayNew.Services;
 
 public sealed record CompletionUndoEvent(string TaskId, DateTime? ForDate, bool Done);
 
-/// <summary>
-/// 业务操作撤销 / 重做栈：基于不可变 JSON 快照 + 完成记录增量冲抵（严格遵守 completions.ndjson 只追加原则）。
-/// </summary>
+/// <summary>撤销与重做共享未变日程的只读快照，完成记录只追加冲抵事件。</summary>
 public sealed class UndoManager
 {
     public const int MaxEntries = 40;
 
     private sealed record UndoEntry(
         string Label,
-        string BeforeJson,
-        string AfterJson,
+        Snapshot Before,
+        Snapshot After,
         IReadOnlyList<CompletionUndoEvent> Completions);
 
     private readonly List<UndoEntry> _undoStack = new();
@@ -23,21 +25,61 @@ public sealed class UndoManager
     public string? NextUndoLabel => _undoStack.Count > 0 ? _undoStack[^1].Label : null;
     public string? NextRedoLabel => _redoStack.Count > 0 ? _redoStack[^1].Label : null;
 
-    public static string CaptureJson(DayStore store)
-        => StoreFile.SerializeDto(StoreFile.ToRawSnapshotDto(store));
+    public sealed class Snapshot
+    {
+        private static readonly JsonSerializerOptions Options = new(StoreFile.JsonOptions) { WriteIndented = false };
+        private readonly byte[] _metadata;
+        private readonly ScheduleDto[] _schedules;
+
+        internal Snapshot(DayStore store, Snapshot? previous)
+        {
+            _schedules = new ScheduleDto[store.Schedules.Count];
+            for (var i = 0; i < _schedules.Length; i++)
+            {
+                var task = store.Schedules[i];
+                var prior = previous is not null && i < previous._schedules.Length ? previous._schedules[i] : null;
+                if (prior?.Id != task.Id || prior.Hlc != task.Hlc)
+                    store.BaselineSchedules.TryGetValue(task.Id, out prior);
+                _schedules[i] = StoreFile.CaptureSchedule(task, prior, shareUnchanged: true, out _);
+            }
+            using var buffer = new MemoryStream();
+            using (var output = new BrotliStream(buffer, CompressionLevel.Fastest, leaveOpen: true))
+                JsonSerializer.Serialize(output, StoreFile.ToRawSnapshotDto(store, includeActiveSchedules: false), Options);
+            _metadata = buffer.ToArray();
+        }
+
+        public bool Matches(Snapshot other)
+        {
+            if (_schedules.Length != other._schedules.Length || !_metadata.AsSpan().SequenceEqual(other._metadata)) return false;
+            for (var i = 0; i < _schedules.Length; i++)
+                if (!StoreFile.SameSchedule(_schedules[i], other._schedules[i])) return false;
+            return true;
+        }
+
+        internal void Restore(DayStore store)
+        {
+            using var buffer = new MemoryStream(_metadata, writable: false);
+            using var input = new BrotliStream(buffer, CompressionMode.Decompress);
+            var dto = JsonSerializer.Deserialize<StoreDto>(input, Options)!;
+            dto.Schedules.InsertRange(0, _schedules);
+            StoreFile.ApplyUndoSnapshot(dto, store);
+        }
+    }
+
+    public Snapshot Capture(DayStore store) => new(store, _undoStack.Count == 0 ? null : _undoStack[^1].After);
 
     public void Push(
         string label,
-        string beforeJson,
-        string afterJson,
+        Snapshot before,
+        Snapshot after,
         IReadOnlyList<CompletionUndoEvent>? completions = null)
     {
         var events = completions ?? Array.Empty<CompletionUndoEvent>();
-        if (string.Equals(beforeJson, afterJson, StringComparison.Ordinal) && events.Count == 0)
-            return;
+        if (before.Matches(after) && events.Count == 0) return;
 
+        if (_undoStack.Count > 0 && _undoStack[^1].After.Matches(before)) before = _undoStack[^1].After;
         _redoStack.Clear();
-        _undoStack.Add(new UndoEntry(label, beforeJson, afterJson, events));
+        _undoStack.Add(new UndoEntry(label, before, after, events));
         if (_undoStack.Count > MaxEntries)
             _undoStack.RemoveAt(0);
     }
@@ -48,11 +90,8 @@ public sealed class UndoManager
         if (_undoStack.Count == 0) return false;
 
         var entry = _undoStack[^1];
-        var dto = StoreFile.DeserializeDto(entry.BeforeJson);
-        if (dto is null) return false;
-
+        entry.Before.Restore(store);
         _undoStack.RemoveAt(_undoStack.Count - 1);
-        StoreFile.ApplyUndoSnapshot(dto, store);
 
         foreach (var ev in entry.Completions)
             history.Append(ev.TaskId, ev.ForDate, !ev.Done);
@@ -71,11 +110,8 @@ public sealed class UndoManager
         if (_redoStack.Count == 0) return false;
 
         var entry = _redoStack[^1];
-        var dto = StoreFile.DeserializeDto(entry.AfterJson);
-        if (dto is null) return false;
-
+        entry.After.Restore(store);
         _redoStack.RemoveAt(_redoStack.Count - 1);
-        StoreFile.ApplyUndoSnapshot(dto, store);
 
         foreach (var ev in entry.Completions)
             history.Append(ev.TaskId, ev.ForDate, ev.Done);

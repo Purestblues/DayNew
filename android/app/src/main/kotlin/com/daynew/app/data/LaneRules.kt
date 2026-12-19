@@ -1,6 +1,7 @@
 package com.daynew.app.data
 
 import com.daynew.sync.DeadlineRules
+import com.daynew.sync.ParsedDue
 import com.daynew.sync.ScheduleDto
 import com.daynew.sync.isEnded
 import java.time.LocalDate
@@ -39,9 +40,9 @@ object LaneRules {
     fun laneFor(
         schedule: ScheduleDto,
         now: LocalDateTime = LocalDateTime.now(),
+        parsed: ParsedDue = DeadlineRules.parseDue(schedule.due),
     ): LaneKind? {
         if (schedule.del) return null
-        val parsed = DeadlineRules.parseDue(schedule.due)
         val dueDate = parsed.date ?: return null
         val today = now.toLocalDate()
 

@@ -52,10 +52,9 @@ public static class WebDavService
 
     public static byte[] SerializeSnapshotGzip(DeviceSnapshotDto snapshot)
     {
-        var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, StoreFile.JsonOptions);
         using var ms = new MemoryStream();
         using (var gz = new GZipStream(ms, CompressionLevel.Optimal, leaveOpen: true))
-            gz.Write(jsonBytes, 0, jsonBytes.Length);
+            JsonSerializer.Serialize(gz, snapshot, StoreFile.JsonOptions);
         return ms.ToArray();
     }
 
@@ -63,9 +62,7 @@ public static class WebDavService
     {
         using var input = new MemoryStream(gzBytes);
         using var gz = new GZipStream(input, CompressionMode.Decompress);
-        using var output = new MemoryStream();
-        gz.CopyTo(output);
-        var dto = JsonSerializer.Deserialize<DeviceSnapshotDto>(output.ToArray(), StoreFile.JsonOptions)
+        var dto = JsonSerializer.Deserialize<DeviceSnapshotDto>(gz, StoreFile.JsonOptions)
             ?? throw new InvalidDataException("远端设备快照内容为空");
         dto.Store ??= new StoreDto();
         dto.Store.Goals ??= new();
@@ -399,7 +396,7 @@ public static class WebDavService
         CancellationToken ct)
     {
         using var client = CreateClient(user, password);
-        var gzBytes = SerializeSnapshotGzip(snapshot);
+        var gzBytes = await Task.Run(() => SerializeSnapshotGzip(snapshot), ct).ConfigureAwait(false);
         var targetName = GetDeviceSnapshotFileName(snapshot.DeviceId);
         var targetUrl = folderUrl + Uri.EscapeDataString(targetName);
         var tmpRemoteUrl = targetUrl + ".tmp";

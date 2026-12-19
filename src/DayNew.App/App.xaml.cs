@@ -81,6 +81,7 @@ public partial class App : Application
             ThemeService.ApplyInitial();
 
             _vm = new MainViewModel(deferUiBuild: StartupSilent);
+            LoadSavedWindowPlacement();
 
             _wakeupWindow = new Win32MessageWindow(ResolveWakeupTitle(), HandleWakeupMessage);
 
@@ -135,6 +136,8 @@ public partial class App : Application
                 _exiting = true;
                 _trimTimer?.Stop();
                 _autoUpdateTimer?.Stop();
+                if (MainWindow is MainWindow mw)
+                    CaptureWindowBounds(mw);
                 _vm.StopBackgroundTimers();
                 _vm.FlushSave();
                 _mcpServer?.Dispose();
@@ -279,7 +282,8 @@ public partial class App : Application
             onTestNotify: () => _notifications.SendTestNotification(),
             onToggleFocusMini: ToggleFocusMini,
             savedBounds: _savedWindowBounds,
-            savedState: _savedWindowState);
+            savedState: _savedWindowState,
+            onWindowPlacementChanged: OnMainWindowPlacementChanged);
 
         MainWindow = mw;
         mw.Closed += (_, _) => OnMainWindowClosed(mw);
@@ -318,18 +322,76 @@ public partial class App : Application
         _trimTimer?.Start();
     }
 
+    private void LoadSavedWindowPlacement()
+    {
+        if (_vm is null) return;
+        var s = _vm.Settings;
+        if (s.WindowLeft is double left &&
+            s.WindowTop is double top &&
+            s.WindowWidth is double width &&
+            s.WindowHeight is double height &&
+            double.IsFinite(left) && double.IsFinite(top) &&
+            double.IsFinite(width) && double.IsFinite(height) &&
+            width > 0 && height > 0)
+        {
+            _savedWindowBounds = new Rect(left, top, width, height);
+        }
+
+        _savedWindowState = s.WindowMaximized ? WindowState.Maximized : WindowState.Normal;
+    }
+
+    private void OnMainWindowPlacementChanged()
+    {
+        if (MainWindow is MainWindow mw)
+            CaptureWindowBounds(mw);
+    }
+
     private void CaptureWindowBounds(MainWindow mw)
     {
         var bounds = mw.WindowState == WindowState.Normal
             ? new Rect(mw.Left, mw.Top, mw.Width, mw.Height)
             : mw.RestoreBounds;
 
-        if (bounds.Width > 0 && bounds.Height > 0 && !double.IsNaN(bounds.Left) && !double.IsNaN(bounds.Top))
+        if (!bounds.IsEmpty &&
+            bounds.Width > 0 && bounds.Height > 0 &&
+            double.IsFinite(bounds.Left) && double.IsFinite(bounds.Top) &&
+            double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height))
+        {
             _savedWindowBounds = bounds;
+        }
 
         _savedWindowState = mw.WindowState == WindowState.Minimized
             ? WindowState.Normal
             : mw.WindowState;
+
+        PersistWindowBounds();
+    }
+
+    private void PersistWindowBounds()
+    {
+        if (_vm is null) return;
+        var s = _vm.Settings;
+        var maximized = _savedWindowState == WindowState.Maximized;
+        double? left = _savedWindowBounds is { } b ? Math.Round(b.Left, 2) : null;
+        double? top = _savedWindowBounds is { } b2 ? Math.Round(b2.Top, 2) : null;
+        double? width = _savedWindowBounds is { } b3 ? Math.Round(b3.Width, 2) : null;
+        double? height = _savedWindowBounds is { } b4 ? Math.Round(b4.Height, 2) : null;
+
+        if (s.WindowLeft == left &&
+            s.WindowTop == top &&
+            s.WindowWidth == width &&
+            s.WindowHeight == height &&
+            s.WindowMaximized == maximized)
+        {
+            return;
+        }
+
+        s.WindowLeft = left;
+        s.WindowTop = top;
+        s.WindowWidth = width;
+        s.WindowHeight = height;
+        s.WindowMaximized = maximized;
+        s.Save();
     }
 
     private void ExitApplication()
@@ -388,6 +450,8 @@ public partial class App : Application
 
             if (_vm is not null)
             {
+                if (MainWindow is MainWindow mw)
+                    CaptureWindowBounds(mw);
                 if (_notifications is not null) _vm.TaskTouched -= _notifications.ResetTaskFires;
                 if (_tray is not null) _vm.SummaryChanged -= _tray.UpdateTooltip;
                 _vm.StopBackgroundTimers();

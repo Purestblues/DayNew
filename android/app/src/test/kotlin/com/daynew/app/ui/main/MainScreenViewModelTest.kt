@@ -141,6 +141,38 @@ class MainScreenViewModelTest {
     }
 
     @Test
+    fun draftAndNavigationReuseProjectionUntilDataOrClockChanges() {
+        var now = fixedNow
+        val repo = DayNewRepository(tempFolder.newFolder("projection"), nowProvider = { now })
+        val vm = MainScreenViewModel(repo, nowProvider = { now })
+        val initial = vm.uiState.value
+        vm.selectTimelineDate(now.toLocalDate().plusDays(1))
+        vm.openCreateSheet(LaneKind.TODAY)
+        vm.updateEditingDraft { it.copy(title = "缓存验证") }
+        testDispatcher.scheduler.advanceUntilIdle()
+        val editing = vm.uiState.value
+        assertEquals("缓存验证", editing.editingDraft?.title)
+        assertTrue(initial.lanes === editing.lanes)
+        assertTrue(initial.timelineByDate === editing.timelineByDate)
+        assertEquals(initial.timelineByDate[editing.selectedTimelineDate]?.blocks.orEmpty(), editing.timelineBlocks)
+        vm.saveEditor()
+        testDispatcher.scheduler.advanceUntilIdle()
+        val saved = vm.uiState.value
+        assertTrue(saved.lanes.getValue(LaneKind.TODAY).any { it.dto.title == "缓存验证" })
+        for (goal in saved.goalProgressList) {
+            val expected = repo.currentStore().schedules.filter { s ->
+                !s.del && (s.goalId == goal.goal.id || s.goalRefs.any { it.goalId == goal.goal.id })
+            }
+            assertEquals(expected.size, goal.totalCount)
+            assertEquals(expected.map { it.id }.toSet(), goal.schedules.map { it.id }.toSet())
+        }
+        now = now.plusDays(1)
+        vm.selectPage(AppPage.TIMELINE)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.lanes.getValue(LaneKind.OVERDUE).any { it.dto.title == "缓存验证" })
+    }
+
+    @Test
     fun navigationPagesAndTagSections_updateUiStateCorrectly() {
         val dir = tempFolder.newFolder("vm-nav")
         val repo = DayNewRepository(dir, nowProvider = { fixedNow }, debounceMs = 10L)

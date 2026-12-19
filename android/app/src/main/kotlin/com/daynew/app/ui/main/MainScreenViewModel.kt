@@ -28,6 +28,7 @@ import com.daynew.app.sync.SyncStatusUi
 import com.daynew.sync.DeadlineRules
 import com.daynew.sync.GoalDto
 import com.daynew.sync.LocationDto
+import com.daynew.sync.ParsedDue
 import com.daynew.sync.PersonDto
 import com.daynew.sync.RemindRules
 import com.daynew.sync.RepeatRules
@@ -106,7 +107,9 @@ data class ScheduleCardUi(
     val repeatLabel: String?,
     val remindLabel: String?,
     val isOverdue: Boolean,
-)
+) {
+    internal val startMinutes = DeadlineRules.tryParseClock(dto.start)?.let { it.hour * 60 + it.minute }
+}
 
 data class GoalProgressUi(
     val goal: GoalDto,
@@ -259,6 +262,10 @@ class MainScreenViewModel(
 
     private val syncStatusFlow: StateFlow<SyncStatusUi> =
         syncCoordinator?.preferencesStore?.statusFlow ?: MutableStateFlow(SyncStatusUi())
+
+    private var projectedStore: StoreDto? = null
+    private var projectedMinute: LocalDateTime? = null
+    private lateinit var projection: DayNewUiState
 
     private val businessState = combine(
         repository.storeFlow,
@@ -936,9 +943,39 @@ class MainScreenViewModel(
         controls: UiControls,
         syncStatus: SyncStatusUi,
     ): DayNewUiState {
-        val now = nowProvider()
-        val today = now.toLocalDate()
+        val minute = nowProvider().withSecond(0).withNano(0)
+        if (projectedStore !== store || projectedMinute != minute ||
+            projection.eisenhowerNextThreeDaysOnly != controls.eisenhowerNextThreeDaysOnly
+        ) {
+            projection = projectSchedules(store, minute, controls.eisenhowerNextThreeDaysOnly)
+            projectedStore = store
+            projectedMinute = minute
+        }
+        val currentDay = projection.timelineByDate[controls.timelineDate]
+        return projection.copy(
+            selectedPage = controls.page,
+            selectedTagSection = controls.tagSection,
+            selectedLane = controls.lane,
+            selectedTimelineDate = controls.timelineDate,
+            timelineBlocks = currentDay?.blocks.orEmpty(),
+            timelineAllDaySchedules = currentDay?.allDaySchedules.orEmpty(),
+            editingDraft = controls.draft,
+            editingGoalDraft = controls.goalDraft,
+            editingTagDraft = controls.tagDraft,
+            editingPersonDraft = controls.personDraft,
+            editingLocationDraft = controls.locationDraft,
+            toast = controls.toast,
+            isDarkThemeOverride = controls.darkOverride,
+            completionsCount = completionsCount,
+            syncStatus = syncStatus,
+            exactAlarmAllowed = controls.exactAlarmAllowed,
+            batteryOptimizationIgnored = controls.batteryOptimizationIgnored,
+            pendingImportPreview = controls.pendingImportPreview,
+        )
+    }
 
+    private fun projectSchedules(store: StoreDto, now: LocalDateTime, nextThreeDaysOnly: Boolean): DayNewUiState {
+        val today = now.toLocalDate()
         val activeGoals = store.goals.filter { !it.del }
         val goalsById = activeGoals.associateBy { it.id }
 
@@ -966,11 +1003,30 @@ class MainScreenViewModel(
 
         val eisenhowerMap = EisenhowerKind.entries.associateWith { mutableListOf<ScheduleCardUi>() }
 
+        val byTag = HashMap<String, MutableList<ScheduleCardUi>>()
+        val byPerson = HashMap<String, MutableList<ScheduleCardUi>>()
+        val byLocation = HashMap<String, MutableList<ScheduleCardUi>>()
+        val byGoal = HashMap<String, MutableList<ScheduleCardUi>>()
+        val focusCandidates = mutableListOf<ScheduleCardUi>()
+        val eisenhowerWindowEnd = today.plusDays(2)
+        val cardOrder = compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id }
+
+        fun MutableMap<String, MutableList<ScheduleCardUi>>.link(id: String, card: ScheduleCardUi) {
+            val group = getOrPut(id) { mutableListOf() }
+            if (group.lastOrNull() !== card) group.add(card)
+        }
+
         for (item in activeSchedules) {
-            val lane = LaneRules.laneFor(item, now)
             val parsed = DeadlineRules.parseDue(item.due)
-            val card = toScheduleCardUi(item, now, today, lane, goalsById, tagsById, personsById, locationsById)
+            val lane = LaneRules.laneFor(item, now, parsed)
+            val card = toScheduleCardUi(item, parsed, today, lane, goalsById, tagsById, personsById, locationsById)
             cardById[item.id] = card
+            item.tagIds.forEach { byTag.link(it, card) }
+            item.personIds.forEach { byPerson.link(it, card) }
+            item.locationIds.forEach { byLocation.link(it, card) }
+            item.goalId?.let { byGoal.link(it, card) }
+            item.goalRefs.forEach { byGoal.link(it.goalId, card) }
+            if (!item.isEnded && parsed.date == today) focusCandidates.add(card)
 
             if (lane != null) {
                 laneBuckets.getValue(lane).add(card)
@@ -978,13 +1034,12 @@ class MainScreenViewModel(
 
             val parsedDueDate = parsed.date
             if (parsedDueDate != null) {
-                val startClock = DeadlineRules.tryParseClock(item.start)
-                if (startClock != null) {
+                val startMinutes = card.startMinutes
+                if (startMinutes != null) {
                     timelineDatesWithItems.add(parsedDueDate)
-                    val endClock = DeadlineRules.tryParseClock(item.end)
-                    val startMinutes = startClock.hour * 60 + startClock.minute
-                    val rawEndMinutes = if (endClock != null && endClock.isAfter(startClock)) {
-                        endClock.hour * 60 + endClock.minute
+                    val endMinutes = DeadlineRules.tryParseClock(item.end)?.let { it.hour * 60 + it.minute }
+                    val rawEndMinutes = if (endMinutes != null && endMinutes > startMinutes) {
+                        endMinutes
                     } else {
                         (startMinutes + 30).coerceAtMost(24 * 60)
                     }
@@ -1004,9 +1059,8 @@ class MainScreenViewModel(
                 deadlineScheduleGroups.getOrPut(parsedDueDate) { mutableListOf() }.add(card)
             }
 
-            val eisenhowerWindowEnd = today.plusDays(2)
             val matchesEisenhowerScope = !item.isEnded && (
-                !controls.eisenhowerNextThreeDaysOnly ||
+                !nextThreeDaysOnly ||
                     (parsedDueDate != null && !parsedDueDate.isBefore(today) && !parsedDueDate.isAfter(eisenhowerWindowEnd))
                 )
             if (matchesEisenhowerScope) {
@@ -1064,12 +1118,9 @@ class MainScreenViewModel(
                     columnCount = slot.columnCount,
                 )
             }
-            val dayAllDay = timelineAllDayByDate[date].orEmpty().sortedWith(
-                compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id }
-            )
+            val dayAllDay = timelineAllDayByDate[date].orEmpty().sortedWith(cardOrder)
             DayTimelineUi(blocks = dayBlocks, allDaySchedules = dayAllDay)
         }
-        val currentTimelineDay = timelineByDate[controls.timelineDate] ?: DayTimelineUi()
 
         val allDeadlineDates = (deadlineScheduleGroups.keys + deadlineGoalGroups.keys).toSortedSet()
         val deadlineGroups = allDeadlineDates.map { date ->
@@ -1089,19 +1140,14 @@ class MainScreenViewModel(
         val sortedLanes = laneBuckets.mapValues { (_, list) ->
             list.sortedWith(
                 compareBy<ScheduleCardUi> { it.dto.isEnded }
-                    .thenBy { card ->
-                        DeadlineRules.tryParseClock(card.dto.start)?.let { it.hour * 60 + it.minute }
-                            ?: Int.MAX_VALUE
-                    }
+                    .thenBy { it.startMinutes ?: Int.MAX_VALUE }
                     .thenBy { it.dto.order }
                     .thenBy { it.id }
             )
         }
         val pendingCounts = sortedLanes.mapValues { (_, list) -> list.count { !it.dto.isEnded } }
 
-        val sortedFuture = futureList.sortedWith(
-            compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id }
-        )
+        val sortedFuture = futureList.sortedWith(cardOrder)
 
         val eisenhowerBuckets = EisenhowerKind.entries.map { kind ->
             val list = eisenhowerMap.getValue(kind).sortedWith(
@@ -1118,47 +1164,11 @@ class MainScreenViewModel(
             )
         }
 
-        val tagGroups = activeTags.map { tag ->
-            val linked = activeSchedules
-                .asSequence()
-                .filter { tag.id in it.tagIds }
-                .mapNotNull { cardById[it.id] }
-                .sortedWith(compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id })
-                .toList()
-            TagGroupUi(tag = tag, schedules = linked)
-        }
-
-        val personGroups = activePersons.map { person ->
-            val linked = activeSchedules
-                .asSequence()
-                .filter { person.id in it.personIds }
-                .mapNotNull { cardById[it.id] }
-                .sortedWith(compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id })
-                .toList()
-            PersonGroupUi(person = person, schedules = linked)
-        }
-
-        val locationGroups = activeLocations.map { location ->
-            val linked = activeSchedules
-                .asSequence()
-                .filter { location.id in it.locationIds }
-                .mapNotNull { cardById[it.id] }
-                .sortedWith(compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id })
-                .toList()
-            LocationGroupUi(location = location, schedules = linked)
-        }
-
+        val tagGroups = activeTags.map { TagGroupUi(it, byTag[it.id].orEmpty().sortedWith(cardOrder)) }
+        val personGroups = activePersons.map { PersonGroupUi(it, byPerson[it.id].orEmpty().sortedWith(cardOrder)) }
+        val locationGroups = activeLocations.map { LocationGroupUi(it, byLocation[it.id].orEmpty().sortedWith(cardOrder)) }
         val goalProgress = activeGoals.map { goal ->
-            val linked = activeSchedules
-                .asSequence()
-                .filter { s ->
-                    val primary = s.goalId == goal.id
-                    val byRef = s.goalRefs.any { it.goalId == goal.id }
-                    primary || byRef
-                }
-                .mapNotNull { cardById[it.id] }
-                .sortedWith(compareBy<ScheduleCardUi> { it.dto.isEnded }.thenBy { it.dto.order }.thenBy { it.id })
-                .toList()
+            val linked = byGoal[goal.id].orEmpty().sortedWith(cardOrder)
             GoalProgressUi(
                 goal = goal,
                 totalCount = linked.size,
@@ -1167,33 +1177,22 @@ class MainScreenViewModel(
             )
         }
 
-        val focusCandidateCards = activeSchedules
-            .asSequence()
-            .filter { !it.isEnded && DeadlineRules.parseDue(it.due).date == today }
-            .sortedWith(
-                compareBy<ScheduleDto> { it.start.isNullOrBlank() }
-                    .thenBy { it.start ?: "99:99" }
-                    .thenBy { it.order }
-            )
-            .mapNotNull { cardById[it.id] }
-            .toList()
+        val focusCandidateCards = focusCandidates.sortedWith(
+            compareBy<ScheduleCardUi> { it.dto.start.isNullOrBlank() }
+                .thenBy { it.dto.start ?: "99:99" }
+                .thenBy { it.dto.order }
+        )
 
         return DayNewUiState(
             focusTasks = activeSchedules.filter { !it.isEnded }.sortedWith(compareBy({ it.due ?: "9999" }, { it.order })),
             focusCandidateCards = focusCandidateCards,
-            selectedPage = controls.page,
-            selectedTagSection = controls.tagSection,
-            selectedLane = controls.lane,
-            selectedTimelineDate = controls.timelineDate,
             lanes = sortedLanes,
             lanePendingCounts = pendingCounts,
             timelineByDate = timelineByDate,
-            timelineBlocks = currentTimelineDay.blocks,
-            timelineAllDaySchedules = currentTimelineDay.allDaySchedules,
             timelineDatesWithItems = timelineDatesWithItems,
             deadlineGroups = deadlineGroups,
             futureSchedules = sortedFuture,
-            eisenhowerNextThreeDaysOnly = controls.eisenhowerNextThreeDaysOnly,
+            eisenhowerNextThreeDaysOnly = nextThreeDaysOnly,
             eisenhowerBuckets = eisenhowerBuckets,
             tagGroups = tagGroups,
             personGroups = personGroups,
@@ -1203,27 +1202,15 @@ class MainScreenViewModel(
             activePersons = activePersons,
             activeLocations = activeLocations,
             goalProgressList = goalProgress,
-            editingDraft = controls.draft,
-            editingGoalDraft = controls.goalDraft,
-            editingTagDraft = controls.tagDraft,
-            editingPersonDraft = controls.personDraft,
-            editingLocationDraft = controls.locationDraft,
-            toast = controls.toast,
-            isDarkThemeOverride = controls.darkOverride,
             deviceId = repository.deviceId,
             dataDirPath = repository.storeFile.dataFile.absolutePath,
-            completionsCount = completionsCount,
             totalScheduleCount = activeSchedules.size,
-            syncStatus = syncStatus,
-            exactAlarmAllowed = controls.exactAlarmAllowed,
-            batteryOptimizationIgnored = controls.batteryOptimizationIgnored,
-            pendingImportPreview = controls.pendingImportPreview,
         )
     }
 
     private fun toScheduleCardUi(
         item: ScheduleDto,
-        now: LocalDateTime,
+        parsed: ParsedDue,
         today: LocalDate,
         lane: LaneKind?,
         goalsById: Map<String, GoalDto>,
@@ -1231,7 +1218,7 @@ class MainScreenViewModel(
         personsById: Map<String, PersonDto>,
         locationsById: Map<String, LocationDto>,
     ): ScheduleCardUi {
-        val (dueDate, dueTime) = DeadlineRules.parseDue(item.due)
+        val (dueDate, dueTime) = parsed
         val goalId = item.goalRefs.firstOrNull()?.goalId ?: item.goalId
         val goal = goalId?.let { goalsById[it] }
         val tagChips = item.tagIds.mapNotNull { tid ->

@@ -5849,12 +5849,23 @@
                                             </Border>
 
                                             <Grid>
-                                                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                                              HorizontalScrollBarVisibility="Disabled"
-                                                              Padding="0,0,2,0">
-                                                    <ItemsControl ItemsSource="{Binding Items}" Margin="4,0,4,8"
-                                                                  ItemTemplate="{StaticResource TaskCardTemplate}"/>
-                                                </ScrollViewer>
+                                                <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource TaskCardTemplate}"
+                                                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                                              VirtualizingPanel.ScrollUnit="Pixel">
+                                                    <ItemsControl.Template>
+                                                        <ControlTemplate TargetType="ItemsControl">
+                                                            <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto"
+                                                                          HorizontalScrollBarVisibility="Disabled" Padding="0,0,2,0">
+                                                                <ItemsPresenter Margin="4,0,4,8"/>
+                                                            </ScrollViewer>
+                                                        </ControlTemplate>
+                                                    </ItemsControl.Template>
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <VirtualizingStackPanel/>
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                </ItemsControl>
 
                                                 <Grid VerticalAlignment="Top" Margin="4,0,4,0" IsHitTestVisible="False"
                                                       Visibility="{Binding Count, Converter={StaticResource ZeroToVisible}}">

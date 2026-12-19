@@ -40,8 +40,10 @@ class QuickCaptureGlanceWidget : GlanceAppWidget() {
         val now = LocalDateTime.now()
         val schedules = app?.repository?.currentStore()?.schedules.orEmpty()
         val pendingToday = schedules.count { item ->
-            !item.del && !item.isEnded &&
-                (LaneRules.laneFor(item, now) == LaneKind.TODAY || LaneRules.laneFor(item, now) == LaneKind.OVERDUE)
+            !item.del && !item.isEnded && when (LaneRules.laneFor(item, now)) {
+                LaneKind.TODAY, LaneKind.OVERDUE -> true
+                else -> false
+            }
         }
 
         val quickCreateIntent = Intent(context, ShareToDayNewActivity::class.java).apply {

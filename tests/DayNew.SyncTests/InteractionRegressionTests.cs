@@ -229,6 +229,94 @@ public sealed class InteractionRegressionTests
     }
 
     [Fact]
+    public void OverviewRecyclesCardsAndUsesAbsoluteDropIndexAfterScrolling()
+    {
+        var previous = Environment.GetEnvironmentVariable("DAYNEW_DATA_DIR");
+        Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", Path.Combine(Path.GetTempPath(), $"DayNewLanes_{Guid.NewGuid():N}"));
+        try
+        {
+            WpfUiDispatcher.Value.Invoke(() =>
+            {
+                var vm = new MainViewModel();
+                var lane = vm.LaneOfKind(LaneKind.Today);
+                for (var i = 0; i < 300; i++) lane.Items.Add(new TaskVM { Title = $"Lane {i}" });
+                var window = new MainWindow(vm, () => { }, () => { }, () => { });
+                try
+                {
+                    window.Show();
+                    Pump(250);
+                    var items = FindVisualChildren<ItemsControl>(window).Single(c => ReferenceEquals(c.ItemsSource, lane.Items));
+                    var scroll = FindVisualChildren<ScrollViewer>(items).First();
+                    var last = lane.Items.Count - 1;
+                    Assert.Null(items.ItemContainerGenerator.ContainerFromIndex(last));
+                    scroll.ScrollToBottom();
+                    Assert.True(PumpUntil(() => items.ItemContainerGenerator.ContainerFromIndex(last) is FrameworkElement));
+                    Assert.Null(items.ItemContainerGenerator.ContainerFromIndex(0));
+                    var card = (FrameworkElement)items.ItemContainerGenerator.ContainerFromIndex(last);
+                    var point = card.TranslatePoint(new Point(5, 2), window);
+                    var insert = typeof(MainWindow).GetMethod("InsertIndex", BindingFlags.Instance | BindingFlags.NonPublic,
+                        null, [typeof(LaneVM), typeof(Point)], null)!;
+                    Assert.Equal(last, insert.Invoke(window, [lane, point]));
+                    typeof(MainWindow).GetField("_pressedTask", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .SetValue(window, lane.Items[0]);
+                    Assert.Equal(last - 1, insert.Invoke(window, [lane, point]));
+                }
+                finally
+                {
+                    window.ForceCloseForExit();
+                    vm.StopBackgroundTimers();
+                }
+            });
+        }
+        finally { Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", previous); }
+    }
+
+    [Fact]
+    public void FreeStartMatchesMinuteSearchAcrossZoomLevelsAndOverlappingRanges()
+    {
+        var previous = Environment.GetEnvironmentVariable("DAYNEW_DATA_DIR");
+        Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", Path.Combine(Path.GetTempPath(), $"DayNewGaps_{Guid.NewGuid():N}"));
+        try
+        {
+            WpfUiDispatcher.Value.Invoke(() =>
+            {
+                var vm = new MainViewModel();
+                try
+                {
+                    var day = DateTime.Today.AddYears(2);
+                    var tasks = vm.AllSchedules.Take(4).ToArray();
+                    (int Start, int End)[] ranges = [(0, 60), (90, 180), (150, 210), (600, 1440)];
+                    for (var i = 0; i < tasks.Length; i++)
+                    {
+                        tasks[i].Due = day;
+                        tasks[i].StartTime = TimeSpan.FromMinutes(ranges[i].Start);
+                        tasks[i].EndTime = TimeSpan.FromMinutes(ranges[i].End);
+                    }
+                    for (var zoom = 0; zoom < vm.ZoomOptions.Count; zoom++)
+                    {
+                        vm.SetZoom(zoom);
+                        foreach (var duration in new[] { 1, 30, 390, 500, 1440 })
+                        foreach (var desired in new[] { 0, 60, 120, 210, 571, 1439 })
+                        foreach (var excluded in new[] { -1, 1, 3 })
+                        {
+                            var busy = ranges.Where((_, i) => i != excluded).ToArray();
+                            var latest = 1440 - duration;
+                            var origin = Math.Min(desired, latest);
+                            var expected = Enumerable.Range(0, latest + 1)
+                                .Where(m => (m - origin) % vm.IntervalMinutes == 0 && !busy.Any(r => m < r.End && r.Start < m + duration))
+                                .OrderBy(m => Math.Abs(m - origin)).ThenByDescending(m => m)
+                                .FirstOrDefault(Math.Min(latest, busy.Max(r => r.End)));
+                            Assert.Equal(expected, vm.FindFreeStart(day, desired, duration, excluded < 0 ? null : tasks[excluded]));
+                        }
+                    }
+                }
+                finally { vm.StopBackgroundTimers(); vm.FlushSave(); }
+            });
+        }
+        finally { Environment.SetEnvironmentVariable("DAYNEW_DATA_DIR", previous); }
+    }
+
+    [Fact]
     public void DetailVirtualizesDaysAndReopensWithoutLosingTodayOrInput()
     {
         var previous = Environment.GetEnvironmentVariable("DAYNEW_DATA_DIR");
@@ -310,6 +398,7 @@ public sealed class InteractionRegressionTests
                     var timelineHost = (ContentControl)window.FindName("TimelinePageHost")!;
                     var searchHost = (ContentControl)window.FindName("SearchBodyHost")!;
                     var treeHost = (ContentControl)window.FindName("GoalTreeEditorBodyHost")!;
+                    Assert.True(PumpUntil(() => treeHost.Template is not null));
                     Assert.NotNull(timelineHost.Template);
                     Assert.NotNull(searchHost.Template);
                     Assert.NotNull(treeHost.Template);
@@ -740,6 +829,51 @@ public sealed class InteractionRegressionTests
     }
 
     [Fact]
+    public void SharedUndoSnapshotsPreserveFieldClocksLinksAndDeletionHistory()
+    {
+        var store = new DayStore();
+        var first = store.AddSchedule(s => s.Title = "原始");
+        var second = store.AddSchedule(s => s.Title = "保留");
+        first.Tags.Add(store.GetOrCreateTag("标签"));
+        var initial = StoreFile.ToDto(store).Schedules[0];
+        var undo = new UndoManager();
+        var history = new CompletionLog();
+        var before = undo.Capture(store);
+        var exported = StoreFile.ToDto(store).Schedules[0];
+        exported.TagIds.Clear();
+        exported.FieldHlcs!.Clear();
+        exported.Title = "外部改动";
+        Assert.True(before.Matches(undo.Capture(store)));
+        Assert.Equal(initial.Hlc, StoreFile.ToDto(store).Schedules[0].Hlc);
+
+        first.Tags.Clear();
+        first.Title = "修改";
+        var after = undo.Capture(store);
+        undo.Push("编辑", before, after);
+        var changed = StoreFile.ToDto(store).Schedules[0];
+        Assert.NotEqual(initial.FieldHlcs!["tags"], changed.FieldHlcs!["tags"]);
+        Assert.Equal(initial.FieldHlcs["order"], changed.FieldHlcs["order"]);
+        var saved = undo.Capture(store);
+        Assert.False(after.Matches(saved));
+        store.RemoveSchedule(first);
+        undo.Push("删除", saved, undo.Capture(store));
+
+        Assert.True(undo.TryUndo(store, history, out _));
+        Assert.Empty(store.DeletedSchedules);
+        Assert.Equal("修改", store.Schedules[0].Title);
+        Assert.True(string.CompareOrdinal(store.Schedules[0].Hlc, changed.Hlc) > 0);
+        Assert.True(undo.TryUndo(store, history, out _));
+        Assert.Equal("原始", store.Schedules[0].Title);
+        Assert.Equal(initial.FieldHlcs["tags"], store.Schedules[0].FieldHlcs["tags"]);
+        Assert.Equal(initial.TagIds.Single(), Assert.Single(store.Schedules[0].Tags).Id);
+        Assert.True(undo.TryRedo(store, history, out _));
+        Assert.Empty(store.Schedules[0].Tags);
+        Assert.True(undo.TryRedo(store, history, out _));
+        Assert.Equal(second.Id, Assert.Single(store.Schedules).Id);
+        Assert.Equal(first.Id, Assert.Single(store.DeletedSchedules).Id);
+    }
+
+    [Fact]
     public void StoreRoundTripAndSyncMergeConvergeDoneVsFailedByLatestHlc()
     {
         var store = new DayStore();
@@ -1002,7 +1136,9 @@ public sealed class InteractionRegressionTests
         Assert.True(PumpUntil(() => body.ViewportHeight > 0));
         Pump(100);
         body.ScrollToHorizontalOffset((vm.TodayIndex - 1) * MainViewModel.DayWidth);
-        body.ScrollToVerticalOffset(task.StartTime!.Value.TotalHours * vm.PxPerHourValue - 20);
+        var top = Math.Clamp(task.StartTime!.Value.TotalHours * vm.PxPerHourValue - 20, 0, body.ScrollableHeight);
+        body.ScrollToVerticalOffset(top);
+        Assert.True(PumpUntil(() => Math.Abs(body.VerticalOffset - top) < 1));
         return body;
     }
 

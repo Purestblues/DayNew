@@ -77,19 +77,21 @@ class TodayGlanceWidget : GlanceAppWidget() {
         val app = context.applicationContext as? DayNewApplication
         val now = LocalDateTime.now()
         val store = app?.repository?.currentStore()
-        val active = store?.schedules?.filter { !it.del }.orEmpty()
-
-        val overdueItems = active
-            .filter { !it.isEnded && LaneRules.laneFor(it, now) == LaneKind.OVERDUE }
-            .sortedWith(compareBy<ScheduleDto> { it.due ?: "" }.thenBy { it.order })
-            .map { WidgetTaskItem(it, isOverdue = true, timeLabel = formatTime(it)) }
-
-        val todayItems = active
-            .filter { !it.isEnded && LaneRules.laneFor(it, now) == LaneKind.TODAY }
-            .sortedWith(compareBy<ScheduleDto> { it.order }.thenBy { it.id })
-            .map { WidgetTaskItem(it, isOverdue = false, timeLabel = formatTime(it)) }
-
-        val visibleItems = (overdueItems + todayItems).take(16)
+        val overdueItems = mutableListOf<ScheduleDto>()
+        val todayItems = mutableListOf<ScheduleDto>()
+        for (item in store?.schedules.orEmpty()) {
+            if (item.del || item.isEnded) continue
+            when (LaneRules.laneFor(item, now)) {
+                LaneKind.OVERDUE -> overdueItems.add(item)
+                LaneKind.TODAY -> todayItems.add(item)
+                else -> Unit
+            }
+        }
+        overdueItems.sortWith(compareBy<ScheduleDto> { it.due ?: "" }.thenBy { it.order })
+        if (overdueItems.size < 16) todayItems.sortWith(compareBy<ScheduleDto> { it.order }.thenBy { it.id })
+        val visibleItems = (overdueItems.asSequence() + todayItems.asSequence()).take(16)
+            .mapIndexed { index, item -> WidgetTaskItem(item, index < overdueItems.size, formatTime(item)) }
+            .toList()
         val totalPending = overdueItems.size + todayItems.size
 
         provideContent {

@@ -32,6 +32,7 @@ public sealed class MainViewModel : ObservableObject
     private string _mcpPortText = "";
     private string _mcpTokenCache = "";
     private bool _isMcpTokenRevealed;
+    private DateTime _viewsBuiltDate;
     private string _lastOverdueSnapshot = "";
 
     public event Action<string, bool>? ToastRequested;
@@ -105,7 +106,7 @@ public sealed class MainViewModel : ObservableObject
     private GoalVM? _selectedGoalDetail;
     private GoalNodeVM? _selectedGoalNodeDetail;
     private int _tagDetailTodayIndex;
-    private string? _goalTreeOpenSnapshot;
+    private UndoManager.Snapshot? _goalTreeOpenSnapshot;
     private bool _goalTreeNeedsRefresh;
 
     public bool IsEditorOpen
@@ -1517,11 +1518,7 @@ public sealed class MainViewModel : ObservableObject
         else
         {
             foreach (var task in _all
-                         .Where(t => MatchesAllTokens(tokens,
-                             t.Title, t.Note, t.GoalLabel,
-                             string.Join(' ', t.Tags.Select(x => x.Name)),
-                             string.Join(' ', t.Persons.Select(x => x.Name)),
-                             string.Join(' ', t.Locations.Select(x => x.Name))))
+                         .Where(t => MatchesTask(tokens, t))
                          .OrderBy(t => t.IsEnded)
                          .ThenBy(t => t.Due ?? DateTime.MaxValue)
                          .ThenBy(t => t.StartTime ?? TimeSpan.MaxValue)
@@ -1597,7 +1594,28 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(SearchEmptyHint));
     }
 
-    private static bool MatchesAllTokens(string[] tokens, params string[] fields)
+    private static bool MatchesTask(string[] tokens, TaskVM task)
+    {
+        string? goalLabel = null;
+        foreach (var token in tokens)
+        {
+            const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+            if (task.Title.Contains(token, comparison) || task.Note.Contains(token, comparison)) continue;
+            if (MatchesName(task.Tags, token, t => t.Name) || MatchesName(task.Persons, token, p => p.Name) ||
+                MatchesName(task.Locations, token, l => l.Name)) continue;
+            if (!(goalLabel ??= task.GoalLabel).Contains(token, comparison)) return false;
+        }
+        return true;
+
+        static bool MatchesName<T>(IReadOnlyList<T> items, string token, Func<T, string> name)
+        {
+            for (var i = 0; i < items.Count; i++)
+                if (name(items[i]).Contains(token, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+    }
+
+    private static bool MatchesAllTokens(string[] tokens, params ReadOnlySpan<string> fields)
     {
         foreach (var token in tokens)
         {
@@ -1670,15 +1688,14 @@ public sealed class MainViewModel : ObservableObject
 
     // ---------------- 业务撤销 / 重做 ----------------
 
-    public string BeginUndoSnapshot() => UndoManager.CaptureJson(_store);
+    public UndoManager.Snapshot BeginUndoSnapshot() => _undo.Capture(_store);
 
     public void CommitUndoSnapshot(
         string label,
-        string beforeJson,
+        UndoManager.Snapshot before,
         IReadOnlyList<CompletionUndoEvent>? completions = null)
     {
-        var afterJson = UndoManager.CaptureJson(_store);
-        _undo.Push(label, beforeJson, afterJson, completions);
+        _undo.Push(label, before, new UndoManager.Snapshot(_store, before), completions);
         RaiseUndoStateChanged();
     }
 
@@ -2164,9 +2181,8 @@ public sealed class MainViewModel : ObservableObject
 
     public LaneVM LaneOfKind(LaneKind kind) => Lanes.First(l => l.Kind == kind);
 
-    private static DateTime EndOfWeek()
+    private static DateTime EndOfWeek(DateTime today)
     {
-        var today = DateTime.Today;
         var offset = (7 - (int)today.DayOfWeek) % 7; // 周日 0 => 7 天后归零
         return today.AddDays(offset == 0 ? 7 : offset);
     }
@@ -2178,24 +2194,25 @@ public sealed class MainViewModel : ObservableObject
         return today.AddDays(offset == 0 ? 7 : offset);
     }
 
-    internal static LaneKind? LaneFor(TaskVM t)
+    internal static LaneKind? LaneFor(TaskVM t) => LaneFor(t, DateTime.Now);
+
+    private static LaneKind? LaneFor(TaskVM t, DateTime now)
     {
-        // 无日期任务只在「未来事项」页显示，不再进入概览的「之后」档位
         if (t.Due is not { } due) return null;
 
-        var today = DateTime.Today;
+        var today = now.Date;
         var d = due.Date;
 
         // 过去日期已完结（已完成或已失败）的日程留作历史（视图时间轴可见），不再混入「今天」
         if (d < today) return t.IsEnded ? null : LaneKind.Overdue;
         if (d == today)
         {
-            if (!t.IsEnded && DeadlineRules.IsOverdue(d, t.DueTime))
+            if (!t.IsEnded && DeadlineRules.IsOverdue(d, t.DueTime, now))
                 return LaneKind.Overdue;
             return LaneKind.Today;
         }
         if (d == today.AddDays(1)) return LaneKind.Tomorrow;
-        if (d <= EndOfWeek()) return LaneKind.ThisWeek;
+        if (d <= EndOfWeek(today)) return LaneKind.ThisWeek;
         return LaneKind.Later;
     }
 
@@ -2207,7 +2224,7 @@ public sealed class MainViewModel : ObservableObject
             LaneKind.Overdue => today.AddDays(-1),
             LaneKind.Today => today,
             LaneKind.Tomorrow => today.AddDays(1),
-            LaneKind.ThisWeek => EndOfWeek(),
+            LaneKind.ThisWeek => EndOfWeek(today),
             LaneKind.Later => NextMonday(),
             _ => today
         };
@@ -2218,11 +2235,10 @@ public sealed class MainViewModel : ObservableObject
     public void EnsureUiReady()
     {
         _hasActiveView = true;
-        if (_uiDirty || _timelineBuiltDate != DateTime.Today ||
+        if (_uiDirty || _viewsBuiltDate != DateTime.Today ||
             !string.Equals(ComputeTodayTimedOverdueSnapshot(DateTime.Now), _lastOverdueSnapshot, StringComparison.Ordinal))
         {
-            _uiDirty = false;
-            Rebuild();
+            RebuildViews(null, dataChanged: false);
         }
         else if (IsTimeline && _timelineDirty)
         {
@@ -2273,23 +2289,29 @@ public sealed class MainViewModel : ObservableObject
 
     public void Rebuild() => RebuildViews(null);
 
-    private void RebuildViews(TaskVM? changedTask)
+    private void RebuildViews(TaskVM? changedTask, bool dataChanged = true)
     {
         Focus.SyncWithSchedules();
+        if (dataChanged)
+        {
+            _file.MarkDirty(_store);
+            if (_hasInitialized) ScheduleAutoSync();
+        }
         if (!_hasActiveView)
         {
             _uiDirty = true;
             _timelineDirty = true;
-            _file.MarkDirty(_store);
-            if (_hasInitialized) ScheduleAutoSync();
             var (pendingHeadless, overdueHeadless) = GetSummaryCounts();
             SummaryChanged?.Invoke(pendingHeadless, overdueHeadless);
             return;
         }
 
         _uiDirty = false;
-        var ordered = _all.OrderBy(task => task.Order).ToList();
-        var lanes = ordered.ToLookup(LaneFor);
+        var now = DateTime.Now;
+        _viewsBuiltDate = now.Date;
+        var ordered = _all.Where(task => !task.IsEnded || task.HasGoal || task.Due is null || task.Due.Value.Date >= now.Date)
+            .OrderBy(task => task.Order).ToList();
+        var lanes = ordered.ToLookup(task => LaneFor(task, now));
         foreach (var lane in Lanes) SyncItems(lane.Items, lanes[lane.Kind].ToList());
 
         SyncGoalGroups();
@@ -2332,9 +2354,9 @@ public sealed class MainViewModel : ObservableObject
         }
 
         // 标签 / 人物 / 地点：按使用次数降序排列（0 次也保留列出，方便管理与清理）
-        RebuildUsageRows(_store.Tags, _all.SelectMany(t => t.Tags), t => t.Name, TagRows, (t, n) => new TagRowVM(t, n));
-        RebuildUsageRows(_store.Persons, _all.SelectMany(t => t.Persons), p => p.Name, PersonRows, (p, n) => new PersonRowVM(p, n));
-        RebuildUsageRows(_store.Locations, _all.SelectMany(t => t.Locations), l => l.Name, LocationRows, (l, n) => new LocationRowVM(l, n));
+        RebuildUsageRows(_store.Tags, t => t.Tags, t => t.Name, TagRows, r => (r.Tag, r.Count), (t, n) => new TagRowVM(t, n));
+        RebuildUsageRows(_store.Persons, t => t.Persons, p => p.Name, PersonRows, r => (r.Person, r.Count), (p, n) => new PersonRowVM(p, n));
+        RebuildUsageRows(_store.Locations, t => t.Locations, l => l.Name, LocationRows, r => (r.Location, r.Count), (l, n) => new LocationRowVM(l, n));
 
         // 四象限：两个标记决定一格；两个都没打的落「没标记」
         RebuildQuadrants(ordered);
@@ -2347,9 +2369,6 @@ public sealed class MainViewModel : ObservableObject
 
         OnPropertyChanged(nameof(StatusLeft));
         OnPropertyChanged(nameof(StatusRight));
-
-        _file.MarkDirty(_store);
-        if (_hasInitialized) ScheduleAutoSync();
 
         if (IsTimeline)
         {
@@ -2366,9 +2385,8 @@ public sealed class MainViewModel : ObservableObject
 
         if (IsTagDetailOpen) RebuildTagDetail();
 
-        var (todayPending, overdueCount) = GetSummaryCounts();
-        SummaryChanged?.Invoke(todayPending, overdueCount);
-        _lastOverdueSnapshot = ComputeTodayTimedOverdueSnapshot(DateTime.Now);
+        SummaryChanged?.Invoke(lanes[LaneKind.Today].Count(t => !t.IsEnded), OverdueLane.Count);
+        _lastOverdueSnapshot = ComputeTodayTimedOverdueSnapshot(now);
     }
 
     private void RebuildQuadrants(IEnumerable<TaskVM> ordered)
@@ -2414,11 +2432,9 @@ public sealed class MainViewModel : ObservableObject
             }
         }
 
-        foreach (var task in _all.OrderBy(t => t.DueTime ?? TimeSpan.MaxValue).ThenBy(t => t.Order))
-        {
-            if (task.IsEnded || task.Due is not { } due || task.HasTime) continue;
-            GroupFor(due).Tasks.Add(task);
-        }
+        foreach (var task in _all.Where(t => !t.IsEnded && t.Due.HasValue && !t.HasTime)
+                     .OrderBy(t => t.DueTime ?? TimeSpan.MaxValue).ThenBy(t => t.Order))
+            GroupFor(task.Due!.Value).Tasks.Add(task);
 
         var existing = DeadlineGroups.ToDictionary(group => group.Date);
         var desired = new List<DeadlineDayGroupVM>(byDate.Count);
@@ -2710,22 +2726,34 @@ public sealed class MainViewModel : ObservableObject
         TaskTouched?.Invoke(task);
     }
 
-    private static void RebuildUsageRows<TEntity, TRow>(
-        IEnumerable<TEntity> entities,
-        IEnumerable<TEntity> usages,
+    private void RebuildUsageRows<TEntity, TRow>(
+        IReadOnlyCollection<TEntity> entities,
+        Func<TaskVM, ObservableCollection<TEntity>> usages,
         Func<TEntity, string> getName,
         ObservableCollection<TRow> target,
+        Func<TRow, (TEntity Entity, int Count)> key,
         Func<TEntity, int, TRow> createRow)
-        where TEntity : notnull
+        where TEntity : class where TRow : class
     {
-        target.Clear();
-        var counts = usages.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
-        foreach (var entity in entities
-                     .OrderByDescending(e => counts.TryGetValue(e, out var n) ? n : 0)
-                     .ThenBy(getName))
+        if (entities.Count == 0)
         {
-            target.Add(createRow(entity, counts.TryGetValue(entity, out var c) ? c : 0));
+            if (target.Count > 0) target.Clear();
+            return;
         }
+        var counts = new Dictionary<TEntity, int>(entities.Count);
+        foreach (var task in _all)
+        {
+            var items = usages(task);
+            for (var i = 0; i < items.Count; i++) counts[items[i]] = counts.GetValueOrDefault(items[i]) + 1;
+        }
+        var existing = target.ToDictionary(key);
+        var rows = new List<TRow>(entities.Count);
+        foreach (var entity in entities.OrderByDescending(e => counts.GetValueOrDefault(e)).ThenBy(getName))
+        {
+            var count = counts.GetValueOrDefault(entity);
+            rows.Add(existing.GetValueOrDefault((entity, count)) ?? createRow(entity, count));
+        }
+        SyncItems(target, rows);
     }
 
     public void AddTag(TaskVM task, string tag)
@@ -3250,10 +3278,10 @@ public sealed class MainViewModel : ObservableObject
         var now = DateTime.Now;
         var mins = now.Hour * 60 + now.Minute;
 
-        if (now.Date != _timelineBuiltDate)
+        if (now.Date != _viewsBuiltDate)
         {
             _currentMinutes = mins;
-            Rebuild();
+            RebuildViews(null, dataChanged: false);
             OnPropertyChanged(nameof(CurrentMinutes));
             OnPropertyChanged(nameof(NowLineTop));
             OnPropertyChanged(nameof(NowBadgeTop));
@@ -3304,8 +3332,7 @@ public sealed class MainViewModel : ObservableObject
         if (string.Equals(snapshot, _lastOverdueSnapshot, StringComparison.Ordinal))
             return;
 
-        _lastOverdueSnapshot = snapshot;
-        Rebuild();
+        RebuildViews(null, dataChanged: false);
     }
 
     /// <summary>时间轴的第一天：本周一往前推两周，保证今天左右都有地方可滚。</summary>
@@ -3485,7 +3512,8 @@ public sealed class MainViewModel : ObservableObject
         TimelineDays.Clear();
         var start = TimelineStart();
 
-        var byDate = _all.Where(task => task.Due.HasValue && task.StartTime.HasValue)
+        var end = start.AddDays(DayCount);
+        var byDate = _all.Where(task => task.Due is { } due && due >= start && due < end && task.StartTime.HasValue)
             .ToLookup(task => task.Due!.Value.Date);
         for (var i = 0; i < DayCount; i++)
         {
@@ -3587,44 +3615,37 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private bool IsFree(DateTime date, int start, int duration, TaskVM? exclude)
-    {
-        var end = start + duration;
-        if (start < 0 || end > 24 * 60) return false;
-
-        foreach (var (from, to) in BusyRanges(date, exclude))
-            if (start < to && from < end) return false;
-
-        return true;
-    }
-
-    /// <summary>
-    /// 从想要的位置往两边找最近的空档（步长 = 当前缩放的间隔）。
-    /// 整天都排满了就贴着当天最后一段之后放，宁可挤一下也不把日程丢到第二天。
-    /// </summary>
     public int FindFreeStart(DateTime date, int desiredStart, int durationMinutes, TaskVM? exclude = null)
     {
-        durationMinutes = Math.Clamp(durationMinutes, 1, 24 * 60);
-        var latest = 24 * 60 - durationMinutes;
+        durationMinutes = Math.Clamp(durationMinutes, 1, 1440);
+        var latest = 1440 - durationMinutes;
         var desired = Math.Clamp(desiredStart, 0, latest);
-
-        if (IsFree(date, desired, durationMinutes, exclude)) return desired;
-
-        var step = Math.Max(1, IntervalMinutes);
-        var maxSteps = 24 * 60 / step + 1;
-
-        for (var k = 1; k <= maxSteps; k++)
+        Span<int> blocked = stackalloc int[latest + 2];
+        blocked.Clear();
+        var lastEnd = 0;
+        var conflict = false;
+        foreach (var (from, to) in BusyRanges(date, exclude))
         {
-            // 同一距离先试往下推：新建的往后排更符合直觉
-            var after = desired + k * step;
-            if (after <= latest && IsFree(date, after, durationMinutes, exclude)) return after;
-
-            var before = desired - k * step;
-            if (before >= 0 && IsFree(date, before, durationMinutes, exclude)) return before;
+            // [from, to) 禁止的整数起点是 [from - duration + 1, to)，相邻时段可贴边。
+            var first = Math.Clamp(from - durationMinutes + 1, 0, latest + 1);
+            var end = Math.Clamp(to, 0, latest + 1);
+            blocked[first]++;
+            blocked[end]--;
+            conflict |= desired >= first && desired < end;
+            lastEnd = Math.Max(lastEnd, to);
         }
+        if (!conflict) return desired;
 
-        var lastEnd = BusyRanges(date, exclude).Select(r => r.End).DefaultIfEmpty(0).Max();
-        return Math.Clamp(lastEnd, 0, latest);
+        for (var i = 1; i <= latest; i++) blocked[i] += blocked[i - 1];
+        var step = Math.Max(1, IntervalMinutes);
+        for (var offset = step; offset <= Math.Max(desired, latest - desired); offset += step)
+        {
+            var after = desired + offset;
+            if (after <= latest && blocked[after] == 0) return after;
+            var before = desired - offset;
+            if (before >= 0 && blocked[before] == 0) return before;
+        }
+        return Math.Min(lastEnd, latest);
     }
 
     /// <summary>这一段时间跟谁撞了（用于弹窗里的提示）。</summary>
@@ -3722,6 +3743,8 @@ public sealed class MainViewModel : ObservableObject
         const double padLeft = 5;
         const double gap = 2;
         var usable = DayWidth - padLeft * 2;
+        Span<double> columnEnds = blocks.Count <= 128 ? stackalloc double[blocks.Count] : new double[blocks.Count];
+        Span<int> columns = blocks.Count <= 128 ? stackalloc int[blocks.Count] : new int[blocks.Count];
 
         var i = 0;
         while (i < blocks.Count)
@@ -3744,33 +3767,22 @@ public sealed class MainViewModel : ObservableObject
                 continue;
             }
 
-            var cluster = blocks.Skip(i).Take(j - i).ToList();
-            var columnEnds = new List<double>();
-            var columns = new Dictionary<TimelineBlockVM, int>();
-
-            foreach (var block in cluster)
+            var count = 0;
+            for (var k = i; k < j; k++)
             {
-                var placed = false;
-                for (var c = 0; c < columnEnds.Count; c++)
-                {
-                    if (columnEnds[c] > block.Top + 0.5) continue;
-                    columnEnds[c] = block.Top + block.Height;
-                    columns[block] = c;
-                    placed = true;
-                    break;
-                }
-
-                if (placed) continue;
-                columnEnds.Add(block.Top + block.Height);
-                columns[block] = columnEnds.Count - 1;
+                var block = blocks[k];
+                var column = 0;
+                while (column < count && columnEnds[column] > block.Top + 0.5) column++;
+                if (column == count) count++;
+                columnEnds[column] = block.Top + block.Height;
+                columns[k] = column;
             }
 
-            var count = Math.Max(1, columnEnds.Count);
             var width = Math.Max(24, usable / count - gap);
-
-            foreach (var block in cluster)
+            for (var k = i; k < j; k++)
             {
-                var column = columns[block];
+                var block = blocks[k];
+                var column = columns[k];
                 block.Left = padLeft + column * (usable / count);
                 block.Width = width;
             }
@@ -3819,8 +3831,8 @@ public sealed class MainViewModel : ObservableObject
             if (_goalTreeOpenSnapshot is { } snap)
             {
                 _goalTreeOpenSnapshot = null;
-                var after = UndoManager.CaptureJson(_store);
-                _goalTreeNeedsRefresh = !string.Equals(snap, after, StringComparison.Ordinal);
+                var after = new UndoManager.Snapshot(_store, snap);
+                _goalTreeNeedsRefresh = !snap.Matches(after);
                 if (_goalTreeNeedsRefresh)
                 {
                     _undo.Push("编辑目标结构", snap, after);
@@ -4587,7 +4599,7 @@ public sealed class MainViewModel : ObservableObject
         Add("回邮件", today, "", new[] { "工作" }, time: "11:00-11:40");
         Add("吃药", today, "", new[] { "生活" }, repeat: "每天", done: true, time: "08:00-08:10");
         Add("体检预约", today.AddDays(1), "上午空腹", new[] { "生活" }, time: "08:30-09:30");
-        Add("整理书房", EndOfWeek(), "", new[] { "生活" }, goal: tidy, time: "14:00-16:00");
+        Add("整理书房", EndOfWeek(today), "", new[] { "生活" }, goal: tidy, time: "14:00-16:00");
         Add("年报", today.AddDays(40), "", new[] { "工作" }, remind: "", time: "10:00-11:30");
         Add("学 Rust", today.AddDays(3), "先把所有权搞明白", new[] { "学习" }, remind: "", time: "20:00-21:00");
         Add("读官方教程前四章", today.AddDays(2), "", new[] { "学习" }, remind: "", time: "20:00-21:30",

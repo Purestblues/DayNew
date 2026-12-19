@@ -102,6 +102,16 @@ public sealed class AppSettings
     /// <summary>快捷键映射（actionId -> 快捷键字符串；空字符串 = 已禁用，缺省 = 使用默认值）。</summary>
     public Dictionary<string, string> Shortcuts { get; set; } = new(StringComparer.Ordinal);
 
+    public double? WindowLeft { get; set; }
+
+    public double? WindowTop { get; set; }
+
+    public double? WindowWidth { get; set; }
+
+    public double? WindowHeight { get; set; }
+
+    public bool WindowMaximized { get; set; }
+
     public static string SettingsPath => Path.Combine(StoreFile.Folder, "settings.json");
 
     public string GetShortcut(string actionId)
@@ -229,6 +239,17 @@ public sealed class AppSettings
                 loaded.Shortcuts = loaded.Shortcuts is null
                     ? new Dictionary<string, string>(StringComparer.Ordinal)
                     : new Dictionary<string, string>(loaded.Shortcuts, StringComparer.Ordinal);
+
+                if (loaded.WindowLeft is not double wLeft || !double.IsFinite(wLeft) ||
+                    loaded.WindowTop is not double wTop || !double.IsFinite(wTop) ||
+                    loaded.WindowWidth is not double wWidth || !double.IsFinite(wWidth) || wWidth <= 0 ||
+                    loaded.WindowHeight is not double wHeight || !double.IsFinite(wHeight) || wHeight <= 0)
+                {
+                    loaded.WindowLeft = null;
+                    loaded.WindowTop = null;
+                    loaded.WindowWidth = null;
+                    loaded.WindowHeight = null;
+                }
 
                 if (string.IsNullOrWhiteSpace(loaded.DeviceId))
                 {
