@@ -233,6 +233,7 @@ public partial class MainWindow : Window
         _vm.DeadlinePicker.PropertyChanged += OnDeadlinePickerPropertyChanged;
         _vm.ToastRequested += ShowToast;
         _vm.TaskTouched += OnTaskTouched;
+        ThemeService.ThemeChanged += OnThemeChanged;
         _toastTimer.Tick += OnToastTimerTick;
         _expandTimer.Tick += OnExpandTimerTick;
         _goalHoverHideTimer.Tick += OnGoalHoverHideTimerTick;
@@ -547,6 +548,10 @@ public partial class MainWindow : Window
             AnimateModalVisibility(ImportConfirmLayer, ImportConfirmScrim, ImportConfirmDialog,
                 ImportConfirmBodyHost, "ImportConfirmBodyTemplate",
                 _vm.IsImportConfirmOpen, () => _vm.IsImportConfirmOpen);
+        else if (e.PropertyName == nameof(MainViewModel.IsExportDialogOpen))
+            AnimateModalVisibility(ExportDialogLayer, ExportDialogScrim, ExportDialogDialog,
+                ExportDialogBodyHost, "ExportDialogBodyTemplate",
+                _vm.IsExportDialogOpen, () => _vm.IsExportDialogOpen);
         else if (e.PropertyName == nameof(MainViewModel.IsPresetManagerOpen))
             AnimateModalVisibility(PresetManagerLayer, PresetManagerScrim, PresetManagerDialog,
                 PresetManagerBodyHost, "PresetManagerBodyTemplate",
@@ -614,7 +619,10 @@ public partial class MainWindow : Window
     // 这里按窗口外接矩形相对显示器工作区的溢出量内缩 RootLayout.Margin，避免底部滚动条和状态栏被切掉。
     private const int WmSysCommand = 0x0112;
     private const int ScKeyMenu = 0xF100;
+    private const int WmSettingChange = 0x001A;
     private const int WmMouseHWheel = 0x020E;
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaUseImmersiveDarkModeLegacy = 19;
     private const int WmNcLButtonDblClk = 0x00A3;
     private const int HtCaption = 2;
     private const int MonitorDefaultToNearest = 2;
@@ -635,10 +643,18 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(WindowHook);
+        ApplyDwmWindowTheme();
     }
 
     private IntPtr WindowHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == WmSettingChange)
+        {
+            var area = lParam != IntPtr.Zero ? Marshal.PtrToStringUni(lParam) : null;
+            if (area is null || string.Equals(area, "ImmersiveColorSet", StringComparison.OrdinalIgnoreCase))
+                ThemeService.HandleSystemThemeChanged();
+        }
+
         if (msg == App.WmShowMainWindow)
         {
             ShowFromTray();
@@ -697,6 +713,29 @@ public partial class MainWindow : Window
             if (stopAt is not null && ReferenceEquals(d, stopAt))
                 return null;
 
+            if (d is System.Windows.Controls.Primitives.TextBoxBase tb &&
+                tb.Template?.FindName("PART_ContentHost", tb) is ScrollViewer tbHost)
+            {
+                if (horizontal)
+                {
+                    if (tbHost.ScrollableWidth > 0 &&
+                        ((offsetDelta > 0 && tbHost.HorizontalOffset < tbHost.ScrollableWidth - 0.5) ||
+                         (offsetDelta < 0 && tbHost.HorizontalOffset > 0.5)))
+                    {
+                        return tbHost;
+                    }
+                }
+                else
+                {
+                    if (tbHost.ScrollableHeight > 0 &&
+                        ((offsetDelta > 0 && tbHost.VerticalOffset < tbHost.ScrollableHeight - 0.5) ||
+                         (offsetDelta < 0 && tbHost.VerticalOffset > 0.5)))
+                    {
+                        return tbHost;
+                    }
+                }
+            }
+
             if (d is ScrollViewer sv)
             {
                 if (horizontal)
@@ -732,7 +771,7 @@ public partial class MainWindow : Window
         var mods = Keyboard.Modifiers;
         var pos = e.GetPosition(this);
         var hasAnyOverlay = _isFocusDurationOpen || _vm.DeadlinePicker.IsOpen || _vm.IsSearchOpen ||
-                            _vm.IsEditorOpen || _vm.IsImportConfirmOpen || _vm.IsSettingsOpen ||
+                            _vm.IsEditorOpen || _vm.IsExportDialogOpen || _vm.IsImportConfirmOpen || _vm.IsSettingsOpen ||
                             _vm.IsPresetManagerOpen || _vm.IsTagDetailOpen || _vm.IsGoalPickerOpen ||
                             _vm.IsGoalTreeEditorOpen;
 
@@ -783,7 +822,7 @@ public partial class MainWindow : Window
 
         var hit = VisualTreeHelper.HitTest(this, pos)?.VisualHit;
         var modalBlocksGoals = _isFocusDurationOpen || _vm.DeadlinePicker.IsOpen || _vm.IsSearchOpen ||
-                               _vm.IsEditorOpen || _vm.IsImportConfirmOpen || _vm.IsSettingsOpen ||
+                               _vm.IsEditorOpen || _vm.IsExportDialogOpen || _vm.IsImportConfirmOpen || _vm.IsSettingsOpen ||
                                _vm.IsPresetManagerOpen || _vm.IsTagDetailOpen;
 
         if (!modalBlocksGoals && _vm.IsGoals &&
@@ -863,11 +902,42 @@ public partial class MainWindow : Window
         public uint Flags;
     }
 
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    private void ApplyDwmWindowTheme()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        var dark = ThemeService.IsDark ? 1 : 0;
+        if (DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int)) != 0)
+            DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkModeLegacy, ref dark, sizeof(int));
+    }
+
+    private void OnThemeChanged(bool _)
+    {
+        void Refresh()
+        {
+            if (_cleanedUp) return;
+            ApplyThemeIcon();
+            ApplyDwmWindowTheme();
+            _vm.NotifyThemeModeChanged();
+            UpdateFocusStatusBrushes();
+        }
+
+        if (Dispatcher.CheckAccess()) Refresh();
+        else Dispatcher.BeginInvoke(Refresh);
+    }
+
     private void Theme_Click(object sender, RoutedEventArgs e)
     {
-        ThemeService.Toggle();
-        ApplyThemeIcon();
-        _vm.RefreshTimelineBrushes();
+        _vm.ToggleThemeManual();
+    }
+
+    private void ThemeMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tag })
+            _vm.SetThemeMode(ThemeService.ParseMode(tag));
     }
 
     private void ApplyThemeIcon() => ThemeButton.Content = ThemeService.IsDark ? "\uE706" : "\uE708";
@@ -1062,6 +1132,7 @@ public partial class MainWindow : Window
         _smoothScroller.StopAll();
 
         _vm.PropertyChanged -= OnViewModelPropertyChanged;
+        ThemeService.ThemeChanged -= OnThemeChanged;
         _vm.Focus.PropertyChanged -= OnFocusPropertyChanged;
         _vm.DeadlinePicker.PropertyChanged -= OnDeadlinePickerPropertyChanged;
         _vm.ToastRequested -= ShowToast;
@@ -1246,8 +1317,59 @@ public partial class MainWindow : Window
     private void SettingsDefaultRemind_Click(object sender, RoutedEventArgs e)
         => HandleRemindChipClick(sender, _vm.ToggleDefaultRemindNode);
 
+    private PasswordBox? ExportPasswordBox => FindTemplateChild<PasswordBox>(ExportDialogBodyHost, "ExportPasswordBox");
+    private PasswordBox? ExportPasswordConfirmBox => FindTemplateChild<PasswordBox>(ExportDialogBodyHost, "ExportPasswordConfirmBox");
+    private Button? ExportConfirmButton => FindTemplateChild<Button>(ExportDialogBodyHost, "ExportConfirmButton");
+    private PasswordBox? ImportPasswordBox => FindTemplateChild<PasswordBox>(ImportConfirmBodyHost, "ImportPasswordBox");
+
+    private void ClearExportPasswordBoxes()
+    {
+        if (ExportPasswordBox is { } p1) p1.Password = "";
+        if (ExportPasswordConfirmBox is { } p2) p2.Password = "";
+    }
+
+    private void UpdateExportConfirmState()
+    {
+        var ok = _vm.ValidateExportPasswords(ExportPasswordBox?.Password, ExportPasswordConfirmBox?.Password);
+        if (ExportConfirmButton is { } btn) btn.IsEnabled = ok;
+    }
+
     private void ExportData_Click(object sender, RoutedEventArgs e)
     {
+        ClearExportPasswordBoxes();
+        _vm.OpenExportDialog();
+        Dispatcher.BeginInvoke(UpdateExportConfirmState, DispatcherPriority.Loaded);
+    }
+
+    private void ExportDialogScrim_Click(object sender, MouseButtonEventArgs e)
+    {
+        ClearExportPasswordBoxes();
+        _vm.CloseExportDialog();
+    }
+
+    private void ExportDialogCancel_Click(object sender, RoutedEventArgs e)
+    {
+        ClearExportPasswordBoxes();
+        _vm.CloseExportDialog();
+    }
+
+    private void ExportIncludeCloudSync_Click(object sender, RoutedEventArgs e)
+    {
+        Dispatcher.BeginInvoke(UpdateExportConfirmState, DispatcherPriority.Loaded);
+    }
+
+    private void ExportPassword_Changed(object sender, RoutedEventArgs e) => UpdateExportConfirmState();
+
+    private void ExportDialogConfirm_Click(object sender, RoutedEventArgs e)
+    {
+        var pwd = ExportPasswordBox?.Password;
+        var confirm = ExportPasswordConfirmBox?.Password;
+        if (!_vm.ValidateExportPasswords(pwd, confirm))
+        {
+            if (ExportConfirmButton is { } btn) btn.IsEnabled = false;
+            return;
+        }
+
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
             Title = "导出全部数据",
@@ -1258,7 +1380,10 @@ public partial class MainWindow : Window
         };
 
         if (dialog.ShowDialog(this) == true)
-            _vm.ExportAllData(dialog.FileName);
+        {
+            _vm.ExportAllData(dialog.FileName, new BackupExportOptions(_vm.ExportIncludeCloudSync, pwd));
+            ClearExportPasswordBoxes();
+        }
     }
 
     private void ImportData_Click(object sender, RoutedEventArgs e)
@@ -1270,16 +1395,51 @@ public partial class MainWindow : Window
         };
 
         if (dialog.ShowDialog(this) == true)
+        {
+            if (ImportPasswordBox is { } ip) ip.Password = "";
             _vm.BeginImportData(dialog.FileName);
+        }
     }
 
-    private void ImportConfirmScrim_Click(object sender, MouseButtonEventArgs e) => _vm.CancelImportConfirm();
+    private void ImportPasswordBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        ImportUnlock_Click(sender, e);
+        e.Handled = true;
+    }
 
-    private void ImportConfirmCancel_Click(object sender, RoutedEventArgs e) => _vm.CancelImportConfirm();
+    private void ImportUnlock_Click(object sender, RoutedEventArgs e)
+    {
+        var pwd = ImportPasswordBox?.Password;
+        if (_vm.UnlockPendingImport(pwd) && ImportPasswordBox is { } ip)
+            ip.Password = "";
+    }
 
-    private void ImportConfirmMerge_Click(object sender, RoutedEventArgs e) => _vm.ConfirmImportMerge();
+    private void ImportConfirmScrim_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (ImportPasswordBox is { } ip) ip.Password = "";
+        _vm.CancelImportConfirm();
+    }
 
-    private void ImportConfirmOverwrite_Click(object sender, RoutedEventArgs e) => _vm.ConfirmImportOverwrite();
+    private void ImportConfirmCancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (ImportPasswordBox is { } ip) ip.Password = "";
+        _vm.CancelImportConfirm();
+    }
+
+    private void ImportConfirmMerge_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.ConfirmImportMerge();
+        SyncWebDavPasswordBox();
+        SyncS3SecretBox();
+    }
+
+    private void ImportConfirmOverwrite_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.ConfirmImportOverwrite();
+        SyncWebDavPasswordBox();
+        SyncS3SecretBox();
+    }
 
     private void SyncWebDavPasswordBox()
     {
@@ -1679,6 +1839,10 @@ public partial class MainWindow : Window
     private void FocusExtend_Click(object sender, RoutedEventArgs e) => _vm.Focus.ExtendMinutes(5);
 
     private void FocusComplete_Click(object sender, RoutedEventArgs e) => _vm.Focus.CompleteCurrent();
+
+    private void FocusLongContinue_Click(object sender, RoutedEventArgs e) => _vm.Focus.ConfirmStillFocusing();
+
+    private void FocusLongEnd_Click(object sender, RoutedEventArgs e) => _vm.Focus.CompleteCurrent();
 
     private void FocusStop_Click(object sender, RoutedEventArgs e) => _vm.Focus.StopOrSkip();
 
@@ -2900,6 +3064,14 @@ public partial class MainWindow : Window
                 return;
             }
 
+            if (_vm.IsExportDialogOpen)
+            {
+                ClearExportPasswordBoxes();
+                _vm.CloseExportDialog();
+                e.Handled = true;
+                return;
+            }
+
             if (_vm.IsImportConfirmOpen)
             {
                 _vm.CancelImportConfirm();
@@ -2954,7 +3126,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var modalBlocksGlobal = _isFocusDurationOpen || _vm.DeadlinePicker.IsOpen || _vm.IsSearchOpen || _vm.IsEditorOpen || _vm.IsImportConfirmOpen || _vm.IsSettingsOpen || _vm.IsPresetManagerOpen || _vm.IsTagDetailOpen;
+        var modalBlocksGlobal = _isFocusDurationOpen || _vm.DeadlinePicker.IsOpen || _vm.IsSearchOpen || _vm.IsEditorOpen || _vm.IsExportDialogOpen || _vm.IsImportConfirmOpen || _vm.IsSettingsOpen || _vm.IsPresetManagerOpen || _vm.IsTagDetailOpen;
         var canSpacePan = (!_vm.DeadlinePicker.IsOpen && (_vm.IsGoalPickerOpen || _vm.IsGoalTreeEditorOpen || (!modalBlocksGlobal && (_vm.IsTimeline || _vm.IsGoals))))
                           && Keyboard.FocusedElement is not TextBoxBase;
 
@@ -5342,7 +5514,7 @@ public partial class MainWindow : Window
             PageKind.Deadlines => PageDeadlines,
             PageKind.Future => PageFuture,
             PageKind.Overdue => PageOverdue,
-            _ => PagePlaceholder
+            _ => null
         };
 
         if (page is null) return;

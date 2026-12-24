@@ -21,8 +21,6 @@ public static class RepeatRules
         };
     }
 
-    public static bool HasRepeat(string? value) => Normalize(value).Length > 0;
-
     /// <summary>
     /// 计算下一期日期：
     /// - 未逾期（currentDue >= today）按原 Due + 1 个日历周期；

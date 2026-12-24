@@ -11,7 +11,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,13 +41,18 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.daynew.app.data.LaneKind
 import com.daynew.app.ui.main.ScheduleCardUi
+import com.daynew.app.ui.main.TagChipUi
 import com.daynew.app.ui.theme.LocalNordPalette
+import com.daynew.app.ui.theme.NordFrostTheme
 import com.daynew.app.ui.theme.NordMotion
 import com.daynew.app.ui.theme.nordClickable
 import com.daynew.app.ui.theme.rememberDayNewHaptics
+import com.daynew.sync.ScheduleDto
 import com.daynew.sync.isEnded
 
 fun parseHexColorOrNull(hex: String?): Color? {
@@ -364,5 +368,63 @@ private fun TagPill(
             lineHeight = 14.sp,
             maxLines = 1,
         )
+    }
+}
+
+private fun sampleScheduleCardUi(): ScheduleCardUi = ScheduleCardUi(
+    id = "preview-1",
+    dto = ScheduleDto(
+        id = "preview-1",
+        title = "整理 Q4 产品路线图与安卓排期",
+        note = "对齐桌面小组件与精确闹钟优先级",
+        due = "2026-12-24",
+        start = "14:00",
+        end = "15:00",
+        remind = "pre5,start",
+        important = true,
+    ),
+    lane = LaneKind.TODAY,
+    goalTitle = "日新安卓版",
+    goalColorHex = "#527CE6",
+    tags = listOf(
+        TagChipUi(id = "t1", name = "规划", colorHex = "#5E81AC"),
+        TagChipUi(id = "t2", name = "Android", colorHex = "#A3BE8C"),
+    ),
+    timeLabel = "14:00 - 15:00",
+    dueDateLabel = null,
+    repeatLabel = null,
+    remindLabel = "提前5分 · 开始时",
+    isOverdue = false,
+)
+
+@Preview(name = "ScheduleCard Light", showBackground = true, widthDp = 360)
+@Composable
+private fun ScheduleCardLightPreview() {
+    NordFrostTheme(darkTheme = false) {
+        Surface(color = LocalNordPalette.current.surface0) {
+            Box(modifier = Modifier.padding(12.dp)) {
+                ScheduleCard(
+                    card = sampleScheduleCardUi(),
+                    onToggleDone = {},
+                    onClick = {},
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "ScheduleCard Dark", showBackground = true, widthDp = 360)
+@Composable
+private fun ScheduleCardDarkPreview() {
+    NordFrostTheme(darkTheme = true) {
+        Surface(color = LocalNordPalette.current.surface0) {
+            Box(modifier = Modifier.padding(12.dp)) {
+                ScheduleCard(
+                    card = sampleScheduleCardUi(),
+                    onToggleDone = {},
+                    onClick = {},
+                )
+            }
+        }
     }
 }

@@ -1304,9 +1304,6 @@ public sealed class StoreFile
             _ => GoalPortSide.Auto
         };
 
-    private static DateTime? ParseDate(string? text)
-        => DateTime.TryParse(text, out var value) ? value.Date : null;
-
     private static TimeSpan? ParseTime(string? text)
         => TimeSpan.TryParse(text, out var value) ? value : null;
 

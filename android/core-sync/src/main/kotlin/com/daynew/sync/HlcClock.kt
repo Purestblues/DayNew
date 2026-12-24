@@ -13,13 +13,7 @@ class HlcClock(
 ) {
     private var lastPhys: Long = 0L
     private var counter: Int = 0
-    private var defaultDeviceId: String = normalizeDeviceId(defaultDeviceId)
-
-    @Synchronized
-    fun setDefaultDeviceId(deviceId: String?) {
-        if (deviceId.isNullOrBlank()) return
-        defaultDeviceId = normalizeDeviceId(deviceId)
-    }
+    private val defaultDeviceId: String = normalizeDeviceId(defaultDeviceId)
 
     @Synchronized
     fun tick(deviceId: String? = null): String {

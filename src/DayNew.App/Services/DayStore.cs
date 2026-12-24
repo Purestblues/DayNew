@@ -298,14 +298,6 @@ public sealed class DayStore
         }
     }
 
-    /// <summary>把顺序值重新压紧成 1024、2048……方便后续插入。</summary>
-    public void Reindex(IEnumerable<TaskVM> ordered)
-    {
-        var i = 0;
-        foreach (var schedule in ordered) schedule.Order = ++i * 1024;
-        _scheduleOrder = Math.Max(_scheduleOrder, i);
-    }
-
     // ---------------- 快捷预设 ----------------
 
     public SchedulePresetVM AddPreset(Action<SchedulePresetVM>? configure = null)

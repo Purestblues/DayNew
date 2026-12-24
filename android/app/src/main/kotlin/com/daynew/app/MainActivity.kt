@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
                 alarmScheduler = app.alarmScheduler,
                 uiPreferences = app.uiPreferences,
                 focusController = app.focusController,
+                syncPreferences = app.syncPreferences,
             ),
         )[MainScreenViewModel::class.java]
 
@@ -68,7 +69,10 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         if (intent.getBooleanExtra(FocusAlarm.EXTRA_OPEN_FOCUS, false)) {
             viewModel.selectPage(AppPage.FOCUS)
+            val endFree = intent.getBooleanExtra(FocusAlarm.EXTRA_END_FREE_FOCUS, false)
             intent.removeExtra(FocusAlarm.EXTRA_OPEN_FOCUS)
+            intent.removeExtra(FocusAlarm.EXTRA_END_FREE_FOCUS)
+            if (endFree) viewModel.endActiveFreeFocusFromNotification()
             return // Focus notifications never route to the schedule editor.
         }
         val laneName = intent.getStringExtra(EXTRA_OPEN_LANE)

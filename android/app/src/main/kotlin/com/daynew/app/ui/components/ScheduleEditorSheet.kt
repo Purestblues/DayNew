@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -266,13 +267,31 @@ fun ScheduleEditorSheet(
                     colors = nordFieldColors(),
                 )
 
+                val noteScrollIsolation = remember {
+                    object : NestedScrollConnection {
+                        override fun onPostScroll(
+                            consumed: Offset,
+                            available: Offset,
+                            source: NestedScrollSource,
+                        ): Offset = if (source == NestedScrollSource.UserInput) {
+                            Offset(0f, available.y)
+                        } else {
+                            Offset.Zero
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = draft.note,
                     onValueChange = { v -> onUpdateDraft { it.copy(note = v) } },
                     label = { Text("备注") },
                     placeholder = { Text("补充说明（可选）") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 96.dp, max = 180.dp)
+                        .nestedScroll(noteScrollIsolation),
                     colors = nordFieldColors(),
                 )
 
@@ -452,6 +471,16 @@ fun ScheduleEditorSheet(
                             }
                         }
                     }
+                }
+
+                if (draft.splitSegments.size > 1) {
+                    Text(
+                        text = "跨日专注：保存时将自动拆分为 ${draft.splitSegments.size} 段（${draft.splitSegments.joinToString("、") { it.rangeLabel }}）",
+                        color = palette.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 16.sp,
+                    )
                 }
 
                 SectionLabel("重复周期")

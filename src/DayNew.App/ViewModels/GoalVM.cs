@@ -77,7 +77,7 @@ public sealed class GoalNodeVM : ObservableObject
 
             if (!Set(ref _title, value)) return;
             OnPropertyChanged(nameof(DisplayTitle));
-            Owner.NotifyNodeTitleChanged(this);
+            Owner.Refresh();
         }
     }
 
@@ -1764,12 +1764,6 @@ public sealed class GoalVM : ObservableObject
         OnPropertyChanged(nameof(CardHeight));
     }
 
-    internal void NotifyNodeTitleChanged(GoalNodeVM node)
-    {
-        // 触发外层重建时会同步刷 TaskVM.CompactGoalChips，这里刷新自身进度视图即可
-        Refresh();
-    }
-
     public void Refresh()
     {
         OnPropertyChanged(nameof(Total));
@@ -1777,10 +1771,7 @@ public sealed class GoalVM : ObservableObject
         OnPropertyChanged(nameof(DoneSubGoalCount));
         OnPropertyChanged(nameof(ProgressText));
         OnPropertyChanged(nameof(Progress));
-        OnPropertyChanged(nameof(HasSubGoals));
-        OnPropertyChanged(nameof(CardColumnSpan));
-        OnPropertyChanged(nameof(CardMaxWidth));
-        OnPropertyChanged(nameof(CardHeight));
+        RaiseLayoutProperties();
     }
 
     public override string ToString() => string.IsNullOrWhiteSpace(Title) ? "未命名目标" : Title;

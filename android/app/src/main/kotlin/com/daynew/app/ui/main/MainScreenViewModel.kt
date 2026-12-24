@@ -4,14 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.daynew.app.alarm.ReminderAlarmScheduler
+import com.daynew.app.data.BackupExportOptions
 import com.daynew.app.data.DataTransferService
 import com.daynew.app.data.DayNewRepository
 import com.daynew.app.data.DuplicateEntityNameException
 import com.daynew.app.data.GoalDraft
+import com.daynew.app.data.ImportInspectOutcome
 import com.daynew.app.data.ImportPackagePreview
 import com.daynew.app.data.LaneKind
 import com.daynew.app.data.LaneRules
 import com.daynew.app.data.LocationDraft
+import com.daynew.app.data.PendingEncryptedImport
 import com.daynew.app.data.PersonDraft
 import com.daynew.app.data.ScheduleDraft
 import com.daynew.app.data.TagDraft
@@ -21,9 +24,11 @@ import com.daynew.app.data.computeTimelineOverlapLayout
 import com.daynew.app.focus.FocusAction
 import com.daynew.app.focus.FocusController
 import com.daynew.app.focus.FocusSession
+import com.daynew.app.focus.FocusSpanSplitter
 import com.daynew.app.focus.FocusUiState
 import com.daynew.app.sync.SyncCoordinator
 import com.daynew.app.sync.SyncExecutionResult
+import com.daynew.app.sync.SyncPreferencesStore
 import com.daynew.app.sync.SyncStatusUi
 import com.daynew.sync.DeadlineRules
 import com.daynew.sync.GoalDto
@@ -213,6 +218,7 @@ data class DayNewUiState(
     val exactAlarmAllowed: Boolean = true,
     val batteryOptimizationIgnored: Boolean = true,
     val pendingImportPreview: ImportPackagePreview? = null,
+    val pendingEncryptedImport: PendingEncryptedImport? = null,
     val focus: FocusUiState = FocusUiState(),
     val focusTasks: List<ScheduleDto> = emptyList(),
     val focusCandidateCards: List<ScheduleCardUi> = emptyList(),
@@ -228,6 +234,7 @@ class MainScreenViewModel(
     private val uiPreferences: UiPreferencesStore? = null,
     private val nowProvider: () -> LocalDateTime = { LocalDateTime.now() },
     private val focusController: FocusController? = null,
+    private val syncPreferences: SyncPreferencesStore? = null,
 ) : ViewModel() {
 
     private var toastSequence = 0L
@@ -248,6 +255,7 @@ class MainScreenViewModel(
         val exactAlarmAllowed: Boolean = true,
         val batteryOptimizationIgnored: Boolean = true,
         val pendingImportPreview: ImportPackagePreview? = null,
+        val pendingEncryptedImport: PendingEncryptedImport? = null,
     )
 
     private val controlsFlow = MutableStateFlow(
@@ -318,19 +326,8 @@ class MainScreenViewModel(
         } else {
             endDt.minusMinutes(1)
         }
-        val date = startDt.toLocalDate()
-        var startMin = (startDt.hour * 60 + startDt.minute).coerceIn(0, 24 * 60 - 2)
-        var endMin = if (endDt.toLocalDate() == date) {
-            (endDt.hour * 60 + endDt.minute).coerceAtMost(24 * 60 - 1)
-        } else {
-            24 * 60 - 1
-        }
-        if (endMin <= startMin) {
-            endMin = (startMin + 1).coerceAtMost(24 * 60 - 1)
-            if (endMin <= startMin) startMin = (endMin - 1).coerceAtLeast(0)
-        }
-        val startText = "%02d:%02d".format(Locale.ROOT, startMin / 60, startMin % 60)
-        val endText = "%02d:%02d".format(Locale.ROOT, endMin / 60, endMin % 60)
+        val segments = FocusSpanSplitter.split(startDt, endDt)
+        val first = segments.first()
         val prefillTitle = if (session.title == "自由专注" || session.title == "自由正计时") "" else session.title
 
         focusController?.act(session.id, session.revision, FocusAction.STOP)
@@ -343,12 +340,20 @@ class MainScreenViewModel(
                     initialLane = LaneKind.TODAY,
                     hasDueDate = true,
                     useExactDate = true,
-                    dueDate = date,
-                    startText = startText,
-                    endText = endText,
+                    dueDate = first.date,
+                    startText = first.startText,
+                    endText = first.endText,
                     markDoneOnSave = true,
+                    splitSegments = if (segments.size > 1) segments else emptyList(),
                 )
             )
+        }
+    }
+
+    fun endActiveFreeFocusFromNotification() {
+        val session = focusController?.state?.value?.session ?: return
+        if (session.task == null) {
+            completeFreeFocusToSchedule(session)
         }
     }
 
@@ -531,7 +536,18 @@ class MainScreenViewModel(
     fun updateEditingDraft(transform: (ScheduleDraft) -> ScheduleDraft) {
         controlsFlow.update { state ->
             val current = state.draft ?: return@update state
-            state.copy(draft = transform(current))
+            val updated = transform(current)
+            val dateOrTimeChanged = updated.hasDueDate != current.hasDueDate ||
+                updated.useExactDate != current.useExactDate ||
+                updated.dueDate != current.dueDate ||
+                updated.startText != current.startText ||
+                updated.endText != current.endText
+            val finalDraft = if (dateOrTimeChanged && updated.splitSegments.isNotEmpty()) {
+                updated.copy(splitSegments = emptyList())
+            } else {
+                updated
+            }
+            state.copy(draft = finalDraft)
         }
     }
 
@@ -542,6 +558,45 @@ class MainScreenViewModel(
     fun saveEditor() {
         val draft = controlsFlow.value.draft ?: return
         val now = nowProvider()
+
+        if (draft.id == null && draft.splitSegments.size > 1) {
+            var lastSaved = repository.upsertSchedule(
+                draft.copy(
+                    id = null,
+                    hasDueDate = true,
+                    useExactDate = true,
+                    dueDate = draft.splitSegments.first().date,
+                    startText = draft.splitSegments.first().startText,
+                    endText = draft.splitSegments.first().endText,
+                    splitSegments = emptyList(),
+                ),
+                now,
+            )
+            for (seg in draft.splitSegments.drop(1)) {
+                lastSaved = repository.upsertSchedule(
+                    draft.copy(
+                        id = null,
+                        hasDueDate = true,
+                        useExactDate = true,
+                        dueDate = seg.date,
+                        startText = seg.startText,
+                        endText = seg.endText,
+                        splitSegments = emptyList(),
+                    ),
+                    now,
+                )
+            }
+            val savedDate = DeadlineRules.parseDue(lastSaved.due).date
+            controlsFlow.update { state ->
+                state.copy(
+                    draft = null,
+                    timelineDate = if (state.page == AppPage.TIMELINE && savedDate != null) savedDate else state.timelineDate,
+                )
+            }
+            showToast("已跨日保存并完成 ${draft.splitSegments.size} 段「${lastSaved.title}」")
+            return
+        }
+
         val saved = repository.upsertSchedule(draft, now)
         val nextLane = LaneRules.laneFor(saved, now)
         val savedDate = DeadlineRules.parseDue(saved.due).date
@@ -759,25 +814,20 @@ class MainScreenViewModel(
         }
     }
 
-    fun toggleTheme(currentlyDark: Boolean) {
-        val next = !currentlyDark
-        uiPreferences?.setDarkThemeOverride(next)
-        controlsFlow.update { it.copy(darkOverride = next) }
+    fun setThemeOverride(override: Boolean?) {
+        uiPreferences?.setDarkThemeOverride(override)
+        controlsFlow.update { it.copy(darkOverride = override) }
     }
 
-    fun resetThemeToSystem() {
-        uiPreferences?.setDarkThemeOverride(null)
-        controlsFlow.update { it.copy(darkOverride = null) }
+    fun toggleTheme(currentlyDark: Boolean) {
+        val next = !currentlyDark
+        setThemeOverride(next)
     }
 
     fun consumeToast(id: Long) {
         controlsFlow.update { state ->
             if (state.toast?.id == id) state.copy(toast = null) else state
         }
-    }
-
-    fun flushPersistence() {
-        repository.flush()
     }
 
     fun refreshPermissionsState() {
@@ -879,16 +929,28 @@ class MainScreenViewModel(
         showToast(message)
     }
 
-    fun exportDataToStream(openOutput: () -> OutputStream?) {
+    fun exportDataToStream(
+        openOutput: () -> OutputStream?,
+        options: BackupExportOptions = BackupExportOptions(),
+    ) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val out = openOutput() ?: error("无法打开目标文件")
-                    out.use { DataTransferService.exportToStream(repository, it) }
+                    out.use {
+                        DataTransferService.exportToStream(
+                            repository = repository,
+                            output = it,
+                            uiPreferences = uiPreferences,
+                            syncPreferences = syncPreferences,
+                            options = options,
+                        )
+                    }
                 }
             }
             result.onSuccess {
-                showToast("已导出全库备份与完成日志")
+                val suffix = if (options.includeCloudSync) "（含已加密云备份配置）" else ""
+                showToast("已导出全库备份与通用偏好$suffix")
             }.onFailure { err ->
                 showToast("导出失败：${err.message ?: err.javaClass.simpleName}")
             }
@@ -900,15 +962,70 @@ class MainScreenViewModel(
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val input = openInput() ?: error("无法读取所选文件")
-                    input.use { DataTransferService.inspectStream(fileName, it) }
+                    input.use { DataTransferService.inspectStreamForUi(fileName, it) }
                 }
             }
-            result.onSuccess { preview ->
-                controlsFlow.update { it.copy(pendingImportPreview = preview) }
+            result.onSuccess { outcome ->
+                when (outcome) {
+                    is ImportInspectOutcome.NeedsPassword ->
+                        controlsFlow.update {
+                            it.copy(
+                                pendingEncryptedImport = outcome.pending,
+                                pendingImportPreview = null,
+                            )
+                        }
+                    is ImportInspectOutcome.Ready ->
+                        controlsFlow.update {
+                            it.copy(
+                                pendingEncryptedImport = null,
+                                pendingImportPreview = outcome.preview,
+                            )
+                        }
+                }
             }.onFailure { err ->
                 showToast("解析失败：${err.message ?: err.javaClass.simpleName}")
             }
         }
+    }
+
+    fun unlockPendingEncryptedImport(password: String) {
+        val pending = controlsFlow.value.pendingEncryptedImport ?: return
+        if (password.isEmpty()) {
+            controlsFlow.update {
+                it.copy(pendingEncryptedImport = pending.copy(errorMessage = "请输入解密密码"))
+            }
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    DataTransferService.inspectBytes(pending.fileName, pending.rawBytes, password)
+                }
+            }
+            result.onSuccess { outcome ->
+                when (outcome) {
+                    is ImportInspectOutcome.Ready ->
+                        controlsFlow.update {
+                            it.copy(
+                                pendingEncryptedImport = null,
+                                pendingImportPreview = outcome.preview,
+                            )
+                        }
+                    is ImportInspectOutcome.NeedsPassword ->
+                        controlsFlow.update {
+                            it.copy(pendingEncryptedImport = pending.copy(errorMessage = "密码错误或备份包已损坏"))
+                        }
+                }
+            }.onFailure { err ->
+                controlsFlow.update {
+                    it.copy(pendingEncryptedImport = pending.copy(errorMessage = err.message ?: "密码错误或备份包已损坏"))
+                }
+            }
+        }
+    }
+
+    fun dismissEncryptedImport() {
+        controlsFlow.update { it.copy(pendingEncryptedImport = null) }
     }
 
     fun dismissImportPreview() {
@@ -921,12 +1038,26 @@ class MainScreenViewModel(
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    DataTransferService.applyImport(preview, merge = merge, repository = repository)
+                    DataTransferService.applyImport(
+                        preview = preview,
+                        merge = merge,
+                        repository = repository,
+                        uiPreferences = uiPreferences,
+                        syncPreferences = syncPreferences,
+                    )
                 }
             }
             result.onSuccess { res ->
+                if (res.appliedPreferences) {
+                    controlsFlow.update { it.copy(darkOverride = uiPreferences?.getDarkThemeOverride()) }
+                }
                 val modeLabel = if (merge) "按 ID 合并完成" else "覆盖导入完成"
-                showToast("$modeLabel（变更 ${res.mergedUpdatedCount} 项，旧数据已自动备份）")
+                val extras = buildList {
+                    if (res.appliedPreferences) add("偏好")
+                    if (res.appliedCloudSync) add("云备份配置")
+                }
+                val extraNote = if (extras.isNotEmpty()) "，并已恢复${extras.joinToString("与")}" else ""
+                showToast("$modeLabel$extraNote（变更 ${res.mergedUpdatedCount} 项，旧数据已自动备份）")
             }.onFailure { err ->
                 showToast("导入失败：${err.message ?: err.javaClass.simpleName}")
             }
@@ -971,6 +1102,7 @@ class MainScreenViewModel(
             exactAlarmAllowed = controls.exactAlarmAllowed,
             batteryOptimizationIgnored = controls.batteryOptimizationIgnored,
             pendingImportPreview = controls.pendingImportPreview,
+            pendingEncryptedImport = controls.pendingEncryptedImport,
         )
     }
 
@@ -1296,6 +1428,7 @@ class MainScreenViewModel(
             alarmScheduler: ReminderAlarmScheduler? = null,
             uiPreferences: UiPreferencesStore? = null,
             focusController: FocusController? = null,
+            syncPreferences: SyncPreferencesStore? = null,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -1306,6 +1439,7 @@ class MainScreenViewModel(
                         alarmScheduler = alarmScheduler,
                         uiPreferences = uiPreferences,
                         focusController = focusController,
+                        syncPreferences = syncPreferences,
                     ) as T
                 }
             }

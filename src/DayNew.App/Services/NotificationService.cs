@@ -26,6 +26,8 @@ public sealed class NotificationService : IDisposable
     private readonly Action _onOpenWindow;
     private readonly Action<string> _onCompleteTask;
     private readonly Action<int>? _onExtendFocus;
+    private readonly Action? _onEndLongFocus;
+    private readonly Action? _onContinueLongFocus;
 
     private readonly DispatcherTimer _timer;
     private readonly HashSet<string> _firedKeys = new();
@@ -41,7 +43,9 @@ public sealed class NotificationService : IDisposable
         Action onOpenWindow,
         Action<string> onCompleteTask,
         Action<int>? onExtendFocus = null,
-        Func<IReadOnlyList<GoalVM>>? getGoals = null)
+        Func<IReadOnlyList<GoalVM>>? getGoals = null,
+        Action? onEndLongFocus = null,
+        Action? onContinueLongFocus = null)
     {
         _settings = settings;
         _getSchedules = getSchedules;
@@ -49,6 +53,8 @@ public sealed class NotificationService : IDisposable
         _onOpenWindow = onOpenWindow;
         _onCompleteTask = onCompleteTask;
         _onExtendFocus = onExtendFocus;
+        _onEndLongFocus = onEndLongFocus;
+        _onContinueLongFocus = onContinueLongFocus;
 
         ToastNotificationManagerCompat.OnActivated += OnToastActivated;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -186,6 +192,55 @@ public sealed class NotificationService : IDisposable
         {
             // 通知中心异常或系统关闭通知时静默降级
         }
+    }
+
+    public void ShowLongFocusAlert(string title, int hours)
+    {
+        if (_disposed || !_settings.NotifyEnabled) return;
+
+        try
+        {
+            var builder = new ToastContentBuilder()
+                .AddArgument("action", "open")
+                .AddText($"已连续专注 {hours} 小时 · {title}")
+                .AddText("专注时间已较长，请问还在继续专注吗？");
+
+            var iconPath = EnsureToastIconPath();
+            if (!string.IsNullOrEmpty(iconPath))
+                builder.AddAppLogoOverride(new Uri(iconPath), ToastGenericAppLogoCrop.Default);
+
+            builder.AddButton(new ToastButton()
+                .SetContent("还在专注")
+                .AddArgument("action", "focus_long_continue")
+                .SetBackgroundActivation());
+
+            builder.AddButton(new ToastButton()
+                .SetContent("结束")
+                .AddArgument("action", "focus_long_end")
+                .SetBackgroundActivation());
+
+            builder.Show(toast =>
+            {
+                toast.Tag = "focus-long-alert";
+                toast.Group = "daynew";
+            });
+        }
+        catch
+        {
+            // 通知中心异常或系统关闭通知时静默降级
+        }
+    }
+
+    public void ShowFocusRestReminder()
+    {
+        if (_disposed || !_settings.NotifyEnabled) return;
+
+        ShowToast(
+            title: "收到，仍在专注中",
+            body: "5 小时提醒计时已重新开始，记得适时起身活动、注意休息。",
+            tag: "focus-rest-tip",
+            taskId: null,
+            includeCompleteAction: false);
     }
 
     /// <summary>当日程时间或提醒配置改变时，清理该任务尚未过期的已触发记录；已完成则清理贪睡队列。</summary>
@@ -470,6 +525,18 @@ public sealed class NotificationService : IDisposable
             if (action == "complete" && args.TryGetValue("taskId", out var taskId) && !string.IsNullOrEmpty(taskId))
             {
                 Application.Current?.Dispatcher.BeginInvoke(() => _onCompleteTask(taskId));
+                return;
+            }
+
+            if (action == "focus_long_end" && _onEndLongFocus is not null)
+            {
+                Application.Current?.Dispatcher.BeginInvoke(_onEndLongFocus);
+                return;
+            }
+
+            if (action == "focus_long_continue" && _onContinueLongFocus is not null)
+            {
+                Application.Current?.Dispatcher.BeginInvoke(_onContinueLongFocus);
                 return;
             }
 

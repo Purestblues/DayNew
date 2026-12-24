@@ -28,6 +28,7 @@ public partial class FocusMiniWindow : Window
         InitializeComponent();
         DataContext = _focus;
         _focus.PropertyChanged += OnFocusPropertyChanged;
+        Services.ThemeService.ThemeChanged += OnThemeChanged;
         _collapseTimer.Tick += OnCollapseTimerTick;
 
         MouseEnter += OnWindowMouseEnter;
@@ -45,6 +46,7 @@ public partial class FocusMiniWindow : Window
             _collapseTimer.Stop();
             _collapseTimer.Tick -= OnCollapseTimerTick;
             _focus.PropertyChanged -= OnFocusPropertyChanged;
+            Services.ThemeService.ThemeChanged -= OnThemeChanged;
         };
     }
 
@@ -170,6 +172,12 @@ public partial class FocusMiniWindow : Window
 
         if (animate)
             Motion.AnimateOpacity(showTarget, 1.0, Motion.S, Motion.EaseOut);
+    }
+
+    private void OnThemeChanged(bool _)
+    {
+        if (Dispatcher.CheckAccess()) UpdateStatusBrushes();
+        else Dispatcher.BeginInvoke(UpdateStatusBrushes);
     }
 
     private void OnFocusPropertyChanged(object? sender, PropertyChangedEventArgs e)

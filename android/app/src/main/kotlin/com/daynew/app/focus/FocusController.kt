@@ -61,6 +61,7 @@ class FocusController(
                 serialized {
                     initialize()
                     reconcileExpiry()
+                    reconcileLongFocus()
                     tryAutoFollow()
                     if (session?.running == true) alarm.syncLiveNotification(session)
                     publish()
@@ -224,8 +225,32 @@ class FocusController(
                 // Early or stale delivery never expires a session using a wall-clock estimate.
                 if (!current.isOvertime(now)) alarmHint = alarm.schedule(current)
             }
+            FocusAction.LONG_FOCUS_ALERT -> {
+                if (!current.isLongFocusDue(now)) alarmHint = alarm.schedule(current)
+            }
+            FocusAction.CONFIRM_STILL_FOCUSING -> {
+                val next = current.confirmStillFocusing(now)
+                commit(next)
+                alarm.clearLongFocusNotification()
+                alarm.notifyRestReminder(next)
+                notice = "5 小时计时已重新开始，请注意适时休息"
+            }
+            FocusAction.END_LONG_FOCUS -> {
+                alarm.clearLongFocusNotification()
+                val task = current.task
+                if (task != null) {
+                    commit(null)
+                    val result = repository.completeFocusOccurrence(task.id, task.due, task.start)
+                    repository.flush()
+                    notice = result ?: "任务已完成、移除或期次已改变；未修改任务"
+                } else {
+                    commit(null)
+                    notice = "自由计时已结束"
+                }
+            }
         }
         reconcileExpiry()
+        reconcileLongFocus()
         tryAutoFollow()
         publish()
     }
@@ -238,6 +263,7 @@ class FocusController(
         initialize()
         validateTask()
         reconcileExpiry()
+        reconcileLongFocus()
         tryAutoFollow()
         session?.let { alarmHint = alarm.schedule(it) }
         alarm.syncLiveNotification(session)
@@ -259,10 +285,12 @@ class FocusController(
         initialized = true
         if (session == null) {
             alarm.clearNotification()
+            alarm.clearLongFocusNotification()
             alarm.clearLiveNotification()
         }
         validateTask()
         reconcileExpiry()
+        reconcileLongFocus()
         tryAutoFollow()
         session?.let {
             alarmHint = alarm.schedule(it)
@@ -329,10 +357,25 @@ class FocusController(
         }
     }
 
+    private fun reconcileLongFocus() {
+        val current = session ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (current.isLongFocusDue(now)) {
+            val alerted = current.markLongFocusAlerted(now)
+            commit(alerted)
+            if (!alarm.notifyLongFocus(alerted)) {
+                notice = "已连续专注超过 5 小时，请注意适时休息"
+            }
+        }
+    }
+
     private fun commit(next: FocusSession?) {
         runtime.save(next) // A failed write must not consume a session or complete its task.
         session?.let(alarm::cancel)
         alarm.clearNotification()
+        if (next == null || !next.longFocusAlerted) {
+            alarm.clearLongFocusNotification()
+        }
         session = next
         alarmHint = next?.let(alarm::schedule)
         alarm.syncLiveNotification(next)

@@ -49,59 +49,6 @@ public static class HlcClock
         }
     }
 
-    public static string Receive(string? remoteHlc, string? deviceId = null)
-    {
-        lock (SyncRoot)
-        {
-            var dev = NormalizeDeviceId(deviceId ?? _defaultDeviceId);
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var (hasRemote, rPhys, rCnt) = TryParse(remoteHlc);
-
-            if (!hasRemote)
-            {
-                if (now > _lastPhys)
-                {
-                    _lastPhys = now;
-                    _counter = 0;
-                }
-                else
-                {
-                    _counter++;
-                }
-
-                return Format(_lastPhys, _counter, dev);
-            }
-
-            var maxPhys = Math.Max(now, Math.Max(_lastPhys, rPhys));
-            if (maxPhys == _lastPhys && maxPhys == rPhys)
-            {
-                _counter = Math.Max(_counter, rCnt) + 1;
-            }
-            else if (maxPhys == _lastPhys)
-            {
-                _counter++;
-            }
-            else if (maxPhys == rPhys)
-            {
-                _lastPhys = maxPhys;
-                _counter = rCnt + 1;
-            }
-            else
-            {
-                _lastPhys = now;
-                _counter = 0;
-            }
-
-            if (_counter > 0xFFFF)
-            {
-                _lastPhys++;
-                _counter = 0;
-            }
-
-            return Format(_lastPhys, _counter, dev);
-        }
-    }
-
     /// <summary>仅在加载本地或远端状态时推进时钟上限，不生成新事件字符串。</summary>
     public static void Observe(string? hlc)
     {

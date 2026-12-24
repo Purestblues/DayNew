@@ -280,6 +280,52 @@ fun FocusScreen(
                         )
                     }
 
+                    if (session.longFocusAlerted) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = palette.warning.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, palette.warning),
+                            shadowElevation = 0.dp,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "已连续专注超过 5 小时，还在继续专注吗？",
+                                    color = palette.warning,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FocusGhostButton(
+                                        text = "还在专注",
+                                        enabled = true,
+                                        onClick = {
+                                            haptics.tap()
+                                            onAction(session.id, session.revision, FocusAction.CONFIRM_STILL_FOCUSING)
+                                        },
+                                    )
+                                    FocusPrimaryButton(
+                                        text = "结束",
+                                        onClick = {
+                                            if (state.isFreeMode) {
+                                                haptics.confirm()
+                                                onCompleteFreeToSchedule(session)
+                                            } else {
+                                                haptics.confirm()
+                                                onAction(session.id, session.revision, FocusAction.END_LONG_FOCUS)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (session.rebootPaused) {
                         Text(
                             text = "设备已重启或无法确认启动标识，已暂停。仅保留上次操作时保存的累计时长，可点击「继续」。",

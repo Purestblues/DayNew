@@ -8,7 +8,6 @@
     <!-- ============ 动效常量（nord-frost-ui：<=225ms，无回弹） ============ -->
     <Duration x:Key="DurXs">0:0:0.09</Duration>
     <Duration x:Key="DurS">0:0:0.15</Duration>
-    <Duration x:Key="DurM">0:0:0.225</Duration>
     <CubicEase x:Key="EaseOut" EasingMode="EaseOut"/>
     <CubicEase x:Key="EaseIn" EasingMode="EaseIn"/>
 
@@ -360,29 +359,6 @@
         <Setter Property="AllowDrop" Value="True"/>
     </Style>
 
-    <!-- ============ 快速录入框 ============ -->
-    <Style x:Key="QuickInput" TargetType="TextBox">
-        <Setter Property="FontFamily" Value="{StaticResource AppFont}"/>
-        <Setter Property="FontSize" Value="13.5"/>
-        <Setter Property="FontWeight" Value="Medium"/>
-        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-        <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
-        <Setter Property="SelectionBrush" Value="{DynamicResource AccentTint}"/>
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="Padding" Value="0"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="TextBox">
-                    <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"
-                                  Focusable="False" HorizontalScrollBarVisibility="Hidden"
-                                  VerticalScrollBarVisibility="Hidden"/>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
     <Style x:Key="SubtleInput" TargetType="TextBox">
         <Setter Property="FontFamily" Value="{StaticResource AppFont}"/>
         <Setter Property="FontSize" Value="13"/>
@@ -398,7 +374,9 @@
                         <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                 CornerRadius="6" Padding="7,4">
-                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
+                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                          VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
+                                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"/>
                         </Border>
                         <Border x:Name="focusRing" CornerRadius="6"
                                 BorderBrush="{DynamicResource Accent}" BorderThickness="1"
@@ -444,7 +422,9 @@
                         <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                 CornerRadius="6" Padding="7,4">
-                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
+                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                          VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
+                                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"/>
                         </Border>
                         <Border x:Name="focusRing" CornerRadius="6"
                                 BorderBrush="{DynamicResource Accent}" BorderThickness="1"

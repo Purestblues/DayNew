@@ -11,8 +11,8 @@ android {
     applicationId = "com.daynew.app"
     minSdk = 29
     targetSdk = 35
-    versionCode = 11
-    versionName = "1.3.1"
+    versionCode = 12
+    versionName = "1.4.0"
   }
 
   buildTypes {
@@ -82,11 +82,6 @@ dependencies {
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
   androidTestImplementation(libs.androidx.test.espresso.core)
-
-  // Navigation
-  implementation(libs.androidx.navigation3.ui)
-  implementation(libs.androidx.navigation3.runtime)
-  implementation(libs.androidx.lifecycle.viewmodel.navigation3)
 
   // WorkManager & Glance AppWidget (A2)
   implementation(libs.androidx.work.runtime.ktx)

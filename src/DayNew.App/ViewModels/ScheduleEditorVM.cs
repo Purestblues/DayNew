@@ -352,6 +352,7 @@ public sealed class ScheduleEditorVM : ObservableObject
     private string _dueTimeText = "18:00";
     private string _startText = "09:00";
     private string _endText = "09:30";
+    private IReadOnlyList<FocusDaySegment> _pendingSplitSegments = Array.Empty<FocusDaySegment>();
     private string _hintText = "";
     private string _errorText = "";
     private string _newTagText = "";
@@ -410,12 +411,30 @@ public sealed class ScheduleEditorVM : ObservableObject
         set => Set(ref _isImportant, value);
     }
 
+    public IReadOnlyList<FocusDaySegment> PendingSplitSegments => _pendingSplitSegments;
+
+    public bool IsCrossDaySplit => _pendingSplitSegments.Count > 1;
+
+    public string CrossDaySplitHint => _pendingSplitSegments.Count > 1
+        ? $"跨日专注：保存时将自动拆分为 {_pendingSplitSegments.Count} 段（{string.Join("、", _pendingSplitSegments.Select(s => s.RangeLabel))}）"
+        : "";
+
+    private void ClearPendingSplitSegments()
+    {
+        if (_pendingSplitSegments.Count == 0) return;
+        _pendingSplitSegments = Array.Empty<FocusDaySegment>();
+        OnPropertyChanged(nameof(PendingSplitSegments));
+        OnPropertyChanged(nameof(IsCrossDaySplit));
+        OnPropertyChanged(nameof(CrossDaySplitHint));
+    }
+
     public bool HasDue
     {
         get => _hasDue;
         set
         {
             if (!Set(ref _hasDue, value)) return;
+            ClearPendingSplitSegments();
             if (!value)
             {
                 if (_hasDueTime)
@@ -464,6 +483,7 @@ public sealed class ScheduleEditorVM : ObservableObject
         set
         {
             if (!Set(ref _hasTime, value)) return;
+            ClearPendingSplitSegments();
             if (value && !_hasDue)
             {
                 _hasDue = true;
@@ -489,6 +509,7 @@ public sealed class ScheduleEditorVM : ObservableObject
         private set
         {
             if (!Set(ref _date, value)) return;
+            ClearPendingSplitSegments();
             OnPropertyChanged(nameof(DateText));
             _owner.RefreshEditorHint();
         }
@@ -505,13 +526,23 @@ public sealed class ScheduleEditorVM : ObservableObject
     public string StartText
     {
         get => _startText;
-        set { if (Set(ref _startText, value)) _owner.RefreshEditorHint(); }
+        set
+        {
+            if (!Set(ref _startText, value)) return;
+            ClearPendingSplitSegments();
+            _owner.RefreshEditorHint();
+        }
     }
 
     public string EndText
     {
         get => _endText;
-        set { if (Set(ref _endText, value)) _owner.RefreshEditorHint(); }
+        set
+        {
+            if (!Set(ref _endText, value)) return;
+            ClearPendingSplitSegments();
+            _owner.RefreshEditorHint();
+        }
     }
 
     /// <summary>「和谁撞了、会挪到几点」——边打字边算，不用等保存才发现。</summary>
@@ -616,8 +647,11 @@ public sealed class ScheduleEditorVM : ObservableObject
         _owner.RefreshEditorHint();
     }
 
-    public void OpenFromFreeFocus(string title, DateTime date, int startMinutes, int endMinutes)
+    public void OpenFromFreeFocus(string title, DateTime startedAt, DateTime endedAt)
     {
+        var segments = FocusSpanSplitter.Split(startedAt, endedAt);
+        var first = segments[0];
+
         ResetCommonNew();
         _markDoneOnSave = true;
         _status = 1;
@@ -627,12 +661,16 @@ public sealed class ScheduleEditorVM : ObservableObject
         _hasDueTime = false;
         _dueTimeText = "18:00";
         _hasTime = true;
-        _date = date.Date;
-        _startText = Clock(startMinutes);
-        _endText = Clock(Math.Max(startMinutes + 1, endMinutes));
+        _date = first.Date;
+        _startText = first.StartText;
+        _endText = first.EndText;
+        _pendingSplitSegments = segments.Count > 1 ? segments : Array.Empty<FocusDaySegment>();
 
         BuildPicks(Array.Empty<TagVM>(), Array.Empty<PersonVM>(), Array.Empty<LocationVM>(), Array.Empty<GoalBindingVM>());
         RaiseAll();
+        OnPropertyChanged(nameof(PendingSplitSegments));
+        OnPropertyChanged(nameof(IsCrossDaySplit));
+        OnPropertyChanged(nameof(CrossDaySplitHint));
         _owner.RefreshEditorHint();
     }
 
@@ -647,6 +685,7 @@ public sealed class ScheduleEditorVM : ObservableObject
         _repeat = NoRepeat;
         _isUrgent = false;
         _isImportant = false;
+        _pendingSplitSegments = Array.Empty<FocusDaySegment>();
         _newTagText = "";
         _newPersonText = "";
         _newLocationText = "";
@@ -658,6 +697,7 @@ public sealed class ScheduleEditorVM : ObservableObject
     {
         Task = task;
         _markDoneOnSave = false;
+        _pendingSplitSegments = Array.Empty<FocusDaySegment>();
         _status = task.Failed ? 2 : (task.Done ? 1 : 0);
         _title = task.Title;
         _note = task.Note;

@@ -2612,6 +2612,30 @@
                                             Foreground="{DynamicResource TextTertiary}"
                                             Click="FocusStop_Click"/>
                                 </WrapPanel>
+
+                                <!-- 超长专注 5 小时关怀提醒横幅 -->
+                                <Border Background="{DynamicResource WarningTint}"
+                                        BorderBrush="{DynamicResource Warning}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,9" Margin="0,12,0,0"
+                                        Visibility="{Binding Focus.IsLongFocusPromptVisible, Converter={StaticResource BoolToVisible}}">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                            <Button Style="{StaticResource GhostButton}" Padding="10,5" Margin="0,0,6,0"
+                                                    Background="{DynamicResource Surface2}"
+                                                    Content="还在专注" FontSize="12" FontWeight="SemiBold"
+                                                    Click="FocusLongContinue_Click"
+                                                    AutomationProperties.AutomationId="FocusLongContinueButton"/>
+                                            <Button Style="{StaticResource PrimaryButton}" Padding="10,5"
+                                                    Content="结束" FontSize="12"
+                                                    Click="FocusLongEnd_Click"
+                                                    AutomationProperties.AutomationId="FocusLongEndButton"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Focus.LongFocusPromptText}"
+                                                   FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Warning}"
+                                                   VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    </DockPanel>
+                                </Border>
                             </StackPanel>
 
                             <!-- 空闲状态：自由专注入口 -->
@@ -2961,6 +2985,12 @@
                                 </Grid>
                             </Grid>
 
+                            <!-- 跨日拆分提示 -->
+                            <TextBlock Text="{Binding Editor.CrossDaySplitHint}" Margin="58,6,0,0"
+                                       FontSize="12" FontWeight="Medium" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Accent}"
+                                       Visibility="{Binding Editor.IsCrossDaySplit, Converter={StaticResource BoolToVisible}}"/>
+
                             <!-- 冲突提示：边打字边算 -->
                             <TextBlock Text="{Binding Editor.HintText}" Margin="58,6,0,0"
                                        FontSize="12" FontWeight="Medium" TextWrapping="Wrap"
@@ -3252,9 +3282,12 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="备注" Style="{StaticResource EditorLabel}"/>
-                                <TextBox Grid.Column="1" Style="{StaticResource SubtleInput}"
+                                <TextBox x:Name="EditorNoteBox" Grid.Column="1" Style="{StaticResource SubtleInput}"
+                                         AutomationProperties.Name="备注"
+                                         AutomationProperties.AutomationId="EditorNoteBox"
                                          AcceptsReturn="True" TextWrapping="Wrap"
-                                         MinHeight="62" MaxHeight="120"
+                                         MinHeight="78" MaxHeight="240"
+                                         HorizontalScrollBarVisibility="Disabled"
                                          VerticalScrollBarVisibility="Auto"
                                          VerticalContentAlignment="Top"
                                          Text="{Binding Editor.Note, UpdateSourceTrigger=PropertyChanged}"/>
@@ -3385,6 +3418,39 @@
                                   Padding="20,4,20,18">
                         <StackPanel>
                             <StackPanel Visibility="{Binding IsSettingsTabGeneral, Converter={StaticResource BoolToVisible}}">
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                                    Padding="14,12" Margin="0,0,0,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="外观主题" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="跟随 Windows 深浅色实时同步，或手动固定外观"
+                                                   Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ToggleButton Style="{StaticResource SegmentButton}" Content="跟随系统" Tag="system"
+                                                      AutomationProperties.Name="跟随系统"
+                                                      AutomationProperties.AutomationId="ThemeModeSystem"
+                                                      IsChecked="{Binding IsThemeSystem, Mode=OneWay}"
+                                                      Click="ThemeMode_Click"/>
+                                        <ToggleButton Style="{StaticResource SegmentButton}" Content="浅色" Tag="light"
+                                                      AutomationProperties.Name="浅色"
+                                                      AutomationProperties.AutomationId="ThemeModeLight"
+                                                      IsChecked="{Binding IsThemeLight, Mode=OneWay}"
+                                                      Click="ThemeMode_Click"/>
+                                        <ToggleButton Style="{StaticResource SegmentButton}" Content="深色" Tag="dark"
+                                                      AutomationProperties.Name="深色"
+                                                      AutomationProperties.AutomationId="ThemeModeDark"
+                                                      IsChecked="{Binding IsThemeDark, Mode=OneWay}"
+                                                      Click="ThemeMode_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
                             <Border Background="{DynamicResource Surface3}" CornerRadius="8"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
@@ -5474,51 +5540,165 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- 加密备份包解锁区 -->
                         <Border Background="{DynamicResource Surface3}" CornerRadius="8"
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                                Padding="14,12" Margin="0,0,0,10">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
-                                    <TextBlock Text="按 ID 合并" FontSize="13.5" FontWeight="SemiBold"/>
-                                    <TextBlock Text="保留两边独有条目，相同 ID 以导入文件为准；完成记录去重合并"
-                                               Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
-                                </StackPanel>
-                                <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Content="合并导入"
-                                        Padding="14,6" VerticalAlignment="Center"
-                                        AutomationProperties.Name="合并导入"
-                                        AutomationProperties.AutomationId="ImportMergeButton"
-                                        Click="ImportConfirmMerge_Click"/>
-                            </Grid>
+                                Padding="14,12"
+                                Visibility="{Binding PendingImportRequiresPassword, Converter={StaticResource BoolToVisible}}">
+                            <StackPanel>
+                                <TextBlock Text="解密密码" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <PasswordBox x:Name="ImportPasswordBox" Style="{StaticResource SubtlePasswordBox}"
+                                             Background="{DynamicResource Surface2}" Height="32"
+                                             AutomationProperties.Name="解密密码"
+                                             AutomationProperties.AutomationId="ImportPasswordBox"
+                                             KeyDown="ImportPasswordBox_KeyDown"/>
+                                <TextBlock Text="{Binding PendingImportUnlockError}"
+                                           Foreground="{DynamicResource Danger}"
+                                           FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"
+                                           Visibility="{Binding PendingImportUnlockError, Converter={StaticResource EmptyToCollapsed}}"/>
+                                <Button Style="{StaticResource PrimaryButton}" Content="解锁预览"
+                                        Padding="14,6" Margin="0,10,0,0" HorizontalAlignment="Right"
+                                        AutomationProperties.Name="解锁预览"
+                                        AutomationProperties.AutomationId="ImportUnlockButton"
+                                        Click="ImportUnlock_Click"/>
+                            </StackPanel>
                         </Border>
 
-                        <Border Background="{DynamicResource Surface3}" CornerRadius="8"
-                                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                                Padding="14,12">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
-                                    <TextBlock Text="覆盖当前数据" FontSize="13.5" FontWeight="SemiBold"/>
-                                    <TextBlock Text="用导入文件完全替换当前日程、目标、标签、预设与完成记录"
-                                               Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
-                                </StackPanel>
-                                <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="覆盖导入"
-                                        Background="{DynamicResource Surface2}"
-                                        Foreground="{DynamicResource Danger}"
-                                        Padding="14,6" VerticalAlignment="Center"
-                                        AutomationProperties.Name="覆盖导入"
-                                        AutomationProperties.AutomationId="ImportOverwriteButton"
-                                        Click="ImportConfirmOverwrite_Click"/>
-                            </Grid>
-                        </Border>
+                        <StackPanel Visibility="{Binding PendingImportReadyToApply, Converter={StaticResource BoolToVisible}}">
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                                    Padding="14,12" Margin="0,0,0,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="按 ID 合并" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="保留两边独有条目，相同 ID 以导入文件为准；完成记录去重合并"
+                                                   Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Content="合并导入"
+                                            Padding="14,6" VerticalAlignment="Center"
+                                            AutomationProperties.Name="合并导入"
+                                            AutomationProperties.AutomationId="ImportMergeButton"
+                                            Click="ImportConfirmMerge_Click"/>
+                                </Grid>
+                            </Border>
+
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                                    Padding="14,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="覆盖当前数据" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="用导入文件完全替换当前日程、目标、标签、预设与完成记录"
+                                                   Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="覆盖导入"
+                                            Background="{DynamicResource Surface2}"
+                                            Foreground="{DynamicResource Danger}"
+                                            Padding="14,6" VerticalAlignment="Center"
+                                            AutomationProperties.Name="覆盖导入"
+                                            AutomationProperties.AutomationId="ImportOverwriteButton"
+                                            Click="ImportConfirmOverwrite_Click"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
                     </StackPanel>
                 </DockPanel>
+        </ControlTemplate>
+
+        <ControlTemplate x:Key="ExportDialogBodyTemplate" TargetType="ContentControl">
+            <DockPanel>
+                <Grid DockPanel.Dock="Top" Margin="20,16,14,10">
+                    <TextBlock Text="导出全部数据" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
+                            FontFamily="{StaticResource IconFont}" FontSize="11"
+                            HorizontalAlignment="Right" ToolTip="关闭（Esc）"
+                            AutomationProperties.Name="关闭"
+                            AutomationProperties.AutomationId="ExportDialogCloseButton"
+                            Click="ExportDialogCancel_Click"/>
+                </Grid>
+
+                <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource BorderSubtle}"
+                        BorderThickness="0,1,0,0" Padding="20,10,16,12">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Style="{StaticResource GhostButton}" Content="取消"
+                                Padding="14,5" Margin="0,0,8,0"
+                                AutomationProperties.Name="取消"
+                                AutomationProperties.AutomationId="ExportDialogCancelButton"
+                                Click="ExportDialogCancel_Click"/>
+                        <Button x:Name="ExportConfirmButton" Style="{StaticResource PrimaryButton}"
+                                Content="选择保存位置并导出" Padding="14,5"
+                                AutomationProperties.Name="选择保存位置并导出"
+                                AutomationProperties.AutomationId="ExportConfirmButton"
+                                Click="ExportDialogConfirm_Click"/>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Margin="20,4,20,18">
+                    <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                            Padding="14,12" Margin="0,0,0,10">
+                        <TextBlock Text="导出包（v2 .daynew.zip）默认包含全部日程、目标、标签、人物、地点、预设、完成记录及通用偏好，双端互通；不包含 MCP Token、窗口位置与本机设备 ID。"
+                                   Style="{StaticResource Caption}" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                            Padding="14,12" Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="包含云备份相关数据" FontSize="13.5" FontWeight="SemiBold"/>
+                                <TextBlock Text="包含 WebDAV / S3 配置、账号与密码/密钥；勾选后必须设置密码并整包加密（AES-256-GCM）"
+                                           Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <ToggleButton Grid.Column="1" Style="{StaticResource SwitchToggle}" VerticalAlignment="Center"
+                                          IsChecked="{Binding ExportIncludeCloudSync, Mode=TwoWay}"
+                                          AutomationProperties.Name="包含云备份相关数据"
+                                          AutomationProperties.AutomationId="ExportIncludeCloudSyncToggle"
+                                          Click="ExportIncludeCloudSync_Click"/>
+                        </Grid>
+                    </Border>
+
+                    <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                            Padding="14,12"
+                            Visibility="{Binding ExportIncludeCloudSync, Converter={StaticResource BoolToVisible}}">
+                        <StackPanel>
+                            <TextBlock Text="设置导出密码（至少 8 位）" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <PasswordBox x:Name="ExportPasswordBox" Style="{StaticResource SubtlePasswordBox}"
+                                         Background="{DynamicResource Surface2}" Height="32"
+                                         AutomationProperties.Name="导出密码"
+                                         AutomationProperties.AutomationId="ExportPasswordBox"
+                                         PasswordChanged="ExportPassword_Changed"/>
+                            <TextBlock Text="确认密码" FontSize="12.5" FontWeight="Medium"
+                                       Foreground="{DynamicResource TextSecondary}" Margin="0,10,0,6"/>
+                            <PasswordBox x:Name="ExportPasswordConfirmBox" Style="{StaticResource SubtlePasswordBox}"
+                                         Background="{DynamicResource Surface2}" Height="32"
+                                         AutomationProperties.Name="确认导出密码"
+                                         AutomationProperties.AutomationId="ExportPasswordConfirmBox"
+                                         PasswordChanged="ExportPassword_Changed"/>
+                            <TextBlock Text="密码不会保存在本机或导出包中，忘记后无法解密恢复。"
+                                       Style="{StaticResource Caption}" Foreground="{DynamicResource Warning}"
+                                       Margin="0,8,0,0" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding ExportPasswordError}"
+                                       Foreground="{DynamicResource Danger}"
+                                       FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Visibility="{Binding ExportPasswordError, Converter={StaticResource EmptyToCollapsed}}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </DockPanel>
         </ControlTemplate>
     </Window.Resources>
 
@@ -6119,28 +6299,6 @@
                         </Grid.RenderTransform>
                         <ContentControl x:Name="OverduePageHost" IsTabStop="False" Template="{x:Null}"/>
                     </Grid>
-
-                    <!-- 还没做的页 -->
-                    <Grid x:Name="PagePlaceholder"
-                          Visibility="{Binding IsPlaceholder, Converter={StaticResource BoolToVisible}}">
-                        <Grid.RenderTransform>
-                            <TranslateTransform/>
-                        </Grid.RenderTransform>
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="430">
-                            <TextBlock Text="待做" Style="{StaticResource Eyebrow}"
-                                       Foreground="{DynamicResource TextDisabled}"/>
-                            <TextBlock Text="{Binding CurrentTitle}" FontSize="19" FontWeight="SemiBold"
-                                       Margin="0,8,0,0"/>
-                            <TextBlock Text="{Binding CurrentBlurb}" TextWrapping="Wrap" LineHeight="21"
-                                       FontSize="13" FontWeight="Medium" Margin="0,12,0,0"
-                                       Foreground="{DynamicResource TextSecondary}"/>
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="6"
-                                    Padding="10,5" HorizontalAlignment="Left" Margin="0,20,0,0">
-                                <TextBlock Text="先把结构定下来，功能随后补" FontSize="12" FontWeight="Medium"
-                                           Foreground="{DynamicResource TextTertiary}"/>
-                            </Border>
-                        </StackPanel>
-                    </Grid>
                 </Grid>
 
                 <!-- 状态栏 -->
@@ -6297,6 +6455,26 @@
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
                         CornerRadius="12" Padding="16,14">
                     <ContentControl x:Name="DeadlinePickerBodyHost" IsTabStop="False" Template="{x:Null}"/>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ================= 导出选项浮层（置于设置浮层之上） ================= -->
+        <Grid x:Name="ExportDialogLayer" Grid.RowSpan="2" Visibility="Collapsed">
+            <Border x:Name="ExportDialogScrim" Background="{DynamicResource Scrim}" Opacity="0"
+                    MouseLeftButtonDown="ExportDialogScrim_Click"/>
+            <Grid x:Name="ExportDialogDialog" Width="468"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                    </Border.Effect>
+                </Border>
+                <Border Background="{DynamicResource Surface4}"
+                        BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                        CornerRadius="12" ClipToBounds="True">
+                    <ContentControl x:Name="ExportDialogBodyHost" IsTabStop="False" Template="{x:Null}"/>
                 </Border>
             </Grid>
         </Grid>

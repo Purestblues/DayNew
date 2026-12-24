@@ -104,11 +104,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation3.runtime.NavKey
 import com.daynew.app.DayNewApplication
 import com.daynew.app.alarm.ReminderNotificationHelper
-import com.daynew.app.data.DayNewRepository
+import com.daynew.app.data.BackupExportOptions
 import com.daynew.app.data.GoalDraft
 import com.daynew.app.data.LaneKind
 import com.daynew.app.data.LocationDraft
@@ -140,39 +138,12 @@ import com.daynew.app.ui.theme.nordPressScale
 import com.daynew.app.ui.theme.rememberDayNewHaptics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
-
-@Composable
-fun MainScreen(
-    onItemClick: (NavKey) -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val app = context.applicationContext as? DayNewApplication
-    val vm: MainScreenViewModel = if (app != null) {
-        viewModel(
-            factory = MainScreenViewModel.factory(
-                repository = app.repository,
-                syncCoordinator = app.syncCoordinator,
-                alarmScheduler = app.alarmScheduler,
-                uiPreferences = app.uiPreferences,
-                focusController = app.focusController,
-            ),
-        )
-    } else {
-        val repository = remember(context) {
-            DayNewRepository(File(context.filesDir, "daynew"))
-        }
-        viewModel(factory = MainScreenViewModel.factory(repository))
-    }
-    DayNewAppScreen(viewModel = vm, modifier = modifier)
-}
 
 @Composable
 fun DayNewAppScreen(
@@ -254,6 +225,7 @@ fun DayNewAppScreen(
             onSaveLocationEditor = viewModel::saveLocationEditor,
             onDeleteLocationEditor = viewModel::deleteEditingLocation,
             onToggleTheme = { viewModel.toggleTheme(isDark) },
+            onSelectThemeMode = viewModel::setThemeOverride,
             onConsumeToast = viewModel::consumeToast,
             onSelectSyncProvider = viewModel::setSyncProvider,
             onTestWebDav = viewModel::testWebDavConnection,
@@ -265,6 +237,8 @@ fun DayNewAppScreen(
             onRefreshPermissions = viewModel::refreshPermissionsState,
             onExportData = viewModel::exportDataToStream,
             onInspectImport = viewModel::inspectImportFromStream,
+            onUnlockEncryptedImport = viewModel::unlockPendingEncryptedImport,
+            onDismissEncryptedImport = viewModel::dismissEncryptedImport,
             onConfirmImport = viewModel::confirmImport,
             onDismissImportPreview = viewModel::dismissImportPreview,
             onShowToast = viewModel::showToastMessage,
@@ -364,6 +338,7 @@ internal fun MainScreenContent(
     onSaveLocationEditor: () -> Unit = {},
     onDeleteLocationEditor: () -> Unit = {},
     onToggleTheme: () -> Unit,
+    onSelectThemeMode: (Boolean?) -> Unit = {},
     onConsumeToast: (Long) -> Unit,
     onSelectSyncProvider: (String) -> Unit = {},
     onTestWebDav: (String, String, String) -> Unit = { _, _, _ -> },
@@ -373,8 +348,10 @@ internal fun MainScreenContent(
     onToggleAutoSync: (Boolean) -> Unit = {},
     onSyncNow: () -> Unit = {},
     onRefreshPermissions: () -> Unit = {},
-    onExportData: ((() -> OutputStream?) -> Unit) = {},
+    onExportData: ((() -> OutputStream?, BackupExportOptions) -> Unit) = { _, _ -> },
     onInspectImport: ((String, () -> InputStream?) -> Unit) = { _, _ -> },
+    onUnlockEncryptedImport: (String) -> Unit = {},
+    onDismissEncryptedImport: () -> Unit = {},
     onConfirmImport: (Boolean) -> Unit = {},
     onDismissImportPreview: () -> Unit = {},
     onShowToast: (String) -> Unit = {},
@@ -707,6 +684,7 @@ internal fun MainScreenContent(
                                 uiState = uiState,
                                 isDarkTheme = isDarkTheme,
                                 onToggleTheme = onToggleTheme,
+                                onSelectThemeMode = onSelectThemeMode,
                                 onSelectSyncProvider = onSelectSyncProvider,
                                 onTestWebDav = onTestWebDav,
                                 onSaveWebDav = onSaveWebDav,
@@ -1244,6 +1222,80 @@ internal fun MainScreenContent(
         )
     }
 
+    uiState.pendingEncryptedImport?.let { pending ->
+        var unlockPassword by remember(pending.fileName, pending.manifest.exportedAt) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = {
+                unlockPassword = ""
+                onDismissEncryptedImport()
+            },
+            containerColor = palette.surface4,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            shape = RoundedCornerShape(12.dp),
+            title = {
+                Text(
+                    text = "解锁加密备份包",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "文件：${pending.fileName}（来自 ${pending.manifest.platform} · v${pending.manifest.schemaVersion}）",
+                        color = palette.textPrimary,
+                        fontSize = 12.5.sp,
+                    )
+                    Text(
+                        text = "该备份包包含加密数据（含云备份配置），请输入导出时设置的密码。",
+                        fontSize = 12.sp,
+                    )
+                    OutlinedTextField(
+                        value = unlockPassword,
+                        onValueChange = { unlockPassword = it },
+                        label = { Text("解密密码") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    pending.errorMessage?.let { err ->
+                        Text(
+                            text = err,
+                            color = palette.danger,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        unlockPassword = ""
+                        onDismissEncryptedImport()
+                    },
+                ) {
+                    Text("取消", color = palette.textSecondary)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        haptics.tap()
+                        onUnlockEncryptedImport(unlockPassword)
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent,
+                    ),
+                ) {
+                    Text("解锁预览", fontWeight = FontWeight.SemiBold)
+                }
+            },
+        )
+    }
+
     uiState.pendingImportPreview?.let { preview ->
         AlertDialog(
             onDismissRequest = onDismissImportPreview,
@@ -1267,9 +1319,21 @@ internal fun MainScreenContent(
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        text = "包含 ${preview.scheduleCount} 条日程 · ${preview.goalCount} 个目标 · ${preview.tagCount} 个标签 · ${preview.completionCount} 条完成记录",
+                        text = "包含 ${preview.scheduleCount} 条日程 · ${preview.goalCount} 个目标 · ${preview.tagCount} 个标签 · ${preview.personCount} 位人物 · ${preview.locationCount} 个地点 · ${preview.presetCount} 个预设 · ${preview.completionCount} 条完成记录",
                         style = TextStyle(fontSize = 12.5.sp, fontFeatureSettings = "tnum"),
                     )
+                    val extras = buildList {
+                        if (preview.hasPreferences) add("通用偏好")
+                        if (preview.hasCloudSync) add("云备份配置")
+                    }
+                    if (extras.isNotEmpty()) {
+                        Text(
+                            text = "附加恢复：${extras.joinToString("、")}（来源 ${preview.sourcePlatform} · v${preview.schemaVersion}）",
+                            color = palette.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                     Text(
                         text = "导入前会自动在本地 backups/ 备份现有全部数据。推荐「按 ID 合并」，可与多端改动平滑融合。",
                         fontSize = 12.sp,
@@ -1363,6 +1427,7 @@ private fun SettingsPage(
     uiState: DayNewUiState,
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    onSelectThemeMode: (Boolean?) -> Unit = {},
     onSelectSyncProvider: (String) -> Unit,
     onTestWebDav: (String, String, String) -> Unit,
     onSaveWebDav: (String, String, String, Boolean) -> Unit,
@@ -1371,7 +1436,7 @@ private fun SettingsPage(
     onToggleAutoSync: (Boolean) -> Unit,
     onSyncNow: () -> Unit,
     onRefreshPermissions: () -> Unit,
-    onExportData: ((() -> OutputStream?) -> Unit),
+    onExportData: ((() -> OutputStream?, BackupExportOptions) -> Unit),
     onInspectImport: ((String, () -> InputStream?) -> Unit),
     onShowToast: (String) -> Unit,
     updateState: UpdateUiState = UpdateUiState(),
@@ -1409,12 +1474,145 @@ private fun SettingsPage(
         onShowToast(if (hasNotificationPerm) "已授予通知权限" else "未授予通知权限，可在系统设置开启")
     }
 
+    var showExportDialog by remember { mutableStateOf(false) }
+    var pendingExportOptions by remember { mutableStateOf(BackupExportOptions()) }
+
     val exportDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri ->
+        val opts = pendingExportOptions
+        pendingExportOptions = BackupExportOptions()
         if (uri != null) {
-            onExportData { context.contentResolver.openOutputStream(uri) }
+            onExportData({ context.contentResolver.openOutputStream(uri) }, opts)
         }
+    }
+
+    if (showExportDialog) {
+        var includeCloudSync by remember { mutableStateOf(false) }
+        var exportPassword by remember { mutableStateOf("") }
+        var exportPasswordConfirm by remember { mutableStateOf("") }
+        val passwordError = when {
+            !includeCloudSync -> null
+            exportPassword.length < 8 -> "请设置至少 8 位加密密码"
+            exportPassword != exportPasswordConfirm -> "两次输入的密码不一致"
+            else -> null
+        }
+        AlertDialog(
+            onDismissRequest = {
+                exportPassword = ""
+                exportPasswordConfirm = ""
+                showExportDialog = false
+            },
+            containerColor = palette.surface4,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            shape = RoundedCornerShape(12.dp),
+            title = {
+                Text("导出全部数据", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "导出包（v2 .daynew.zip）默认包含全部业务数据与通用偏好，双端通用；不包含 MCP Token、窗口位置与本机设备 ID。",
+                        fontSize = 12.sp,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "包含云备份相关数据",
+                                color = palette.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "含 WebDAV / S3 账号与密码/密钥；勾选后强制加密",
+                                fontSize = 11.5.sp,
+                            )
+                        }
+                        Switch(
+                            checked = includeCloudSync,
+                            onCheckedChange = { checked ->
+                                includeCloudSync = checked
+                                if (!checked) {
+                                    exportPassword = ""
+                                    exportPasswordConfirm = ""
+                                }
+                            },
+                        )
+                    }
+                    if (includeCloudSync) {
+                        OutlinedTextField(
+                            value = exportPassword,
+                            onValueChange = { exportPassword = it },
+                            label = { Text("设置导出密码（≥8 位）") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = exportPasswordConfirm,
+                            onValueChange = { exportPasswordConfirm = it },
+                            label = { Text("确认密码") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "密码不会保存，忘记后无法解密恢复。",
+                            color = palette.warning,
+                            fontSize = 11.5.sp,
+                        )
+                        passwordError?.let { err ->
+                            Text(text = err, color = palette.danger, fontSize = 12.sp)
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        exportPassword = ""
+                        exportPasswordConfirm = ""
+                        showExportDialog = false
+                    },
+                ) {
+                    Text("取消", color = palette.textSecondary)
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = passwordError == null,
+                    onClick = {
+                        haptics.confirm()
+                        pendingExportOptions = BackupExportOptions(
+                            includeCloudSync = includeCloudSync,
+                            password = if (includeCloudSync) exportPassword else null,
+                        )
+                        exportPassword = ""
+                        exportPasswordConfirm = ""
+                        showExportDialog = false
+                        val stamp = LocalDate.now()
+                        exportDocLauncher.launch("daynew-$stamp.daynew.zip")
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent,
+                    ),
+                ) {
+                    Text("选择位置并导出", fontWeight = FontWeight.SemiBold)
+                }
+            },
+        )
     }
 
     val importDocLauncher = rememberLauncherForActivityResult(
@@ -1440,35 +1638,58 @@ private fun SettingsPage(
                 shadowElevation = 0.dp,
                 border = BorderStroke(1.dp, palette.borderSubtle),
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "深色外观（Nord Polar Night）",
+                            text = "外观主题",
                             color = palette.textPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "关闭跟随浅色 Snow Storm，点击可即时校验双套令牌",
+                            text = "跟随系统深浅色实时同步，或手动固定外观",
                             color = palette.textSecondary,
                             fontSize = 12.sp,
                         )
                     }
-                    Switch(
-                        checked = isDarkTheme,
-                        onCheckedChange = { onToggleTheme() },
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val options = listOf<Pair<Boolean?, String>>(
+                            null to "跟随系统",
+                            false to "浅色",
+                            true to "深色",
+                        )
+                        options.forEach { (modeValue, label) ->
+                            val selected = uiState.isDarkThemeOverride == modeValue
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSelectThemeMode(modeValue) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) palette.accentTint else palette.surface3,
+                                border = BorderStroke(1.dp, if (selected) palette.accent else palette.borderSubtle),
+                                shadowElevation = 0.dp,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) palette.accent else palette.textSecondary,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1923,8 +2144,7 @@ private fun SettingsPage(
                         OutlinedButton(
                             onClick = {
                                 haptics.tap()
-                                val stamp = LocalDate.now()
-                                exportDocLauncher.launch("daynew-$stamp.daynew.zip")
+                                showExportDialog = true
                             },
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),

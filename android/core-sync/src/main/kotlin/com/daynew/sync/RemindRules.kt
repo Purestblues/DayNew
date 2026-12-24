@@ -39,8 +39,6 @@ object RemindRules {
         return ""
     }
 
-    fun hasAny(remind: String?): Boolean = normalize(remind).isNotEmpty()
-
     fun hasNode(remind: String?, node: String): Boolean {
         val normalized = normalize(remind)
         if (normalized.isEmpty() || node.isBlank()) return false
@@ -89,31 +87,6 @@ object RemindRules {
             }
         }
         return if (parts.isEmpty()) "不提醒" else parts.joinToString(" · ")
-    }
-
-    fun formatTooltip(
-        remind: String?,
-        hasTime: Boolean = true,
-        hasDueTime: Boolean = false,
-    ): String {
-        if (!hasTime && !hasDueTime) return "未设具体时间，提醒不触发"
-
-        val isDeadlineOnly = !hasTime && hasDueTime
-        val normalized = normalize(remind)
-        if (normalized.isEmpty()) return "不提醒"
-
-        val parts = mutableListOf<String>()
-        for (node in normalized.split(',')) {
-            if (isDeadlineOnly && node == START) continue
-            parts += when (node) {
-                PRE15 -> "提前 15 分钟"
-                PRE5 -> "提前 5 分钟"
-                START -> "开始时"
-                END -> if (isDeadlineOnly) "截止时" else "结束时"
-                else -> node
-            }
-        }
-        return if (parts.isEmpty()) "不提醒" else "提醒：" + parts.joinToString(" · ")
     }
 
     fun getTriggers(

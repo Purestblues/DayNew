@@ -49,11 +49,27 @@ internal class FocusAlarm(private val context: Context) {
 
     /** Returns an honest scheduling hint, including runtime permission races. */
     fun schedule(session: FocusSession): String? {
-        val duration = session.durationMs ?: return null
-        if (!session.running || session.expiryNotified) return null
-        val deadline = session.anchorElapsedMs + (duration - session.accumulatedMs).coerceAtLeast(0)
-        val pending = actionIntent(session, FocusAction.EXPIRE)
+        if (!session.running) return null
         val manager = alarms ?: return "系统闹钟不可用；后台到期可能无法提醒"
+        var hint: String? = null
+
+        val duration = session.durationMs
+        if (duration != null && !session.expiryNotified) {
+            val deadline = session.anchorElapsedMs + (duration - session.accumulatedMs).coerceAtLeast(0)
+            hint = scheduleAlarm(manager, deadline, actionIntent(session, FocusAction.EXPIRE))
+        }
+
+        if (!session.longFocusAlerted) {
+            val remainingLong = (FocusSession.LONG_FOCUS_INTERVAL_MS - (session.accumulatedMs - session.longFocusAnchorMs)).coerceAtLeast(0L)
+            val longDeadline = session.anchorElapsedMs + remainingLong
+            val longHint = scheduleAlarm(manager, longDeadline, actionIntent(session, FocusAction.LONG_FOCUS_ALERT))
+            if (hint == null) hint = longHint
+        }
+
+        return hint
+    }
+
+    private fun scheduleAlarm(manager: AlarmManager, deadline: Long, pending: PendingIntent): String? {
         if (exactAllowed()) {
             try {
                 manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, deadline, pending)
@@ -73,13 +89,21 @@ internal class FocusAlarm(private val context: Context) {
     }
 
     fun cancel(session: FocusSession) {
-        val pending = actionIntent(session, FocusAction.EXPIRE)
-        runCatching { alarms?.cancel(pending) }
-        pending.cancel()
+        val expirePending = actionIntent(session, FocusAction.EXPIRE)
+        runCatching { alarms?.cancel(expirePending) }
+        expirePending.cancel()
+
+        val longPending = actionIntent(session, FocusAction.LONG_FOCUS_ALERT)
+        runCatching { alarms?.cancel(longPending) }
+        longPending.cancel()
     }
 
     fun clearNotification() {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_TAG, NOTIFICATION_ID)
+    }
+
+    fun clearLongFocusNotification() {
+        NotificationManagerCompat.from(context).cancel(LONG_FOCUS_NOTIFICATION_TAG, LONG_FOCUS_NOTIFICATION_ID)
     }
 
     fun clearLiveNotification() {
@@ -195,6 +219,62 @@ internal class FocusAlarm(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    fun notifyLongFocus(session: FocusSession): Boolean {
+        if (!notificationAllowed()) return false
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            data = identity(session, "long-open")
+            putExtra(EXTRA_OPEN_FOCUS, true)
+            putExtra(EXTRA_SESSION_ID, session.id)
+            putExtra(EXTRA_REVISION, session.revision)
+        }
+        val openPending = PendingIntent.getActivity(context, 0, openIntent, FLAGS)
+
+        val endPending = if (session.task == null) {
+            val endFreeIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                data = identity(session, "long-end-free")
+                putExtra(EXTRA_OPEN_FOCUS, true)
+                putExtra(EXTRA_END_FREE_FOCUS, true)
+                putExtra(EXTRA_SESSION_ID, session.id)
+                putExtra(EXTRA_REVISION, session.revision)
+            }
+            PendingIntent.getActivity(context, 0, endFreeIntent, FLAGS)
+        } else {
+            actionIntent(session, FocusAction.END_LONG_FOCUS)
+        }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("已连续专注 5 小时 · ${session.title}")
+            .setContentText("专注时间已较长，请问还在继续专注吗？")
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openPending)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .addAction(0, "还在专注", actionIntent(session, FocusAction.CONFIRM_STILL_FOCUSING))
+            .addAction(0, "结束", endPending)
+
+        return runCatching {
+            NotificationManagerCompat.from(context).notify(LONG_FOCUS_NOTIFICATION_TAG, LONG_FOCUS_NOTIFICATION_ID, builder.build())
+            true
+        }.getOrDefault(false)
+    }
+
+    fun notifyRestReminder(session: FocusSession) {
+        if (!notificationAllowed()) return
+        val builder = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("收到，仍在专注中 · ${session.title}")
+            .setContentText("5 小时提醒计时已重新开始，记得适时起身活动、注意休息。")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+        runCatching {
+            NotificationManagerCompat.from(context).notify(LONG_FOCUS_NOTIFICATION_TAG, LONG_FOCUS_NOTIFICATION_ID, builder.build())
+        }
+    }
+
     private fun actionIntent(session: FocusSession, command: FocusAction): PendingIntent = PendingIntent.getBroadcast(
         context, 0,
         Intent(context, FocusReceiver::class.java).apply {
@@ -213,6 +293,7 @@ internal class FocusAlarm(private val context: Context) {
 
     companion object {
         const val EXTRA_OPEN_FOCUS = "extra_open_focus"
+        const val EXTRA_END_FREE_FOCUS = "extra_end_free_focus"
         const val EXTRA_SESSION_ID = "focus_session_id"
         const val EXTRA_REVISION = "focus_revision"
         const val EXTRA_COMMAND = "focus_command"
@@ -223,6 +304,8 @@ internal class FocusAlarm(private val context: Context) {
         private const val NOTIFICATION_ID = 1
         private const val LIVE_NOTIFICATION_TAG = "focus_live"
         private const val LIVE_NOTIFICATION_ID = 2
+        private const val LONG_FOCUS_NOTIFICATION_TAG = "focus_long"
+        private const val LONG_FOCUS_NOTIFICATION_ID = 3
         private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     }
 }

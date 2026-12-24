@@ -78,9 +78,9 @@ public partial class App : Application
 
         try
         {
-            ThemeService.ApplyInitial();
-
             _vm = new MainViewModel(deferUiBuild: StartupSilent);
+            ThemeService.Initialize(_vm.Settings);
+            _vm.NotifyThemeModeChanged();
             LoadSavedWindowPlacement();
 
             _wakeupWindow = new Win32MessageWindow(ResolveWakeupTitle(), HandleWakeupMessage);
@@ -107,7 +107,17 @@ public partial class App : Application
                     if (_vm.CompleteTaskById(id)) _vm.FlushSave();
                 },
                 onExtendFocus: mins => _vm.Focus.ExtendMinutes(mins),
-                getGoals: () => _vm.Goals);
+                getGoals: () => _vm.Goals,
+                onEndLongFocus: () =>
+                {
+                    ShowMainWindow();
+                    _vm.Focus.CompleteCurrent();
+                },
+                onContinueLongFocus: () =>
+                {
+                    _vm.Focus.ConfirmStillFocusing();
+                    _notifications?.ShowFocusRestReminder();
+                });
 
             _vm.TaskTouched += _notifications.ResetTaskFires;
             _vm.SummaryChanged += _tray.UpdateTooltip;
@@ -120,10 +130,11 @@ public partial class App : Application
             _vm.Focus.SessionEnded += () => _tray?.UpdateFocusOverride(null);
             _vm.Focus.Ticked += () => _tray?.UpdateFocusOverride(_vm.Focus.TrayStatusText);
             _vm.Focus.CountdownFinished += (title, taskId) => _notifications?.ShowFocusFinishedNotification(title, taskId);
-            _vm.Focus.FreeFocusCompleted += (title, date, startMin, endMin) =>
+            _vm.Focus.LongFocusAlertTriggered += (title, hours) => _notifications?.ShowLongFocusAlert(title, hours);
+            _vm.Focus.FreeFocusCompleted += (title, startedAt, endedAt) =>
             {
                 ShowMainWindow();
-                _vm.OpenScheduleFromFreeFocus(title, date, startMin, endMin);
+                _vm.OpenScheduleFromFreeFocus(title, startedAt, endedAt);
                 (MainWindow as MainWindow)?.FocusEditorTitleFromExternal();
             };
 
@@ -463,6 +474,7 @@ public partial class App : Application
             _notifications?.Dispose();
             _tray?.Dispose();
             _wakeupWindow?.Dispose();
+            ThemeService.Shutdown();
         }
 
         try

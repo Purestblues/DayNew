@@ -1,7 +1,5 @@
 package com.daynew.app.data
 
-import com.daynew.sync.CompletionEntry
-import com.daynew.sync.StoreDto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

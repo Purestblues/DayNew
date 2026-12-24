@@ -13,7 +13,17 @@ data class FocusOccurrence(val id: String, val due: String?, val start: String?)
         task.id == id && task.due == due && task.start == start
 }
 
-enum class FocusAction { PAUSE, RESUME, EXTEND, STOP, COMPLETE, EXPIRE }
+enum class FocusAction {
+    PAUSE,
+    RESUME,
+    EXTEND,
+    STOP,
+    COMPLETE,
+    EXPIRE,
+    LONG_FOCUS_ALERT,
+    CONFIRM_STILL_FOCUSING,
+    END_LONG_FOCUS,
+}
 
 /** Private local runtime, deliberately not part of StoreDto or the sync contract. */
 @Serializable
@@ -32,11 +42,37 @@ data class FocusSession(
     val autoFollow: Boolean = false,
     val startedEpochMs: Long = 0L,
     val scheduleTimeRange: String? = null,
+    val longFocusAnchorMs: Long = 0L,
+    val longFocusAlerted: Boolean = false,
 ) {
     fun elapsedAt(nowElapsedMs: Long): Long = accumulatedMs +
         if (running) (nowElapsedMs - anchorElapsedMs).coerceAtLeast(0) else 0
 
     fun isOvertime(nowElapsedMs: Long): Boolean = durationMs?.let { elapsedAt(nowElapsedMs) >= it } ?: false
+
+    fun longFocusElapsedAt(nowElapsedMs: Long): Long =
+        (elapsedAt(nowElapsedMs) - longFocusAnchorMs).coerceAtLeast(0L)
+
+    fun isLongFocusDue(nowElapsedMs: Long, intervalMs: Long = LONG_FOCUS_INTERVAL_MS): Boolean =
+        intervalMs > 0L && running && !longFocusAlerted && longFocusElapsedAt(nowElapsedMs) >= intervalMs
+
+    fun markLongFocusAlerted(nowElapsedMs: Long): FocusSession = copy(
+        revision = revision + 1,
+        accumulatedMs = elapsedAt(nowElapsedMs),
+        anchorElapsedMs = nowElapsedMs,
+        longFocusAlerted = true,
+    )
+
+    fun confirmStillFocusing(nowElapsedMs: Long): FocusSession {
+        val currentElapsed = elapsedAt(nowElapsedMs)
+        return copy(
+            revision = revision + 1,
+            accumulatedMs = currentElapsed,
+            anchorElapsedMs = nowElapsedMs,
+            longFocusAnchorMs = currentElapsed,
+            longFocusAlerted = false,
+        )
+    }
 
     fun accepts(sessionId: String, expectedRevision: Long): Boolean = id == sessionId && revision == expectedRevision
 
@@ -92,6 +128,7 @@ data class FocusSession(
 
     companion object {
         const val MINUTE_MS = 60_000L
+        const val LONG_FOCUS_INTERVAL_MS = 5L * 60L * MINUTE_MS
     }
 }
 

@@ -1,54 +1,107 @@
 package com.daynew.app.data
 
+import com.daynew.app.sync.KeystoreCrypto
+import com.daynew.app.sync.SyncPreferencesStore
+import com.daynew.sync.BackupInspectResult
+import com.daynew.sync.BackupManifestDto
+import com.daynew.sync.BackupPackageCodec
+import com.daynew.sync.BackupPackageContent
+import com.daynew.sync.CloudSyncBackupDto
 import com.daynew.sync.CompletionEntry
-import com.daynew.sync.CompletionLogCodec
-import com.daynew.sync.DayNewJson
+import com.daynew.sync.PortablePreferencesDto
+import com.daynew.sync.RemindRules
 import com.daynew.sync.StoreDto
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.nio.charset.StandardCharsets
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 data class ImportPackagePreview(
     val fileName: String,
     val dto: StoreDto,
     val completions: List<CompletionEntry>,
     val hasCompletionsEntry: Boolean,
+    val manifest: BackupManifestDto? = null,
+    val preferences: PortablePreferencesDto? = null,
+    val cloudSync: CloudSyncBackupDto? = null,
 ) {
+    val hasPreferences: Boolean get() = preferences != null
+    val hasCloudSync: Boolean get() = cloudSync != null
+    val sourcePlatform: String get() = manifest?.platform ?: "legacy"
+    val schemaVersion: Int get() = manifest?.schemaVersion ?: 1
+
     val scheduleCount: Int get() = dto.schedules.count { !it.del }
     val goalCount: Int get() = dto.goals.count { !it.del }
     val tagCount: Int get() = dto.tags.count { !it.del }
+    val personCount: Int get() = dto.persons.count { !it.del }
+    val locationCount: Int get() = dto.locations.count { !it.del }
+    val presetCount: Int get() = dto.presets?.count { !it.del } ?: 0
     val completionCount: Int get() = completions.size
 }
+
+data class PendingEncryptedImport(
+    val fileName: String,
+    val rawBytes: ByteArray,
+    val manifest: BackupManifestDto,
+    val errorMessage: String? = null,
+)
+
+data class BackupExportOptions(
+    val includeCloudSync: Boolean = false,
+    val password: String? = null,
+)
 
 data class ImportApplyResult(
     val backupFile: File,
     val addedCompletions: Int,
     val mergedUpdatedCount: Int,
+    val appliedPreferences: Boolean = false,
+    val appliedCloudSync: Boolean = false,
 )
 
+sealed interface ImportInspectOutcome {
+    data class NeedsPassword(val pending: PendingEncryptedImport) : ImportInspectOutcome
+    data class Ready(val preview: ImportPackagePreview) : ImportInspectOutcome
+}
+
 /**
- * 安卓端全部数据导出（.daynew.zip）与导入（覆盖 / 按 ID 合并），与桌面端 DataTransferService.cs 100% 互通。
+ * 安卓端全部数据导出（v2 .daynew.zip，可选含加密云备份凭据）与导入（覆盖 / 按 ID 合并），
+ * 委托给纯 Kotlin :core-sync/BackupPackageCodec，与桌面端 100% 比特级互通。
  */
 object DataTransferService {
-    const val DATA_ENTRY_NAME = "data.json"
-    const val COMPLETIONS_ENTRY_NAME = "completions.ndjson"
+    const val DATA_ENTRY_NAME = BackupPackageCodec.DATA_ENTRY_NAME
+    const val COMPLETIONS_ENTRY_NAME = BackupPackageCodec.COMPLETIONS_ENTRY_NAME
 
-    fun exportToStream(repository: DayNewRepository, output: OutputStream) {
+    fun exportToStream(
+        repository: DayNewRepository,
+        output: OutputStream,
+        uiPreferences: UiPreferencesStore? = null,
+        syncPreferences: SyncPreferencesStore? = null,
+        options: BackupExportOptions = BackupExportOptions(),
+        appVersion: String = "1.4.0",
+    ) {
         repository.flush()
-        writePackageToStream(
+        val prefs = buildPortablePreferences(uiPreferences, syncPreferences)
+        val cloud = if (options.includeCloudSync) buildCloudSyncBackup(syncPreferences) else null
+        val content = BackupPackageContent(
             dto = repository.currentStore(),
             completions = repository.readCompletions(),
-            output = output,
+            preferences = prefs,
+            cloudSync = cloud,
         )
+        val zipBytes = BackupPackageCodec.encodeToZipBytes(
+            content = content,
+            includeCloudSync = options.includeCloudSync,
+            password = options.password,
+            appVersion = appVersion,
+            platform = "android",
+            exportedAt = OffsetDateTime.now().toString(),
+        )
+        output.write(zipBytes)
+        output.flush()
     }
 
     fun backupCurrentToZip(repository: DayNewRepository): File {
@@ -61,122 +114,183 @@ object DataTransferService {
             candidate = File(backupsDir, "backup-$stamp-$seq.daynew.zip")
             seq++
         }
-        FileOutputStream(candidate).use { out ->
-            writePackageToStream(
+        val zipBytes = BackupPackageCodec.encodeToZipBytes(
+            content = BackupPackageContent(
                 dto = repository.currentStore(),
                 completions = repository.readCompletions(),
-                output = out,
-            )
+                preferences = null,
+                cloudSync = null,
+            ),
+            includeCloudSync = false,
+            password = null,
+            appVersion = "1.4.0",
+            platform = "android",
+            exportedAt = OffsetDateTime.now().toString(),
+        )
+        FileOutputStream(candidate).use { out ->
+            out.write(zipBytes)
+            out.flush()
         }
         return candidate
     }
 
-    fun inspectStream(fileName: String, input: InputStream): ImportPackagePreview {
+    fun inspectStream(fileName: String, input: InputStream, password: String? = null): ImportPackagePreview {
         val rawBytes = input.readBytes()
-        if (rawBytes.isEmpty()) {
-            throw IllegalArgumentException("所选文件为空")
+        return when (val outcome = inspectBytes(fileName, rawBytes, password)) {
+            is ImportInspectOutcome.Ready -> outcome.preview
+            is ImportInspectOutcome.NeedsPassword ->
+                throw IllegalArgumentException("此备份包已加密，请输入导出时设置的密码")
         }
+    }
 
-        if (fileName.endsWith(".json", ignoreCase = true)) {
-            val dto = parseStoreDto(rawBytes.toString(StandardCharsets.UTF_8))
-            return ImportPackagePreview(
-                fileName = fileName,
-                dto = dto,
-                completions = emptyList(),
-                hasCompletionsEntry = false,
+    fun inspectStreamForUi(fileName: String, input: InputStream): ImportInspectOutcome {
+        val rawBytes = input.readBytes()
+        return inspectBytes(fileName, rawBytes, password = null)
+    }
+
+    fun inspectBytes(fileName: String, rawBytes: ByteArray, password: String? = null): ImportInspectOutcome =
+        when (val result = BackupPackageCodec.inspectZipBytes(fileName, rawBytes, password)) {
+            is BackupInspectResult.NeedsPassword -> ImportInspectOutcome.NeedsPassword(
+                PendingEncryptedImport(
+                    fileName = result.fileName,
+                    rawBytes = rawBytes,
+                    manifest = result.manifest,
+                ),
+            )
+            is BackupInspectResult.Ready -> ImportInspectOutcome.Ready(
+                ImportPackagePreview(
+                    fileName = result.fileName,
+                    dto = result.dto,
+                    completions = result.completions,
+                    hasCompletionsEntry = result.hasCompletionsEntry,
+                    manifest = result.manifest,
+                    preferences = result.preferences,
+                    cloudSync = result.cloudSync,
+                ),
             )
         }
-
-        var dataJson: String? = null
-        var completionsRaw: String? = null
-
-        ZipInputStream(ByteArrayInputStream(rawBytes), StandardCharsets.UTF_8).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                if (!entry.isDirectory) {
-                    val entryShortName = entry.name.substringAfterLast('/')
-                    when {
-                        entry.name.equals(DATA_ENTRY_NAME, ignoreCase = true) ||
-                            entryShortName.equals(DATA_ENTRY_NAME, ignoreCase = true) -> {
-                            dataJson = readEntryUtf8(zip)
-                        }
-                        entry.name.equals(COMPLETIONS_ENTRY_NAME, ignoreCase = true) ||
-                            entryShortName.equals(COMPLETIONS_ENTRY_NAME, ignoreCase = true) -> {
-                            completionsRaw = readEntryUtf8(zip)
-                        }
-                    }
-                }
-                zip.closeEntry()
-            }
-        }
-
-        val resolvedJson = dataJson
-            ?: throw IllegalArgumentException("备份包内缺少 $DATA_ENTRY_NAME")
-        val dto = parseStoreDto(resolvedJson)
-        val completions = completionsRaw?.let { CompletionLogCodec.parseLines(it) }.orEmpty()
-
-        return ImportPackagePreview(
-            fileName = fileName,
-            dto = dto,
-            completions = completions,
-            hasCompletionsEntry = completionsRaw != null,
-        )
-    }
 
     fun applyImport(
         preview: ImportPackagePreview,
         merge: Boolean,
         repository: DayNewRepository,
+        uiPreferences: UiPreferencesStore? = null,
+        syncPreferences: SyncPreferencesStore? = null,
     ): ImportApplyResult {
         val backupFile = backupCurrentToZip(repository)
-        return if (merge) {
-            val report = repository.mergeFromImport(preview.dto, preview.completions)
-            ImportApplyResult(
-                backupFile = backupFile,
-                addedCompletions = preview.completions.size,
-                mergedUpdatedCount = report.updatedCount,
-            )
+        val mergedUpdatedCount = if (merge) {
+            repository.mergeFromImport(preview.dto, preview.completions).updatedCount
         } else {
             repository.replaceAllFromImport(preview.dto, preview.completions)
-            ImportApplyResult(
-                backupFile = backupFile,
-                addedCompletions = preview.completions.size,
-                mergedUpdatedCount = preview.scheduleCount,
+            preview.scheduleCount
+        }
+
+        var appliedPrefs = false
+        var appliedCloud = false
+
+        preview.preferences?.let { prefs ->
+            applyPortablePreferences(prefs, uiPreferences, syncPreferences)
+            appliedPrefs = true
+        }
+
+        preview.cloudSync?.let { cloud ->
+            if (syncPreferences != null) {
+                applyCloudSyncBackup(cloud, syncPreferences)
+                appliedCloud = true
+            }
+        }
+
+        return ImportApplyResult(
+            backupFile = backupFile,
+            addedCompletions = preview.completions.size,
+            mergedUpdatedCount = mergedUpdatedCount,
+            appliedPreferences = appliedPrefs,
+            appliedCloudSync = appliedCloud,
+        )
+    }
+
+    private fun buildPortablePreferences(
+        uiPreferences: UiPreferencesStore?,
+        syncPreferences: SyncPreferencesStore?,
+    ): PortablePreferencesDto? {
+        if (uiPreferences == null && syncPreferences == null) return null
+        val themeMode = when (uiPreferences?.getDarkThemeOverride()) {
+            true -> "dark"
+            false -> "light"
+            null -> "system"
+        }
+        return PortablePreferencesDto(
+            themeMode = themeMode,
+            notifyEnabled = syncPreferences?.currentConfig()?.notificationsEnabled ?: true,
+            dailyDigestEnabled = true,
+            defaultRemind = RemindRules.DEFAULT,
+            focusSoundEnabled = true,
+            autoCheckUpdateEnabled = uiPreferences?.isAutoCheckUpdateEnabled() ?: true,
+            updateMirrorPrefix = uiPreferences?.getUpdateMirrorPrefix() ?: "",
+        )
+    }
+
+    private fun buildCloudSyncBackup(syncPreferences: SyncPreferencesStore?): CloudSyncBackupDto? {
+        syncPreferences ?: return null
+        val cfg = syncPreferences.currentConfig()
+        val provider = if (cfg.syncProvider.equals("s3", ignoreCase = true)) "s3" else "webdav"
+        return CloudSyncBackupDto(
+            syncProvider = provider,
+            autoSyncEnabled = cfg.autoSyncEnabled,
+            webDavUrl = cfg.serverUrl,
+            webDavUser = cfg.username,
+            webDavPassword = syncPreferences.readDecryptedPassword(),
+            s3Endpoint = cfg.s3Endpoint,
+            s3Bucket = cfg.s3Bucket,
+            s3Region = cfg.s3Region,
+            s3Prefix = cfg.s3Prefix,
+            s3AccessKeyId = cfg.s3AccessKeyId,
+            s3AccessKeySecret = syncPreferences.readDecryptedS3Secret(),
+            s3ForcePathStyle = cfg.s3ForcePathStyle,
+        )
+    }
+
+    private fun applyPortablePreferences(
+        prefs: PortablePreferencesDto,
+        uiPreferences: UiPreferencesStore?,
+        syncPreferences: SyncPreferencesStore?,
+    ) {
+        uiPreferences?.let { ui ->
+            val darkOverride = when (prefs.themeMode.trim().lowercase()) {
+                "dark" -> true
+                "light" -> false
+                else -> null
+            }
+            ui.setDarkThemeOverride(darkOverride)
+            ui.setAutoCheckUpdateEnabled(prefs.autoCheckUpdateEnabled)
+            ui.setUpdateMirrorPrefix(prefs.updateMirrorPrefix)
+        }
+        syncPreferences?.updateConfig { current ->
+            current.copy(notificationsEnabled = prefs.notifyEnabled)
+        }
+    }
+
+    private fun applyCloudSyncBackup(cloud: CloudSyncBackupDto, syncPreferences: SyncPreferencesStore) {
+        val provider = if (cloud.syncProvider.equals("s3", ignoreCase = true)) "s3" else "webdav"
+        val encWebDavPwd = if (cloud.webDavPassword.isNotEmpty()) KeystoreCrypto.encrypt(cloud.webDavPassword) else ""
+        val encS3Secret = if (cloud.s3AccessKeySecret.isNotEmpty()) KeystoreCrypto.encrypt(cloud.s3AccessKeySecret) else ""
+        syncPreferences.updateConfig { current ->
+            current.copy(
+                syncProvider = provider,
+                autoSyncEnabled = cloud.autoSyncEnabled,
+                serverUrl = cloud.webDavUrl.ifBlank { current.serverUrl },
+                username = cloud.webDavUser,
+                encryptedPassword = encWebDavPwd,
+                s3Endpoint = cloud.s3Endpoint.ifBlank { current.s3Endpoint },
+                s3Bucket = cloud.s3Bucket,
+                s3Region = cloud.s3Region,
+                s3Prefix = cloud.s3Prefix.ifBlank { "DayNew/" },
+                s3AccessKeyId = cloud.s3AccessKeyId,
+                s3EncryptedSecret = encS3Secret,
+                s3ForcePathStyle = cloud.s3ForcePathStyle,
+                peerEtags = emptyMap(),
+                lastSyncedFingerprint = "",
             )
         }
-    }
-
-    private fun writePackageToStream(
-        dto: StoreDto,
-        completions: List<CompletionEntry>,
-        output: OutputStream,
-    ) {
-        val dataJson = DayNewJson.encodeToString(StoreDto.serializer(), dto)
-        val completionsText = CompletionLogCodec.formatLines(completions)
-        ZipOutputStream(output, StandardCharsets.UTF_8).use { zip ->
-            zip.putNextEntry(ZipEntry(DATA_ENTRY_NAME))
-            zip.write(dataJson.toByteArray(StandardCharsets.UTF_8))
-            zip.closeEntry()
-
-            zip.putNextEntry(ZipEntry(COMPLETIONS_ENTRY_NAME))
-            zip.write(completionsText.toByteArray(StandardCharsets.UTF_8))
-            zip.closeEntry()
-        }
-    }
-
-    private fun readEntryUtf8(zip: ZipInputStream): String {
-        val buffer = ByteArrayOutputStream()
-        val chunk = ByteArray(8192)
-        while (true) {
-            val read = zip.read(chunk)
-            if (read <= 0) break
-            buffer.write(chunk, 0, read)
-        }
-        return buffer.toByteArray().toString(StandardCharsets.UTF_8).removePrefix("\uFEFF")
-    }
-
-    private fun parseStoreDto(json: String): StoreDto {
-        val clean = json.removePrefix("\uFEFF")
-        return DayNewJson.decodeFromString(StoreDto.serializer(), clean)
     }
 }

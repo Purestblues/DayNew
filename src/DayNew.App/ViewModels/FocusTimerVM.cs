@@ -40,9 +40,14 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
     private TimeSpan _remaining;
     private TimeSpan _elapsed;
     private TimeSpan _overtime;
+    private TimeSpan _longFocusElapsed;
+    private bool _longFocusPromptVisible;
     private bool _overtimeNotified;
     private (string TaskId, DateTime Date, TimeSpan Start, TimeSpan End)? _dismissedAutoKey;
     private bool _disposed;
+
+    /// <summary>连续专注超长提醒阈值（默认 5 小时；测试可覆盖）。</summary>
+    public TimeSpan LongFocusRemindThreshold { get; set; } = TimeSpan.FromHours(5);
 
     public FocusTimerVM(
         Func<IReadOnlyList<TaskVM>> getSchedules,
@@ -65,7 +70,8 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
     public event Action? SessionStarted;
     public event Action? SessionEnded;
     public event Action<string, string?>? CountdownFinished;
-    public event Action<string, DateTime, int, int>? FreeFocusCompleted;
+    public event Action<string, DateTime, DateTime>? FreeFocusCompleted;
+    public event Action<string, int>? LongFocusAlertTriggered;
     public event Action? Ticked;
 
     public FocusMode Mode => _mode;
@@ -77,6 +83,21 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
     public bool IsPaused => _isPaused;
 
     public bool IsOvertime => _isOvertime;
+
+    public bool IsLongFocusPromptVisible => _longFocusPromptVisible;
+
+    public int LongFocusHours => Math.Max(1, (int)Math.Floor(LongFocusRemindThreshold.TotalHours));
+
+    public string LongFocusPromptText
+    {
+        get
+        {
+            var spanText = LongFocusRemindThreshold.TotalHours >= 1
+                ? $"{Math.Max(1, (int)Math.Round(LongFocusRemindThreshold.TotalHours))} 小时"
+                : $"{Math.Max(1, (int)Math.Round(LongFocusRemindThreshold.TotalMinutes))} 分钟";
+            return $"已连续专注超过 {spanText}，还在继续专注吗？";
+        }
+    }
 
     public bool IsAutoFollow => _mode == FocusMode.AutoSchedule;
 
@@ -204,6 +225,8 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         _isOvertime = false;
         _overtimeNotified = false;
         _overtime = TimeSpan.Zero;
+        _longFocusElapsed = TimeSpan.Zero;
+        _longFocusPromptVisible = false;
         _elapsed = TimeSpan.Zero;
         _sessionStartedAt = now;
         _lastTickAt = now;
@@ -240,6 +263,8 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         _isOvertime = false;
         _overtimeNotified = false;
         _overtime = TimeSpan.Zero;
+        _longFocusElapsed = TimeSpan.Zero;
+        _longFocusPromptVisible = false;
         _elapsed = TimeSpan.Zero;
         _plannedDuration = TimeSpan.Zero;
         _remaining = TimeSpan.Zero;
@@ -287,6 +312,26 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         _onNotify($"专注已延长 {minutes} 分钟", false);
     }
 
+    public void ConfirmStillFocusing()
+    {
+        if (!IsActive) return;
+
+        _longFocusElapsed = TimeSpan.Zero;
+        _longFocusPromptVisible = false;
+        _lastTickAt = DateTime.Now;
+        OnPropertyChanged(nameof(IsLongFocusPromptVisible));
+        _onNotify("已重新开始 5 小时计时，请注意适时休息", false);
+    }
+
+    public void AdvanceForTesting(TimeSpan delta)
+    {
+        if (_disposed || !IsActive || _isPaused || delta <= TimeSpan.Zero) return;
+        _elapsed += delta;
+        AccumulateLongFocus(delta);
+        RaiseTimeProperties();
+        Ticked?.Invoke();
+    }
+
     public void CompleteCurrent()
     {
         if (!IsActive) return;
@@ -294,19 +339,14 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         if (_mode == FocusMode.FreeStopwatch)
         {
             var endAt = DateTime.Now;
+            var startAt = _sessionStartedAt;
             var title = string.IsNullOrWhiteSpace(_freeDraftTitle) ? "" : _freeDraftTitle.Trim();
-            var date = _sessionStartedAt.Date;
-            var startMinutes = Math.Clamp((int)_sessionStartedAt.TimeOfDay.TotalMinutes, 0, 24 * 60 - 2);
-            var endMinutes = endAt.Date == date
-                ? (int)Math.Ceiling(endAt.TimeOfDay.TotalMinutes)
-                : 24 * 60 - 1;
-            endMinutes = Math.Clamp(Math.Max(startMinutes + 1, endMinutes), startMinutes + 1, 24 * 60 - 1);
 
             if (_isSoundEnabled()) FocusSoundService.PlayComplete();
 
             _freeDraftTitle = "";
             ClearSessionState(checkAutoFollow: false);
-            FreeFocusCompleted?.Invoke(title, date, startMinutes, endMinutes);
+            FreeFocusCompleted?.Invoke(title, startAt, endAt);
             return;
         }
 
@@ -455,8 +495,23 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
             _elapsed += dt;
         }
 
+        AccumulateLongFocus(dt);
         RaiseTimeProperties();
         Ticked?.Invoke();
+    }
+
+    private void AccumulateLongFocus(TimeSpan dt)
+    {
+        if (LongFocusRemindThreshold <= TimeSpan.Zero || _longFocusPromptVisible) return;
+
+        _longFocusElapsed += dt;
+        if (_longFocusElapsed >= LongFocusRemindThreshold)
+        {
+            _longFocusPromptVisible = true;
+            OnPropertyChanged(nameof(IsLongFocusPromptVisible));
+            OnPropertyChanged(nameof(LongFocusPromptText));
+            LongFocusAlertTriggered?.Invoke(DisplayTitle, LongFocusHours);
+        }
     }
 
     private void TriggerCountdownFinished()
@@ -509,6 +564,8 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         _isOvertime = false;
         _overtimeNotified = false;
         _overtime = TimeSpan.Zero;
+        _longFocusElapsed = TimeSpan.Zero;
+        _longFocusPromptVisible = false;
         _elapsed = TimeSpan.Zero;
         _plannedDuration = e - s;
         _remaining = e - tod;
@@ -529,6 +586,8 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         _isOvertime = false;
         _overtimeNotified = false;
         _overtime = TimeSpan.Zero;
+        _longFocusElapsed = TimeSpan.Zero;
+        _longFocusPromptVisible = false;
         _elapsed = TimeSpan.Zero;
         _plannedDuration = TimeSpan.Zero;
         _remaining = TimeSpan.Zero;
@@ -562,6 +621,8 @@ public sealed class FocusTimerVM : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsIdle));
         OnPropertyChanged(nameof(IsPaused));
         OnPropertyChanged(nameof(IsOvertime));
+        OnPropertyChanged(nameof(IsLongFocusPromptVisible));
+        OnPropertyChanged(nameof(LongFocusPromptText));
         OnPropertyChanged(nameof(IsAutoFollow));
         OnPropertyChanged(nameof(IsFreeMode));
         OnPropertyChanged(nameof(IsCountdown));

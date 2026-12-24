@@ -627,11 +627,5 @@ public sealed class TaskVM : ObservableObject
         OnPropertyChanged(nameof(RemindTooltip));
     }
 
-    /// <summary>外部改了会影响卡片文字的东西（比如目标改名）时手动刷一下。</summary>
-    public void NotifyMetaChanged()
-    {
-        NotifyGoalDisplayChanged();
-    }
-
     public override string ToString() => string.IsNullOrWhiteSpace(Title) ? "未命名" : Title;
 }

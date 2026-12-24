@@ -25,6 +25,9 @@ public sealed class AppSettings
 
     public bool CloseToTray { get; set; } = true;
 
+    /// <summary>外观主题模式：system（跟随系统，默认）/ light / dark。</summary>
+    public string ThemeMode { get; set; } = "system";
+
     public bool NotifyEnabled { get; set; } = true;
 
     public bool AutoCheckUpdateEnabled { get; set; } = true;
@@ -206,6 +209,8 @@ public sealed class AppSettings
                 loaded.DefaultRemind = loaded.DefaultRemind is null
                     ? RemindRules.Default
                     : RemindRules.Normalize(loaded.DefaultRemind);
+
+                loaded.ThemeMode = ThemeService.FormatMode(ThemeService.ParseMode(loaded.ThemeMode));
 
                 loaded.UpdateMirrorPrefix ??= "";
 

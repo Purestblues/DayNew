@@ -1,5 +1,6 @@
 package com.daynew.app.data
 
+import com.daynew.app.focus.FocusDaySegment
 import com.daynew.sync.CompletionEntry
 import com.daynew.sync.DeadlineRules
 import com.daynew.sync.GoalDto
@@ -57,6 +58,7 @@ data class ScheduleDraft(
     val locationIds: List<String> = emptyList(),
     val markDoneOnSave: Boolean = false,
     val status: Int = 0,
+    val splitSegments: List<FocusDaySegment> = emptyList(),
 )
 
 data class GoalDraft(

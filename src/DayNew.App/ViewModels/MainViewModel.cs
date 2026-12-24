@@ -85,6 +85,12 @@ public sealed class MainViewModel : ObservableObject
     private string _searchQuery = "";
     private int _selectedSearchIndex = -1;
     private bool _isImportConfirmOpen;
+    private bool _isExportDialogOpen;
+    private bool _exportIncludeCloudSync;
+    private string _exportPasswordError = "";
+    private bool _pendingImportRequiresPassword;
+    private string _pendingImportSourcePath = "";
+    private string _pendingImportUnlockError = "";
     private bool _isWebDavBusy;
     private bool _isPresetManagerOpen;
     private bool _isTagDetailOpen;
@@ -199,6 +205,46 @@ public sealed class MainViewModel : ObservableObject
     {
         get => _isImportConfirmOpen;
         private set => Set(ref _isImportConfirmOpen, value);
+    }
+
+    public bool IsExportDialogOpen
+    {
+        get => _isExportDialogOpen;
+        private set => Set(ref _isExportDialogOpen, value);
+    }
+
+    public bool ExportIncludeCloudSync
+    {
+        get => _exportIncludeCloudSync;
+        set
+        {
+            if (Set(ref _exportIncludeCloudSync, value) && !value)
+                ExportPasswordError = "";
+        }
+    }
+
+    public string ExportPasswordError
+    {
+        get => _exportPasswordError;
+        set => Set(ref _exportPasswordError, value ?? "");
+    }
+
+    public bool PendingImportRequiresPassword
+    {
+        get => _pendingImportRequiresPassword;
+        private set
+        {
+            if (Set(ref _pendingImportRequiresPassword, value))
+                OnPropertyChanged(nameof(PendingImportReadyToApply));
+        }
+    }
+
+    public bool PendingImportReadyToApply => !_pendingImportRequiresPassword;
+
+    public string PendingImportUnlockError
+    {
+        get => _pendingImportUnlockError;
+        private set => Set(ref _pendingImportUnlockError, value ?? "");
     }
 
     public string PendingImportFileName
@@ -401,6 +447,32 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    public bool IsThemeSystem => ThemeService.Mode == ThemeModeKind.System;
+
+    public bool IsThemeLight => ThemeService.Mode == ThemeModeKind.Light;
+
+    public bool IsThemeDark => ThemeService.Mode == ThemeModeKind.Dark;
+
+    public void SetThemeMode(ThemeModeKind mode)
+    {
+        ThemeService.ApplyMode(mode, Settings, save: true);
+        NotifyThemeModeChanged();
+    }
+
+    public void ToggleThemeManual()
+    {
+        ThemeService.ToggleManual(Settings);
+        NotifyThemeModeChanged();
+    }
+
+    internal void NotifyThemeModeChanged()
+    {
+        OnPropertyChanged(nameof(IsThemeSystem));
+        OnPropertyChanged(nameof(IsThemeLight));
+        OnPropertyChanged(nameof(IsThemeDark));
+        RefreshTimelineBrushes();
+    }
+
     public bool NotifyEnabled
     {
         get => Settings.NotifyEnabled;
@@ -486,8 +558,6 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(IsDefaultRemindStart));
         OnPropertyChanged(nameof(IsDefaultRemindEnd));
     }
-
-    public string DataFolderPath => StoreFile.Folder;
 
     public string AppVersion => "v" + (typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "0.1.0");
 
@@ -1427,12 +1497,6 @@ public sealed class MainViewModel : ObservableObject
         SelectSearchIndex(next);
     }
 
-    public void SelectSearchItem(SearchItemVM item)
-    {
-        var idx = SearchResults.IndexOf(item);
-        if (idx >= 0) SelectSearchIndex(idx);
-    }
-
     private void SelectSearchIndex(int idx)
     {
         _selectedSearchIndex = idx;
@@ -1771,12 +1835,59 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public void ExportAllData(string targetZipPath)
+    public void OpenExportDialog()
+    {
+        ExportIncludeCloudSync = false;
+        ExportPasswordError = "";
+        IsExportDialogOpen = true;
+    }
+
+    public void CloseExportDialog()
+    {
+        ExportIncludeCloudSync = false;
+        ExportPasswordError = "";
+        IsExportDialogOpen = false;
+    }
+
+    public bool ValidateExportPasswords(string? password, string? confirmPassword)
+    {
+        if (!ExportIncludeCloudSync)
+        {
+            ExportPasswordError = "";
+            return true;
+        }
+
+        if (string.IsNullOrEmpty(password) || password.Length < BackupCrypto.MinPasswordLength)
+        {
+            ExportPasswordError = $"请设置至少 {BackupCrypto.MinPasswordLength} 位加密密码";
+            return false;
+        }
+
+        if (!string.Equals(password, confirmPassword, StringComparison.Ordinal))
+        {
+            ExportPasswordError = "两次输入的密码不一致";
+            return false;
+        }
+
+        ExportPasswordError = "";
+        return true;
+    }
+
+    public void ExportAllData(string targetZipPath, BackupExportOptions? options = null)
     {
         try
         {
-            DataTransferService.ExportToZip(_store, _file, _history, targetZipPath);
-            Notify($"已导出全部数据至 {Path.GetFileName(targetZipPath)}");
+            DataTransferService.ExportToZip(
+                _store,
+                _file,
+                _history,
+                targetZipPath,
+                Settings,
+                options,
+                appVersion: AppVersion.TrimStart('v'));
+            IsExportDialogOpen = false;
+            var suffix = options?.IncludeCloudSync == true ? "（含已加密云备份配置）" : "";
+            Notify($"已导出全部数据至 {Path.GetFileName(targetZipPath)}{suffix}");
         }
         catch (Exception ex)
         {
@@ -1790,19 +1901,71 @@ public sealed class MainViewModel : ObservableObject
         {
             var pkg = DataTransferService.InspectPackage(sourcePath);
             _pendingImportPackage = pkg;
+            _pendingImportSourcePath = sourcePath;
             PendingImportFileName = pkg.FileName;
-            PendingImportSummary = pkg.HasCompletionsEntry
-                ? $"包含 {pkg.ScheduleCount} 条日程、{pkg.GoalCount} 个目标、{pkg.TagCount} 个标签、{pkg.PresetCount} 个快捷卡片，以及 {pkg.CompletionCount} 条完成记录。"
-                : $"仅包含 data.json（{pkg.ScheduleCount} 条日程、{pkg.GoalCount} 个目标、{pkg.TagCount} 个标签、{pkg.PresetCount} 个快捷卡片），不含完成记录。";
-            PendingImportCurrentNote =
-                $"当前库有 {_store.Schedules.Count} 条日程、{_store.Goals.Count} 个目标、{_store.Tags.Count} 个标签。执行前将自动在 backups 目录备份当前全部数据。";
+            PendingImportUnlockError = "";
+
+            if (pkg.RequiresPassword)
+            {
+                PendingImportRequiresPassword = true;
+                PendingImportSummary = $"来源平台：{pkg.SourcePlatform} · 备份格式 v{pkg.SchemaVersion} · 已加密（含云备份配置）";
+                PendingImportCurrentNote = "请输入导出时设置的密码以解锁并预览内容。密码错误不会修改本地数据。";
+                IsImportConfirmOpen = true;
+                return;
+            }
+
+            PopulateReadyImportPreview(pkg);
             IsImportConfirmOpen = true;
         }
         catch (Exception ex)
         {
             _pendingImportPackage = null;
+            _pendingImportSourcePath = "";
+            PendingImportRequiresPassword = false;
+            PendingImportUnlockError = "";
             Notify($"无法读取备份：{ex.Message}", highlight: true);
         }
+    }
+
+    public bool UnlockPendingImport(string? password)
+    {
+        if (string.IsNullOrWhiteSpace(_pendingImportSourcePath))
+            return false;
+
+        if (string.IsNullOrEmpty(password))
+        {
+            PendingImportUnlockError = "请输入解密密码";
+            return false;
+        }
+
+        try
+        {
+            var pkg = DataTransferService.InspectPackage(_pendingImportSourcePath, password);
+            _pendingImportPackage = pkg;
+            PendingImportUnlockError = "";
+            PopulateReadyImportPreview(pkg);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            PendingImportUnlockError = ex.Message;
+            return false;
+        }
+    }
+
+    private void PopulateReadyImportPreview(DataTransferService.ImportPackagePreview pkg)
+    {
+        PendingImportRequiresPassword = false;
+        var extra = new List<string>(2);
+        if (pkg.HasPreferences) extra.Add("通用偏好");
+        if (pkg.HasCloudSync) extra.Add("云备份配置");
+        var extraText = extra.Count > 0 ? $"；附加：{string.Join("、", extra)}" : "";
+
+        PendingImportSummary = pkg.HasCompletionsEntry
+            ? $"包含 {pkg.ScheduleCount} 条日程、{pkg.GoalCount} 个目标、{pkg.TagCount} 个标签、{pkg.PersonCount} 位人物、{pkg.LocationCount} 个地点、{pkg.PresetCount} 个快捷卡片，以及 {pkg.CompletionCount} 条完成记录{extraText}。"
+            : $"仅包含 data.json（{pkg.ScheduleCount} 条日程、{pkg.GoalCount} 个目标、{pkg.TagCount} 个标签、{pkg.PresetCount} 个快捷卡片），不含完成记录{extraText}。";
+        PendingImportCurrentNote =
+            $"当前库有 {_store.Schedules.Count} 条日程、{_store.Goals.Count} 个目标、{_store.Tags.Count} 个标签。执行前将自动在 backups 目录备份当前全部数据。";
     }
 
     public void ConfirmImportMerge() => ExecuteImport(merge: true);
@@ -1812,6 +1975,9 @@ public sealed class MainViewModel : ObservableObject
     public void CancelImportConfirm()
     {
         _pendingImportPackage = null;
+        _pendingImportSourcePath = "";
+        PendingImportRequiresPassword = false;
+        PendingImportUnlockError = "";
         IsImportConfirmOpen = false;
     }
 
@@ -1833,11 +1999,46 @@ public sealed class MainViewModel : ObservableObject
             if (IsTagDetailOpen) CloseTagDetail();
             CollapseAll();
 
-            var result = DataTransferService.ApplyImport(pkg, merge, _store, _file, _history);
+            var result = DataTransferService.ApplyImport(pkg, merge, _store, _file, _history, Settings);
             if (!merge && !_store.HasLoadedPresets && _store.Presets.Count == 0)
                 SeedDefaultPresets();
 
+            if (result.AppliedPreferences)
+            {
+                ThemeService.ApplyMode(ThemeService.ParseMode(Settings.ThemeMode), Settings, save: false);
+                NotifyThemeModeChanged();
+                OnPropertyChanged(nameof(NotifyEnabled));
+                OnPropertyChanged(nameof(DailyDigestEnabled));
+                OnPropertyChanged(nameof(FocusSoundEnabled));
+                OnPropertyChanged(nameof(AutoCheckUpdateEnabled));
+                OnPropertyChanged(nameof(UpdateMirrorPrefix));
+            }
+
+            if (result.AppliedCloudSync)
+            {
+                _webDavPasswordCache = Settings.GetWebDavPassword();
+                _s3SecretCache = Settings.GetS3AccessKeySecret();
+                OnPropertyChanged(nameof(WebDavUrl));
+                OnPropertyChanged(nameof(WebDavUser));
+                OnPropertyChanged(nameof(WebDavPassword));
+                OnPropertyChanged(nameof(S3Endpoint));
+                OnPropertyChanged(nameof(S3Bucket));
+                OnPropertyChanged(nameof(S3Region));
+                OnPropertyChanged(nameof(S3Prefix));
+                OnPropertyChanged(nameof(S3AccessKeyId));
+                OnPropertyChanged(nameof(S3AccessKeySecret));
+                OnPropertyChanged(nameof(S3ForcePathStyle));
+                OnPropertyChanged(nameof(AutoSyncEnabled));
+                OnPropertyChanged(nameof(SyncProvider));
+                OnPropertyChanged(nameof(IsSyncProviderWebDav));
+                OnPropertyChanged(nameof(IsSyncProviderS3));
+                OnPropertyChanged(nameof(WebDavStatusText));
+            }
+
             _pendingImportPackage = null;
+            _pendingImportSourcePath = "";
+            PendingImportRequiresPassword = false;
+            PendingImportUnlockError = "";
             IsImportConfirmOpen = false;
             _undo.Clear();
             RaiseUndoStateChanged();
@@ -1845,7 +2046,11 @@ public sealed class MainViewModel : ObservableObject
 
             var backupName = Path.GetFileName(result.BackupPath);
             var modeText = merge ? "已按 ID 合并导入" : "已覆盖导入";
-            Notify($"{modeText}（原数据已备份为 {backupName}）");
+            var appliedExtras = new List<string>(2);
+            if (result.AppliedPreferences) appliedExtras.Add("偏好");
+            if (result.AppliedCloudSync) appliedExtras.Add("云备份配置");
+            var extraNotice = appliedExtras.Count > 0 ? $"，并已恢复{string.Join("与", appliedExtras)}" : "";
+            Notify($"{modeText}{extraNotice}（原数据已备份为 {backupName}）");
         }
         catch (Exception ex)
         {
@@ -1911,25 +2116,15 @@ public sealed class MainViewModel : ObservableObject
 
         NavItems = new ObservableCollection<NavItemVM>
         {
-            new(PageKind.Focus, "专注", "\uE916",
-                "专注计时中心：自动跟随当前日程、自由正计时与悬浮胶囊管理。"),
-            new(PageKind.Overview, "概览", "\uE80F",
-                "你每天真正会打开的页：一横排档位，拖一下就换个时间做。"),
-            new(PageKind.Timeline, "时间轴", "\uE787",
-                "纵向是 24 小时，横向是日期，一屏七天。任务有了起止时间就能直接拖进格子；放大时刻度会变细。"),
-            new(PageKind.Tags, "标签", "\uE8EC",
-                "在这里创建、改名、删除标签。概览页里只负责往卡片上贴，不负责管理。"),
-            new(PageKind.Goals, "目标", "\uE7C1",
-                "长期目标，比如「学 Python」。任务是它的子项。目标和标签互不干扰：目标回答「为了什么」，标签回答「是什么」。"),
-            new(PageKind.Eisenhower, "艾森豪威尔看板", "\uE80A",
-                "四象限看板。紧急和重要都靠你手动标记，把卡片拖进哪个格子就改哪个标记。"),
-            new(PageKind.Deadlines, "截止日期", "\uE73A",
-                "只设了截止日期的事件，以及设了截止日的目标和子目标，按日期分组查看。",
-                hasTopDivider: true),
-            new(PageKind.Future, "未来事项", "\uEA80",
-                "没有明确截止日期、只是将来要做的事，单独收纳在这里，不占「之后」档位。"),
-            new(PageKind.Overdue, "逾期", "\uE823",
-                "已过截止日还没完成的日程都收在这里，勾选完成、移到今天，或双击细改。")
+            new(PageKind.Focus, "专注", "\uE916"),
+            new(PageKind.Overview, "概览", "\uE80F"),
+            new(PageKind.Timeline, "时间轴", "\uE787"),
+            new(PageKind.Tags, "标签", "\uE8EC"),
+            new(PageKind.Goals, "目标", "\uE7C1"),
+            new(PageKind.Eisenhower, "艾森豪威尔看板", "\uE80A"),
+            new(PageKind.Deadlines, "截止日期", "\uE73A", hasTopDivider: true),
+            new(PageKind.Future, "未来事项", "\uEA80"),
+            new(PageKind.Overdue, "逾期", "\uE823")
         };
 
         _selectedNav = NavItems.First(n => n.Kind == PageKind.Overview);
@@ -2112,9 +2307,6 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(IsDeadlines));
             OnPropertyChanged(nameof(IsFuture));
             OnPropertyChanged(nameof(IsOverduePage));
-            OnPropertyChanged(nameof(IsPlaceholder));
-            OnPropertyChanged(nameof(CurrentTitle));
-            OnPropertyChanged(nameof(CurrentBlurb));
             if (value.Kind == PageKind.Timeline && _hasActiveView) EnsureTimelineReady();
         }
     }
@@ -2139,12 +2331,6 @@ public sealed class MainViewModel : ObservableObject
 
     public bool IsOverduePage => SelectedNav.Kind == PageKind.Overdue;
 
-    public bool IsPlaceholder => SelectedNav.Kind is not (PageKind.Overview or PageKind.Timeline or PageKind.Tags or PageKind.Goals or PageKind.Eisenhower or PageKind.Focus or PageKind.Deadlines or PageKind.Future or PageKind.Overdue);
-
-    public string CurrentTitle => SelectedNav.Title;
-
-    public string CurrentBlurb => SelectedNav.Blurb;
-
     public string StatusLeft
     {
         get
@@ -2160,8 +2346,6 @@ public sealed class MainViewModel : ObservableObject
     public string StatusRight => _file.Exists ? "已存本地" : "待首次保存";
 
     public string DataPath => StoreFile.DataPath;
-
-    public string HistoryPath => CompletionLog.Path;
 
     /// <summary>立即落盘（关窗口 / 退出时调）。</summary>
     public void FlushSave() => _file.Flush(_store);
@@ -2926,24 +3110,6 @@ public sealed class MainViewModel : ObservableObject
         Notify($"已移除标签「#{name}」");
     }
 
-    public void RenamePerson(PersonVM person, string name)
-    {
-        var trimmed = (name ?? "").Trim().TrimStart('@').Trim();
-        if (trimmed.Length == 0 || trimmed == person.Name) return;
-        if (_store.FindPerson(trimmed, person.Id) is not null)
-        {
-            Notify($"人物「@{trimmed}」已存在");
-            return;
-        }
-
-        RecordUndo($"重命名人物「@{trimmed}」", () =>
-        {
-            person.Name = trimmed;
-            OnPropertyChanged(nameof(PersonRows));
-            OnEntityRenamed();
-        });
-    }
-
     public void DeletePerson(PersonVM person)
     {
         var name = person.Name;
@@ -2953,24 +3119,6 @@ public sealed class MainViewModel : ObservableObject
             Rebuild();
         });
         Notify($"已移除人物「{name}」");
-    }
-
-    public void RenameLocation(LocationVM location, string name)
-    {
-        var trimmed = (name ?? "").Trim();
-        if (trimmed.Length == 0 || trimmed == location.Name) return;
-        if (_store.FindLocation(trimmed, location.Id) is not null)
-        {
-            Notify($"地点「{trimmed}」已存在");
-            return;
-        }
-
-        RecordUndo($"重命名地点「{trimmed}」", () =>
-        {
-            location.Name = trimmed;
-            OnPropertyChanged(nameof(LocationRows));
-            OnEntityRenamed();
-        });
     }
 
     public void DeleteLocation(LocationVM location)
@@ -3992,9 +4140,9 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>自由专注结束 → 打开日程编辑窗，保存后自动写入时间轴并标记完成。</summary>
-    public void OpenScheduleFromFreeFocus(string title, DateTime date, int startMinutes, int endMinutes)
+    public void OpenScheduleFromFreeFocus(string title, DateTime startedAt, DateTime endedAt)
     {
-        Editor.OpenFromFreeFocus(title, date, startMinutes, endMinutes);
+        Editor.OpenFromFreeFocus(title, startedAt, endedAt);
         IsEditorOpen = true;
     }
 
@@ -4079,6 +4227,59 @@ public sealed class MainViewModel : ObservableObject
         var isNew = Editor.Task is null;
         var markDone = Editor.MarkDoneOnSave;
         var targetStatus = markDone ? 1 : Editor.Status;
+
+        if (isNew && Editor.IsCrossDaySplit)
+        {
+            var segments = Editor.PendingSplitSegments.ToArray();
+            var beforeSplit = BeginUndoSnapshot();
+            var resolvedTags = ResolveSelectedTags(Editor.SelectedTagPicks);
+            var resolvedPersons = ResolveSelectedPersons(Editor.SelectedPersonPicks);
+            var resolvedLocations = ResolveSelectedLocations(Editor.SelectedLocationPicks);
+            var completionSplit = new List<CompletionUndoEvent>(segments.Length);
+            TaskVM? lastTask = null;
+
+            foreach (var seg in segments)
+            {
+                var segDuration = Math.Max(1, seg.EndMinutes - seg.StartMinutes);
+                var segTask = _store.AddSchedule();
+                segTask.Title = title;
+                segTask.Note = Editor.Note ?? "";
+                segTask.Remind = Editor.Remind;
+                segTask.Repeat = Editor.Repeat == ScheduleEditorVM.NoRepeat ? "" : Editor.Repeat;
+                segTask.IsUrgent = Editor.IsUrgent;
+                segTask.IsImportant = Editor.IsImportant;
+                segTask.SetGoalBindings(Editor.SelectedGoalBindings);
+                segTask.Due = seg.Date.Date;
+                segTask.DueTime = dueTime;
+                segTask.StartTime = TimeSpan.FromMinutes(seg.StartMinutes);
+                segTask.EndTime = TimeSpan.FromMinutes(Math.Min(FocusSpanSplitter.MaxMinuteOfDay, seg.StartMinutes + segDuration));
+
+                foreach (var tag in resolvedTags) segTask.Tags.Add(tag);
+                foreach (var person in resolvedPersons) segTask.Persons.Add(person);
+                foreach (var location in resolvedLocations) segTask.Locations.Add(location);
+
+                if (targetStatus == 1)
+                {
+                    segTask.Done = true;
+                    _history.Append(segTask.Id, seg.Date.Date, done: true);
+                    completionSplit.Add(new CompletionUndoEvent(segTask.Id, seg.Date.Date, true));
+                }
+                else if (targetStatus == 2)
+                {
+                    segTask.Failed = true;
+                }
+
+                lastTask = segTask;
+            }
+
+            IsEditorOpen = false;
+            RebuildViews(lastTask);
+            CommitUndoSnapshot($"跨日记录并完成「{title}」", beforeSplit, completionSplit.Count > 0 ? completionSplit : null);
+            if (lastTask is not null) TaskTouched?.Invoke(lastTask);
+            Notify($"已跨日保存并完成 {segments.Length} 段「{title}」");
+            return;
+        }
+
         TaskVM task = null!;
         var before = BeginUndoSnapshot();
         task = Editor.Task ?? _store.AddSchedule();
@@ -4511,16 +4712,6 @@ public sealed class MainViewModel : ObservableObject
         });
         TaskTouched?.Invoke(task);
         Notify($"已关联目标「{goal.Title}」");
-    }
-
-    public void ClearGoal(TaskVM task)
-    {
-        if (!task.HasGoal) return;
-        RecordUndo($"取消目标关联「{task.Title}」", () =>
-        {
-            task.SetGoalBindings(Array.Empty<GoalBindingVM>());
-            Rebuild();
-        });
     }
 
     public void ToggleGoalExpand(GoalVM goal)
