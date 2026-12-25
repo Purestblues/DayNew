@@ -1,0 +1,8 @@
+node_modules/
+dist/
+ios/
+*.ipa
+*.xcarchive
+.DS_Store
+*.log
+*.tsbuildinfo

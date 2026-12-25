@@ -1,0 +1,174 @@
+/* =====================================================================
+   DayNew iOS — Nord Frost × iOS Liquid Glass Design Tokens
+   Snow Storm (Light) & Polar Night (Dark)
+   ===================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Base Nord Snow Storm surfaces */
+  --bg-canvas: #eceff4;
+  --bg-canvas-deep: #e2e8f2;
+  --surface-0: #eceff4;
+  --surface-1: #e5e9f0;
+  --surface-2: rgba(255, 255, 255, 0.86);
+  --surface-2-solid: #ffffff;
+  --surface-3: rgba(242, 245, 250, 0.78);
+  --surface-4: rgba(255, 255, 255, 0.96);
+
+  /* Aurora ambient canvas washes for realistic glass refraction */
+  --aurora-1: rgba(82, 124, 230, 0.14);
+  --aurora-2: rgba(136, 192, 208, 0.18);
+  --aurora-3: rgba(163, 190, 140, 0.12);
+  --aurora-4: rgba(180, 142, 173, 0.10);
+
+  /* Liquid Glass surfaces */
+  --glass-bg: rgba(255, 255, 255, 0.68);
+  --glass-bg-heavy: rgba(246, 248, 252, 0.84);
+  --glass-bg-dock: rgba(255, 255, 255, 0.74);
+  --glass-card: rgba(255, 255, 255, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-border-subtle: rgba(194, 202, 216, 0.56);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -0.5px 0 rgba(207, 214, 228, 0.4);
+  --glass-shadow: 0 8px 30px -10px rgba(46, 52, 64, 0.14), 0 2px 8px -2px rgba(46, 52, 64, 0.06);
+  --glass-shadow-sm: 0 4px 16px -6px rgba(46, 52, 64, 0.10), 0 1px 3px rgba(46, 52, 64, 0.04);
+  --dock-shadow: 0 16px 40px -12px rgba(46, 52, 64, 0.22), 0 2px 10px -2px rgba(46, 52, 64, 0.08);
+  --card-shadow: 0 2px 10px -4px rgba(46, 52, 64, 0.08), 0 1px 2px rgba(46, 52, 64, 0.03);
+  --card-shadow-lift: 0 20px 44px -12px rgba(46, 52, 64, 0.26), 0 4px 12px rgba(46, 52, 64, 0.10);
+
+  /* Crisp Nord borders */
+  --border-subtle: rgba(216, 222, 233, 0.85);
+  --border-strong: rgba(194, 202, 216, 0.95);
+  --divider: rgba(46, 52, 64, 0.08);
+
+  /* High-contrast Nord typography */
+  --text-primary: #1b2028;
+  --text-secondary: #4e586b;
+  --text-tertiary: #6a7488;
+  --text-disabled: #9aa3b5;
+
+  /* Brand & semantic accents */
+  --accent: #527ce6;
+  --accent-strong: #3b63d1;
+  --accent-soft: #78a0f0;
+  --accent-tint: rgba(82, 124, 230, 0.13);
+  --accent-tint-strong: rgba(82, 124, 230, 0.22);
+  --accent-glow: rgba(82, 124, 230, 0.34);
+  --on-accent: #ffffff;
+  --selection-pill: rgba(255, 255, 255, 0.94);
+
+  --success: #4a8d53;
+  --success-tint: rgba(92, 154, 100, 0.15);
+  --warning: #c27d2e;
+  --warning-tint: rgba(201, 138, 62, 0.16);
+  --danger: #bf505a;
+  --danger-tint: rgba(191, 97, 106, 0.14);
+  --frost-teal: #4c8ca0;
+  --frost-purple: #7d5b8c;
+
+  /* Timeline work hours highlight */
+  --work-hours-bg: rgba(82, 124, 230, 0.055);
+  --work-hours-border: rgba(82, 124, 230, 0.14);
+
+  /* Overlays */
+  --hover-overlay: rgba(46, 52, 64, 0.05);
+  --pressed-overlay: rgba(46, 52, 64, 0.09);
+  --scrim: rgba(27, 32, 40, 0.36);
+
+  /* Dynamic Island */
+  --island-bg: rgba(12, 15, 22, 0.94);
+  --island-surface: rgba(255, 255, 255, 0.09);
+  --island-text: #f5f7fb;
+  --island-border: rgba(255, 255, 255, 0.16);
+
+  /* Radii & Spacing */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-sheet: 28px;
+  --radius-pill: 9999px;
+
+  /* Safe areas */
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+
+  /* Layout metrics */
+  --dock-height: 64px;
+  --dock-bottom-gap: max(10px, calc(var(--sab) - 4px));
+  --content-bottom-pad: calc(var(--dock-height) + var(--dock-bottom-gap) + 34px);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-canvas: #12151c;
+  --bg-canvas-deep: #0e1016;
+  --surface-0: #12151c;
+  --surface-1: #161a23;
+  --surface-2: rgba(31, 36, 47, 0.84);
+  --surface-2-solid: #1f242f;
+  --surface-3: rgba(39, 45, 58, 0.78);
+  --surface-4: rgba(46, 52, 64, 0.92);
+
+  /* Polar Night subtle aurora refraction */
+  --aurora-1: rgba(102, 146, 240, 0.14);
+  --aurora-2: rgba(136, 192, 208, 0.09);
+  --aurora-3: rgba(163, 190, 140, 0.07);
+  --aurora-4: rgba(180, 142, 173, 0.09);
+
+  --glass-bg: rgba(24, 28, 38, 0.68);
+  --glass-bg-heavy: rgba(20, 24, 32, 0.86);
+  --glass-bg-dock: rgba(28, 33, 44, 0.76);
+  --glass-card: rgba(31, 36, 47, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-border-subtle: rgba(255, 255, 255, 0.075);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -0.5px 0 rgba(0, 0, 0, 0.35);
+  --glass-shadow: 0 12px 34px -10px rgba(0, 0, 0, 0.56), 0 2px 10px -2px rgba(0, 0, 0, 0.32);
+  --glass-shadow-sm: 0 6px 18px -6px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.24);
+  --dock-shadow: 0 20px 44px -12px rgba(0, 0, 0, 0.70), 0 2px 12px rgba(0, 0, 0, 0.38);
+  --card-shadow: 0 2px 12px -4px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.22);
+  --card-shadow-lift: 0 24px 50px -10px rgba(0, 0, 0, 0.72), 0 6px 18px rgba(0, 0, 0, 0.42);
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --divider: rgba(255, 255, 255, 0.07);
+
+  --text-primary: #f2f5fa;
+  --text-secondary: #b0bad0;
+  --text-tertiary: #828ea5;
+  --text-disabled: #556075;
+
+  --accent: #78a0f0;
+  --accent-strong: #5a86e8;
+  --accent-soft: #9bb8f5;
+  --accent-tint: rgba(120, 160, 240, 0.16);
+  --accent-tint-strong: rgba(120, 160, 240, 0.26);
+  --accent-glow: rgba(120, 160, 240, 0.36);
+  --on-accent: #0d131d;
+  --selection-pill: rgba(120, 160, 240, 0.20);
+
+  --success: #9bc184;
+  --success-tint: rgba(163, 190, 140, 0.16);
+  --warning: #ebcb8b;
+  --warning-tint: rgba(235, 203, 139, 0.16);
+  --danger: #e07b84;
+  --danger-tint: rgba(214, 116, 125, 0.17);
+  --frost-teal: #88c0d0;
+  --frost-purple: #c3a0be;
+
+  --work-hours-bg: rgba(120, 160, 240, 0.065);
+  --work-hours-border: rgba(120, 160, 240, 0.16);
+
+  --hover-overlay: rgba(236, 239, 244, 0.07);
+  --pressed-overlay: rgba(236, 239, 244, 0.12);
+  --scrim: rgba(4, 6, 12, 0.62);
+
+  /* Dynamic Island */
+  --island-bg: rgba(18, 22, 33, 0.96);
+  --island-surface: rgba(255, 255, 255, 0.08);
+  --island-text: #f5f7fb;
+  --island-border: rgba(155, 184, 245, 0.24);
+}
