@@ -27,7 +27,7 @@ npm.cmd run dev:iphone
 
 1. 将本仓库代码 push 到 GitHub（或 Fork 后推送到你的仓库）。
 2. 打开 GitHub 仓库 → **Actions** → 选择 **Build iOS IPA (Dynamic Island ActivityKit)**（推送 `ios-web/**` 时会自动触发，也可点击 **Run workflow** 手动触发）。
-3. 等待云端 `macos-15` 编译完成（约 3～5 分钟），在运行结果底部的 **Artifacts** 下载 `DayNew-iOS-unsigned-ipa`，解压得到 **`DayNew-iOS-unsigned.ipa`**。
+3. 等待云端 `macos-15-intel` 编译完成（约 3～5 分钟），在运行结果底部的 **Artifacts** 下载 `DayNew-iOS-unsigned-ipa`，解压得到 **`DayNew-iOS-unsigned.ipa`**。
 4. 若推送以 `ios-v` 开头的标签（如 `git tag ios-v1.0.0 && git push origin ios-v1.0.0`），工作流会自动把 `.ipa` 发布到 GitHub **Releases**。
 
 ## 侧载安装到 iPhone

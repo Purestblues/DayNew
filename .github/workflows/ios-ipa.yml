@@ -11,6 +11,10 @@ on:
         description: 'App Version (MARKETING_VERSION)'
         required: false
         default: '1.0.0'
+      runner:
+        description: 'GitHub Actions macOS runner label'
+        required: false
+        default: 'macos-15-intel'
   push:
     branches:
       - '**'
@@ -26,7 +30,7 @@ permissions:
 jobs:
   build-ios-ipa:
     name: Build Unsigned iOS IPA
-    runs-on: macos-15
+    runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 25
 
     steps:
@@ -72,6 +76,8 @@ jobs:
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
             -derivedDataPath ios/build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
