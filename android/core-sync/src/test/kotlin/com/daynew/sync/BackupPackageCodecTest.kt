@@ -63,6 +63,16 @@ class BackupPackageCodecTest {
         assertEquals(1, ready.dto.presets?.size)
         assertEquals(1, ready.completions.size)
         assertEquals("light", ready.preferences?.themeMode)
+        assertEquals(true, ready.preferences?.workHoursEnabled)
+        assertEquals(
+            listOf(
+                WorkHourSegmentDto("09:00", "12:00"),
+                WorkHourSegmentDto("13:30", "18:00"),
+            ),
+            ready.preferences?.workHoursSegments,
+        )
+        assertEquals(50, ready.preferences?.focusIntervalWorkMinutes)
+        assertEquals(10, ready.preferences?.focusIntervalBreakMinutes)
         assertEquals(null, ready.cloudSync)
 
         val timed = ready.dto.schedules.first { it.id == "s_timed" }
@@ -88,6 +98,10 @@ class BackupPackageCodecTest {
         assertEquals(timed.title, roundtrip.dto.schedules.first { it.id == "s_timed" }.title)
         assertEquals(ready.completions.size, roundtrip.completions.size)
         assertEquals(ready.preferences?.themeMode, roundtrip.preferences?.themeMode)
+        assertEquals(ready.preferences?.workHoursEnabled, roundtrip.preferences?.workHoursEnabled)
+        assertEquals(ready.preferences?.workHoursSegments, roundtrip.preferences?.workHoursSegments)
+        assertEquals(50, roundtrip.preferences?.focusIntervalWorkMinutes)
+        assertEquals(10, roundtrip.preferences?.focusIntervalBreakMinutes)
     }
 
     @Test
@@ -110,6 +124,14 @@ class BackupPackageCodecTest {
         assertEquals(2, unlocked.manifest?.schemaVersion)
         assertEquals("windows", unlocked.manifest?.platform)
         assertEquals("dark", unlocked.preferences?.themeMode)
+        assertEquals(false, unlocked.preferences?.workHoursEnabled)
+        assertEquals(
+            listOf(
+                WorkHourSegmentDto("08:30", "11:30"),
+                WorkHourSegmentDto("14:00", "24:00"),
+            ),
+            unlocked.preferences?.workHoursSegments,
+        )
         assertEquals("s3", unlocked.cloudSync?.syncProvider)
         assertEquals("fixture_webdav_password_value", unlocked.cloudSync?.webDavPassword)
         assertEquals("fixture_s3_secret_value", unlocked.cloudSync?.s3AccessKeySecret)

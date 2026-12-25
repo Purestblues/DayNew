@@ -43,7 +43,124 @@ public sealed class TimelineDayVM : ObservableObject
 
     public ObservableCollection<TimelineBlockVM> VisibleBlocks { get; } = new();
 
+    public ObservableCollection<TimelineDeadlineMarkerVM> Deadlines { get; } = new();
+
     public override string ToString() => $"{DayName} {DayNumber}";
+}
+
+/// <summary>时间轴背景上的工作时间段高亮条（O(1) 跟随缩放更新）。</summary>
+public sealed class TimelineWorkBandVM : ObservableObject
+{
+    private double _top;
+    private double _height;
+
+    public TimelineWorkBandVM(int startMinutes, int endMinutes, double top, double height)
+    {
+        StartMinutes = startMinutes;
+        EndMinutes = endMinutes;
+        _top = top;
+        _height = height;
+    }
+
+    public int StartMinutes { get; }
+    public int EndMinutes { get; }
+
+    public double Top
+    {
+        get => _top;
+        set => Set(ref _top, value);
+    }
+
+    public double Height
+    {
+        get => _height;
+        set => Set(ref _height, value);
+    }
+}
+
+public enum TimelineDeadlineSourceKind
+{
+    Schedule,
+    Goal,
+    GoalNode
+}
+
+/// <summary>单条截止日期（DDL）明细，挂在某天的 TimelineDeadlineMarkerVM 下。</summary>
+public sealed class TimelineDeadlineItemVM
+{
+    public string Title { get; init; } = "";
+    public TimelineDeadlineSourceKind SourceKind { get; init; }
+    public string? ScheduleId { get; init; }
+    public string? GoalId { get; init; }
+    public string? NodeId { get; init; }
+    public DateTime DueDate { get; init; }
+    public TimeSpan? DueTime { get; init; }
+    public bool IsCompleted { get; init; }
+    public bool IsOverdue { get; init; }
+    public Brush AccentBrush { get; init; } = Brushes.Transparent;
+
+    public string TimeLabel => DueTime is { } t ? $"{t.Hours:00}:{t.Minutes:00}" : "全天 00:01";
+
+    public string KindLabel => SourceKind switch
+    {
+        TimelineDeadlineSourceKind.Goal => "目标",
+        TimelineDeadlineSourceKind.GoalNode => "子目标",
+        _ => "日程"
+    };
+
+    public string DisplayLine => IsCompleted
+        ? $"[已完成] {TimeLabel} · {KindLabel}：{Title}"
+        : $"{TimeLabel} · {KindLabel}：{Title}";
+}
+
+/// <summary>时间轴上同一日同一位置（10 分钟窗口聚合）的 DDL 红线条目。</summary>
+public sealed class TimelineDeadlineMarkerVM : ObservableObject
+{
+    private double _top;
+
+    public TimelineDeadlineMarkerVM(double minutesFromMidnight, double top, IReadOnlyList<TimelineDeadlineItemVM> items)
+    {
+        MinutesFromMidnight = minutesFromMidnight;
+        _top = top;
+        Items = items;
+        AllCompleted = items.All(i => i.IsCompleted);
+    }
+
+    public double MinutesFromMidnight { get; }
+    public IReadOnlyList<TimelineDeadlineItemVM> Items { get; }
+    public bool AllCompleted { get; }
+    public int Count => Items.Count;
+    public bool HasMultiple => Items.Count > 1;
+    public double LineOpacity => AllCompleted ? 0.28 : 0.86;
+    public double LineHeight => AllCompleted ? 1.0 : 1.5;
+    public double BadgeOpacity => AllCompleted ? 0.45 : 0.96;
+
+    public double Top
+    {
+        get => _top;
+        set => Set(ref _top, value);
+    }
+
+    public double LabelTop => Math.Max(0, _top - 10);
+
+    public void UpdateScale(double pxPerHour)
+    {
+        Top = MinutesFromMidnight / 60.0 * pxPerHour;
+        OnPropertyChanged(nameof(LabelTop));
+    }
+
+    public string BadgeText
+    {
+        get
+        {
+            if (Items.Count > 1) return $"DDL ×{Items.Count}";
+            var title = Items[0].Title.Trim();
+            if (title.Length > 7) title = title[..7] + "…";
+            return $"DDL {title}";
+        }
+    }
+
+    public string TooltipText => string.Join("\n", Items.Select(i => i.DisplayLine));
 }
 
 /// <summary>时间轴上的一个块。支持连续缩放与边缘调时原地刷新。</summary>
@@ -394,6 +511,38 @@ public sealed class TimelineHourVM : ObservableObject
     }
 
     public override string ToString() => Text;
+}
+
+/// <summary>设置页中编辑单段工作时间的轻量行 VM。</summary>
+public sealed class WorkHourSegmentEditVM : ObservableObject
+{
+    private string _start;
+    private string _end;
+    private bool _hasError;
+
+    public WorkHourSegmentEditVM(string start, string end)
+    {
+        _start = start;
+        _end = end;
+    }
+
+    public string Start
+    {
+        get => _start;
+        set => Set(ref _start, value);
+    }
+
+    public string End
+    {
+        get => _end;
+        set => Set(ref _end, value);
+    }
+
+    public bool HasError
+    {
+        get => _hasError;
+        set => Set(ref _hasError, value);
+    }
 }
 
 /// <summary>缩放档位按钮。</summary>

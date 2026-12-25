@@ -131,9 +131,49 @@ data class TimelineBlockUi(
     val columnCount: Int,
 )
 
+enum class TimelineDeadlineSourceKind { SCHEDULE, GOAL, GOAL_NODE }
+
+data class TimelineDeadlineItemUi(
+    val id: String,
+    val title: String,
+    val sourceKind: TimelineDeadlineSourceKind,
+    val goalId: String? = null,
+    val dueDate: LocalDate,
+    val dueTime: java.time.LocalTime? = null,
+    val isCompleted: Boolean = false,
+    val isOverdue: Boolean = false,
+    val accentHex: String = "#BF616A",
+) {
+    val timeLabel: String
+        get() = dueTime?.let { "%02d:%02d".format(it.hour, it.minute) } ?: "全天 00:01"
+
+    val kindLabel: String
+        get() = when (sourceKind) {
+            TimelineDeadlineSourceKind.GOAL -> "目标"
+            TimelineDeadlineSourceKind.GOAL_NODE -> "子目标"
+            TimelineDeadlineSourceKind.SCHEDULE -> "日程"
+        }
+}
+
+data class TimelineDeadlineMarkerUi(
+    val minutesFromMidnight: Int,
+    val items: List<TimelineDeadlineItemUi>,
+) {
+    val allCompleted: Boolean get() = items.all { it.isCompleted }
+    val hasMultiple: Boolean get() = items.size > 1
+    val badgeText: String
+        get() = if (items.size > 1) {
+            "DDL ×${items.size}"
+        } else {
+            val t = items.first().title.trim()
+            "DDL ${if (t.length > 6) t.take(6) + "…" else t}"
+        }
+}
+
 data class DayTimelineUi(
     val blocks: List<TimelineBlockUi> = emptyList(),
     val allDaySchedules: List<ScheduleCardUi> = emptyList(),
+    val deadlineMarkers: List<TimelineDeadlineMarkerUi> = emptyList(),
 )
 
 data class DeadlineGoalItemUi(
@@ -142,6 +182,7 @@ data class DeadlineGoalItemUi(
     val subtitle: String?,
     val colorHex: String,
     val dueDate: LocalDate,
+    val dueTime: java.time.LocalTime? = null,
 )
 
 data class DeadlineDayGroupUi(
@@ -210,6 +251,11 @@ data class DayNewUiState(
     val editingLocationDraft: LocationDraft? = null,
     val toast: ToastNotice? = null,
     val isDarkThemeOverride: Boolean? = null,
+    val workHoursEnabled: Boolean = true,
+    val workHoursSegments: List<com.daynew.sync.WorkHourSegmentDto> = com.daynew.sync.WorkHoursRules.defaultSegments(),
+    val workHoursError: String? = null,
+    val focusIntervalWorkMinutes: Int = 45,
+    val focusIntervalBreakMinutes: Int = 15,
     val deviceId: String = "",
     val dataDirPath: String = "",
     val completionsCount: Int = 0,
@@ -217,6 +263,7 @@ data class DayNewUiState(
     val syncStatus: SyncStatusUi = SyncStatusUi(),
     val exactAlarmAllowed: Boolean = true,
     val batteryOptimizationIgnored: Boolean = true,
+    val scheduledReminderCount: Int = 0,
     val pendingImportPreview: ImportPackagePreview? = null,
     val pendingEncryptedImport: PendingEncryptedImport? = null,
     val focus: FocusUiState = FocusUiState(),
@@ -252,8 +299,14 @@ class MainScreenViewModel(
         val locationDraft: LocationDraft? = null,
         val toast: ToastNotice? = null,
         val darkOverride: Boolean? = null,
+        val workHoursEnabled: Boolean = true,
+        val workHoursSegments: List<com.daynew.sync.WorkHourSegmentDto> = com.daynew.sync.WorkHoursRules.defaultSegments(),
+        val workHoursError: String? = null,
+        val focusIntervalWorkMinutes: Int = 45,
+        val focusIntervalBreakMinutes: Int = 15,
         val exactAlarmAllowed: Boolean = true,
         val batteryOptimizationIgnored: Boolean = true,
+        val scheduledReminderCount: Int = 0,
         val pendingImportPreview: ImportPackagePreview? = null,
         val pendingEncryptedImport: PendingEncryptedImport? = null,
     )
@@ -263,8 +316,13 @@ class MainScreenViewModel(
             timelineDate = nowProvider().toLocalDate(),
             toast = repository.loadNotice?.let { ToastNotice(++toastSequence, it) },
             darkOverride = uiPreferences?.getDarkThemeOverride(),
+            workHoursEnabled = uiPreferences?.isWorkHoursEnabled() ?: true,
+            workHoursSegments = uiPreferences?.getWorkHoursSegments() ?: com.daynew.sync.WorkHoursRules.defaultSegments(),
+            focusIntervalWorkMinutes = uiPreferences?.getFocusIntervalWorkMinutes() ?: 45,
+            focusIntervalBreakMinutes = uiPreferences?.getFocusIntervalBreakMinutes() ?: 15,
             exactAlarmAllowed = alarmScheduler?.canScheduleExactAlarms() ?: true,
             batteryOptimizationIgnored = alarmScheduler?.isIgnoringBatteryOptimizations() ?: true,
+            scheduledReminderCount = alarmScheduler?.lastScheduledCount ?: 0,
         )
     )
 
@@ -311,6 +369,42 @@ class MainScreenViewModel(
         focusController?.startFreeFocus(title)
     }
 
+    fun setFocusIntervalMinutes(workMinutes: Int, breakMinutes: Int) {
+        val w = workMinutes.coerceIn(1, 240)
+        val b = breakMinutes.coerceIn(1, 240)
+        uiPreferences?.setFocusIntervalWorkMinutes(w)
+        uiPreferences?.setFocusIntervalBreakMinutes(b)
+        controlsFlow.update { it.copy(focusIntervalWorkMinutes = w, focusIntervalBreakMinutes = b) }
+    }
+
+    fun startAutoIntervalFocus() {
+        val ctrl = controlsFlow.value
+        focusController?.startAutoInterval(ctrl.focusIntervalWorkMinutes, ctrl.focusIntervalBreakMinutes)
+    }
+
+    fun commitIntervalSummary(entries: List<DayNewRepository.IntervalFocusPersistEntry>) {
+        val count = repository.persistAutoIntervalFocusSegments(entries, nowProvider())
+        val switchId = focusController?.clearPendingIntervalSummary()
+        if (count > 0) showToast("已写入 $count 条专注日程")
+        if (!switchId.isNullOrBlank()) {
+            focusController?.startTaskFocus(switchId, customMinutes = null, stopwatch = false)
+        }
+    }
+
+    fun dismissIntervalSummary() {
+        val switchId = focusController?.clearPendingIntervalSummary()
+        if (!switchId.isNullOrBlank()) {
+            focusController?.startTaskFocus(switchId, customMinutes = null, stopwatch = false)
+        }
+    }
+
+    fun endActiveIntervalFocusFromNotification() {
+        val session = focusController?.state?.value?.session ?: return
+        if (session.autoInterval) {
+            focusController.endAutoInterval(switchToConflictTaskId = null)
+        }
+    }
+
     fun startTaskFocus(taskId: String, minutes: Int?, stopwatch: Boolean) {
         focusController?.startTaskFocus(taskId, minutes, stopwatch)
     }
@@ -352,7 +446,7 @@ class MainScreenViewModel(
 
     fun endActiveFreeFocusFromNotification() {
         val session = focusController?.state?.value?.session ?: return
-        if (session.task == null) {
+        if (!session.autoInterval && session.task == null) {
             completeFreeFocusToSchedule(session)
         }
     }
@@ -830,14 +924,38 @@ class MainScreenViewModel(
         }
     }
 
+    fun openScheduleFromNotification(scheduleId: String) {
+        val item = repository.getScheduleById(scheduleId)
+        if (item == null || item.del) {
+            showToast("该日程已不存在")
+            return
+        }
+        val parsed = DeadlineRules.parseDue(item.due)
+        val parsedDate = parsed.date
+        val hasRange = !item.start.isNullOrBlank() && !item.end.isNullOrBlank()
+        when {
+            parsedDate == null -> selectPage(AppPage.FUTURE)
+            hasRange -> {
+                selectPage(AppPage.TIMELINE)
+                selectTimelineDate(parsedDate)
+            }
+            item.isEnded -> selectPage(AppPage.OVERVIEW)
+            else -> selectPage(AppPage.DEADLINES)
+        }
+        openEditSheet(scheduleId)
+    }
+
     fun refreshPermissionsState() {
         focusController?.refresh()
         val allowed = alarmScheduler?.canScheduleExactAlarms() ?: true
         val batteryIgnored = alarmScheduler?.isIgnoringBatteryOptimizations() ?: true
+        val scheduledCount = alarmScheduler?.lastScheduledCount
+            ?: com.daynew.app.alarm.ReminderTriggerPlanner.planUpcoming(repository.currentStore(), nowProvider()).size
         controlsFlow.update {
             it.copy(
                 exactAlarmAllowed = allowed,
                 batteryOptimizationIgnored = batteryIgnored,
+                scheduledReminderCount = scheduledCount,
             )
         }
     }
@@ -1024,6 +1142,54 @@ class MainScreenViewModel(
         }
     }
 
+    fun setWorkHoursEnabled(enabled: Boolean) {
+        uiPreferences?.setWorkHoursEnabled(enabled)
+        controlsFlow.update { it.copy(workHoursEnabled = enabled, workHoursError = null) }
+    }
+
+    fun addWorkHourSegment() {
+        val current = controlsFlow.value.workHoursSegments
+        val lastEnd = current.lastOrNull()?.let { com.daynew.sync.WorkHoursRules.parseMinutes(it.end, allow2400 = true) }
+        val (s, e) = if (lastEnd != null && lastEnd < 23 * 60) {
+            val ns = minOf(lastEnd + 60, 22 * 60)
+            val ne = minOf(ns + 120, 24 * 60)
+            com.daynew.sync.WorkHoursRules.formatMinutes(ns) to com.daynew.sync.WorkHoursRules.formatMinutes(ne)
+        } else {
+            "09:00" to "12:00"
+        }
+        val next = com.daynew.sync.WorkHoursRules.normalize(current + com.daynew.sync.WorkHourSegmentDto(s, e))
+        uiPreferences?.setWorkHoursSegments(next)
+        controlsFlow.update { it.copy(workHoursSegments = next, workHoursError = null) }
+    }
+
+    fun updateWorkHourSegment(index: Int, start: String, end: String) {
+        val current = controlsFlow.value.workHoursSegments.toMutableList()
+        if (index !in current.indices) return
+        val parsed = com.daynew.sync.WorkHoursRules.parseSegment(start, end)
+        if (parsed is com.daynew.sync.WorkHourParseResult.Invalid) {
+            controlsFlow.update { it.copy(workHoursError = parsed.error) }
+            return
+        }
+        current[index] = (parsed as com.daynew.sync.WorkHourParseResult.Valid).range.toDto()
+        val normalized = com.daynew.sync.WorkHoursRules.normalize(current)
+        uiPreferences?.setWorkHoursSegments(normalized)
+        controlsFlow.update { it.copy(workHoursSegments = normalized, workHoursError = null) }
+    }
+
+    fun removeWorkHourSegment(index: Int) {
+        val current = controlsFlow.value.workHoursSegments.toMutableList()
+        if (index !in current.indices) return
+        current.removeAt(index)
+        uiPreferences?.setWorkHoursSegments(current)
+        controlsFlow.update { it.copy(workHoursSegments = current, workHoursError = null) }
+    }
+
+    fun resetWorkHoursToDefault() {
+        val defaults = com.daynew.sync.WorkHoursRules.defaultSegments()
+        uiPreferences?.resetWorkHoursToDefault()
+        controlsFlow.update { it.copy(workHoursEnabled = true, workHoursSegments = defaults, workHoursError = null) }
+    }
+
     fun dismissEncryptedImport() {
         controlsFlow.update { it.copy(pendingEncryptedImport = null) }
     }
@@ -1049,7 +1215,14 @@ class MainScreenViewModel(
             }
             result.onSuccess { res ->
                 if (res.appliedPreferences) {
-                    controlsFlow.update { it.copy(darkOverride = uiPreferences?.getDarkThemeOverride()) }
+                    controlsFlow.update {
+                        it.copy(
+                            darkOverride = uiPreferences?.getDarkThemeOverride(),
+                            workHoursEnabled = uiPreferences?.isWorkHoursEnabled() ?: it.workHoursEnabled,
+                            workHoursSegments = uiPreferences?.getWorkHoursSegments() ?: it.workHoursSegments,
+                            workHoursError = null,
+                        )
+                    }
                 }
                 val modeLabel = if (merge) "按 ID 合并完成" else "覆盖导入完成"
                 val extras = buildList {
@@ -1097,10 +1270,17 @@ class MainScreenViewModel(
             editingLocationDraft = controls.locationDraft,
             toast = controls.toast,
             isDarkThemeOverride = controls.darkOverride,
+            workHoursEnabled = controls.workHoursEnabled,
+            workHoursSegments = controls.workHoursSegments,
+            workHoursError = controls.workHoursError,
+            focusIntervalWorkMinutes = controls.focusIntervalWorkMinutes,
+            focusIntervalBreakMinutes = controls.focusIntervalBreakMinutes,
             completionsCount = completionsCount,
             syncStatus = syncStatus,
             exactAlarmAllowed = controls.exactAlarmAllowed,
             batteryOptimizationIgnored = controls.batteryOptimizationIgnored,
+            scheduledReminderCount = if (controls.scheduledReminderCount > 0) controls.scheduledReminderCount
+            else com.daynew.app.alarm.ReminderTriggerPlanner.planUpcoming(store, nowProvider()).size,
             pendingImportPreview = controls.pendingImportPreview,
             pendingEncryptedImport = controls.pendingEncryptedImport,
         )
@@ -1206,38 +1386,93 @@ class MainScreenViewModel(
             }
         }
 
-        // 未完成且有截止日的目标及其子节点也汇入截止日期分组
+        val timelineDeadlineItemsByDate = mutableMapOf<LocalDate, MutableList<TimelineDeadlineItemUi>>()
+        for (item in activeSchedules) {
+            val parsed = DeadlineRules.parseDue(item.due)
+            val d = parsed.date ?: continue
+            if (!item.start.isNullOrBlank() && parsed.dueTime == null) continue
+            val isOverdue = !item.isEnded && (d.isBefore(today) || (d == today && parsed.dueTime != null && !now.toLocalTime().isBefore(parsed.dueTime)))
+            timelineDeadlineItemsByDate.getOrPut(d) { mutableListOf() }.add(
+                TimelineDeadlineItemUi(
+                    id = item.id,
+                    title = item.title.ifBlank { "未命名" },
+                    sourceKind = TimelineDeadlineSourceKind.SCHEDULE,
+                    dueDate = d,
+                    dueTime = parsed.dueTime,
+                    isCompleted = item.isEnded,
+                    isOverdue = isOverdue,
+                    accentHex = item.goalRefs.firstOrNull()?.goalId?.let { goalsById[it]?.color }?.ifBlank { "#BF616A" } ?: "#BF616A",
+                ),
+            )
+        }
+
+        // 未完成且有截止日的目标及其子节点汇入截止日期分组；同时全部目标/子目标（含已完成）汇入时间轴 DDL 红线
         for (goal in activeGoals) {
-            if (goal.isCompleted) continue
             val goalColor = goal.color.ifBlank { "#527CE6" }
-            DeadlineRules.parseDue(goal.due).date?.let { dueDate ->
-                deadlineGoalGroups.getOrPut(dueDate) { mutableListOf() }.add(
-                    DeadlineGoalItemUi(
-                        goalId = goal.id,
-                        title = goal.title,
-                        subtitle = "远景目标",
-                        colorHex = goalColor,
-                        dueDate = dueDate,
+            val parsedGoal = DeadlineRules.parseDue(goal.due)
+            parsedGoal.date?.let { dueDate ->
+                if (!goal.isCompleted) {
+                    deadlineGoalGroups.getOrPut(dueDate) { mutableListOf() }.add(
+                        DeadlineGoalItemUi(
+                            goalId = goal.id,
+                            title = goal.title,
+                            subtitle = "远景目标",
+                            colorHex = goalColor,
+                            dueDate = dueDate,
+                            dueTime = parsedGoal.dueTime,
+                        )
                     )
+                }
+                val isOverdue = !goal.isCompleted && (dueDate.isBefore(today) || (dueDate == today && parsedGoal.dueTime != null && !now.toLocalTime().isBefore(parsedGoal.dueTime)))
+                timelineDeadlineItemsByDate.getOrPut(dueDate) { mutableListOf() }.add(
+                    TimelineDeadlineItemUi(
+                        id = goal.id,
+                        title = goal.title.ifBlank { "未命名目标" },
+                        sourceKind = TimelineDeadlineSourceKind.GOAL,
+                        goalId = goal.id,
+                        dueDate = dueDate,
+                        dueTime = parsedGoal.dueTime,
+                        isCompleted = goal.isCompleted,
+                        isOverdue = isOverdue,
+                        accentHex = goalColor,
+                    ),
                 )
             }
             for (node in goal.nodes) {
-                if (node.isCompleted) continue
-                DeadlineRules.parseDue(node.due).date?.let { nodeDate ->
-                    deadlineGoalGroups.getOrPut(nodeDate) { mutableListOf() }.add(
-                        DeadlineGoalItemUi(
-                            goalId = goal.id,
-                            title = node.title,
-                            subtitle = "子节点 · ${goal.title}",
-                            colorHex = goalColor,
-                            dueDate = nodeDate,
+                val parsedNode = DeadlineRules.parseDue(node.due)
+                parsedNode.date?.let { nodeDate ->
+                    val done = goal.isCompleted || node.isCompleted
+                    if (!done) {
+                        deadlineGoalGroups.getOrPut(nodeDate) { mutableListOf() }.add(
+                            DeadlineGoalItemUi(
+                                goalId = goal.id,
+                                title = node.title,
+                                subtitle = "子节点 · ${goal.title}",
+                                colorHex = goalColor,
+                                dueDate = nodeDate,
+                                dueTime = parsedNode.dueTime,
+                            )
                         )
+                    }
+                    val isOverdue = !done && (nodeDate.isBefore(today) || (nodeDate == today && parsedNode.dueTime != null && !now.toLocalTime().isBefore(parsedNode.dueTime)))
+                    timelineDeadlineItemsByDate.getOrPut(nodeDate) { mutableListOf() }.add(
+                        TimelineDeadlineItemUi(
+                            id = "${goal.id}:${node.id}",
+                            title = node.title.ifBlank { "未命名节点" },
+                            sourceKind = TimelineDeadlineSourceKind.GOAL_NODE,
+                            goalId = goal.id,
+                            dueDate = nodeDate,
+                            dueTime = parsedNode.dueTime,
+                            isCompleted = done,
+                            isOverdue = isOverdue,
+                            accentHex = goalColor,
+                        ),
                     )
                 }
             }
         }
 
-        val allTimelineDates = (timelineInputsByDate.keys + timelineAllDayByDate.keys)
+        val allTimelineDates = (timelineInputsByDate.keys + timelineAllDayByDate.keys + timelineDeadlineItemsByDate.keys)
         val timelineByDate = allTimelineDates.associateWith { date ->
             val daySlots = computeTimelineOverlapLayout(timelineInputsByDate[date].orEmpty())
             val dayBlocks = daySlots.mapNotNull { slot ->
@@ -1251,7 +1486,8 @@ class MainScreenViewModel(
                 )
             }
             val dayAllDay = timelineAllDayByDate[date].orEmpty().sortedWith(cardOrder)
-            DayTimelineUi(blocks = dayBlocks, allDaySchedules = dayAllDay)
+            val markers = buildDeadlineMarkers(timelineDeadlineItemsByDate[date].orEmpty())
+            DayTimelineUi(blocks = dayBlocks, allDaySchedules = dayAllDay, deadlineMarkers = markers)
         }
 
         val allDeadlineDates = (deadlineScheduleGroups.keys + deadlineGoalGroups.keys).toSortedSet()
@@ -1406,7 +1642,33 @@ class MainScreenViewModel(
         }
     }
 
-    private fun formatDeadlineHeader(date: LocalDate, today: LocalDate): String {
+    private fun buildDeadlineMarkers(items: List<TimelineDeadlineItemUi>): List<TimelineDeadlineMarkerUi> {
+    if (items.isEmpty()) return emptyList()
+    val ordered = items
+        .map { item -> item to (item.dueTime?.let { it.hour * 60 + it.minute } ?: 1) }
+        .sortedWith(
+            compareBy<Pair<TimelineDeadlineItemUi, Int>> { it.second }
+                .thenBy { if (it.first.isCompleted) 1 else 0 }
+                .thenBy { it.first.title },
+        )
+
+    val markers = mutableListOf<TimelineDeadlineMarkerUi>()
+    var i = 0
+    while (i < ordered.size) {
+        val anchorMinutes = ordered[i].second
+        val group = mutableListOf(ordered[i].first)
+        var j = i + 1
+        while (j < ordered.size && ordered[j].second - anchorMinutes <= 10) {
+            group.add(ordered[j].first)
+            j++
+        }
+        markers.add(TimelineDeadlineMarkerUi(minutesFromMidnight = anchorMinutes, items = group))
+        i = j
+    }
+    return markers
+}
+
+private fun formatDeadlineHeader(date: LocalDate, today: LocalDate): String {
         val weekday = date.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, Locale.CHINA)
         val dateText = if (date.year == today.year) {
             "${date.monthValue}月${date.dayOfMonth}日"

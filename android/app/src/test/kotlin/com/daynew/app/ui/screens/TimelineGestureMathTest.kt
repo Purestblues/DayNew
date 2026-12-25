@@ -93,4 +93,13 @@ class TimelineGestureMathTest {
             assertEquals(h, TimelineGestureMath.heightFromZoomFraction(f), 0.001f)
         }
     }
+
+    @Test fun overscrollOffsetDampsMonotonicallyAndRespectsCap() {
+        assertEquals(0f, TimelineGestureMath.computeOverscrollOffsetPx(0f, 36f), 0.0001f)
+        val small = TimelineGestureMath.computeOverscrollOffsetPx(40f, 36f)
+        val large = TimelineGestureMath.computeOverscrollOffsetPx(400f, 36f)
+        val huge = TimelineGestureMath.computeOverscrollOffsetPx(10000f, 36f)
+        assertEquals(true, small > 0f && small < large && large < huge && huge < 36f)
+        assertEquals(-small, TimelineGestureMath.computeOverscrollOffsetPx(-40f, 36f), 0.0001f)
+    }
 }

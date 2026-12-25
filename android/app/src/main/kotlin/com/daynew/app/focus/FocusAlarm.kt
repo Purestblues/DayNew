@@ -54,13 +54,15 @@ internal class FocusAlarm(private val context: Context) {
         var hint: String? = null
 
         val duration = session.durationMs
-        if (duration != null && !session.expiryNotified) {
+        if (duration != null && (session.autoInterval || !session.expiryNotified)) {
             val deadline = session.anchorElapsedMs + (duration - session.accumulatedMs).coerceAtLeast(0)
             hint = scheduleAlarm(manager, deadline, actionIntent(session, FocusAction.EXPIRE))
         }
 
-        if (!session.longFocusAlerted) {
-            val remainingLong = (FocusSession.LONG_FOCUS_INTERVAL_MS - (session.accumulatedMs - session.longFocusAnchorMs)).coerceAtLeast(0L)
+        // 间歇模式仅在专注阶段排布 5 小时提醒闹钟，休息阶段不累加
+        if (!session.longFocusAlerted && !session.isIntervalBreak) {
+            val alreadyFocused = if (session.autoInterval) session.intervalFocusAccumulatedMs + session.accumulatedMs else session.accumulatedMs
+            val remainingLong = (FocusSession.LONG_FOCUS_INTERVAL_MS - (alreadyFocused - session.longFocusAnchorMs)).coerceAtLeast(0L)
             val longDeadline = session.anchorElapsedMs + remainingLong
             val longHint = scheduleAlarm(manager, longDeadline, actionIntent(session, FocusAction.LONG_FOCUS_ALERT))
             if (hint == null) hint = longHint
@@ -106,6 +108,10 @@ internal class FocusAlarm(private val context: Context) {
         NotificationManagerCompat.from(context).cancel(LONG_FOCUS_NOTIFICATION_TAG, LONG_FOCUS_NOTIFICATION_ID)
     }
 
+    fun clearIntervalConflictNotification() {
+        NotificationManagerCompat.from(context).cancel(INTERVAL_CONFLICT_TAG, INTERVAL_CONFLICT_ID)
+    }
+
     fun clearLiveNotification() {
         lastLiveKey = null
         NotificationManagerCompat.from(context).cancel(LIVE_NOTIFICATION_TAG, LIVE_NOTIFICATION_ID)
@@ -143,18 +149,20 @@ internal class FocusAlarm(private val context: Context) {
         val openPending = PendingIntent.getActivity(context, 0, openIntent, FLAGS)
         val contentText = when {
             !session.running -> if (overtime) "已超时 · 计时已暂停" else "计时已暂停"
+            session.autoInterval -> if (session.isIntervalBreak) "第 ${session.intervalRound} 轮休息中" else "第 ${session.intervalRound} 轮专注中"
             overtime -> "倒计时已到期，仍在计时"
             duration != null -> session.scheduleTimeRange ?: "目标 ${duration / FocusSession.MINUTE_MS} 分钟"
             else -> "正计时进行中"
         }
         val pauseOrResumeAction = if (session.running) FocusAction.PAUSE else FocusAction.RESUME
         val pauseOrResumeLabel = if (session.running) "暂停" else "继续"
-        val canExtend = duration != null && duration < 180 * FocusSession.MINUTE_MS
-        val stopLabel = if (session.autoFollow) "跳过" else "结束"
+        val canExtend = !session.autoInterval && duration != null && duration < 180 * FocusSession.MINUTE_MS
+        val stopLabel = if (session.autoInterval) "结束模式" else if (session.autoFollow) "跳过" else "结束"
+        val stopAction = if (session.autoInterval) FocusAction.END_INTERVAL else FocusAction.STOP
 
         val builder = NotificationCompat.Builder(context, LIVE_CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(session.title)
+            .setContentTitle(if (session.autoInterval) (if (session.isIntervalBreak) "休息 · 第 ${session.intervalRound} 轮" else "自动间歇专注 · 第 ${session.intervalRound} 轮") else session.title)
             .setContentText(contentText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -167,7 +175,7 @@ internal class FocusAlarm(private val context: Context) {
         if (canExtend) {
             builder.addAction(0, "+5 分钟", actionIntent(session, FocusAction.EXTEND))
         }
-        builder.addAction(0, stopLabel, actionIntent(session, FocusAction.STOP))
+        builder.addAction(0, stopLabel, actionIntent(session, stopAction))
 
         if (session.running) {
             builder.setShowWhen(true).setUsesChronometer(true)
@@ -230,18 +238,30 @@ internal class FocusAlarm(private val context: Context) {
         }
         val openPending = PendingIntent.getActivity(context, 0, openIntent, FLAGS)
 
-        val endPending = if (session.task == null) {
-            val endFreeIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                data = identity(session, "long-end-free")
-                putExtra(EXTRA_OPEN_FOCUS, true)
-                putExtra(EXTRA_END_FREE_FOCUS, true)
-                putExtra(EXTRA_SESSION_ID, session.id)
-                putExtra(EXTRA_REVISION, session.revision)
+        val endPending = when {
+            session.autoInterval -> {
+                val endIntervalIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    data = identity(session, "long-end-interval")
+                    putExtra(EXTRA_OPEN_FOCUS, true)
+                    putExtra(EXTRA_END_INTERVAL_FOCUS, true)
+                    putExtra(EXTRA_SESSION_ID, session.id)
+                    putExtra(EXTRA_REVISION, session.revision)
+                }
+                PendingIntent.getActivity(context, 0, endIntervalIntent, FLAGS)
             }
-            PendingIntent.getActivity(context, 0, endFreeIntent, FLAGS)
-        } else {
-            actionIntent(session, FocusAction.END_LONG_FOCUS)
+            session.task == null -> {
+                val endFreeIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    data = identity(session, "long-end-free")
+                    putExtra(EXTRA_OPEN_FOCUS, true)
+                    putExtra(EXTRA_END_FREE_FOCUS, true)
+                    putExtra(EXTRA_SESSION_ID, session.id)
+                    putExtra(EXTRA_REVISION, session.revision)
+                }
+                PendingIntent.getActivity(context, 0, endFreeIntent, FLAGS)
+            }
+            else -> actionIntent(session, FocusAction.END_LONG_FOCUS)
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL)
@@ -260,6 +280,57 @@ internal class FocusAlarm(private val context: Context) {
             NotificationManagerCompat.from(context).notify(LONG_FOCUS_NOTIFICATION_TAG, LONG_FOCUS_NOTIFICATION_ID, builder.build())
             true
         }.getOrDefault(false)
+    }
+
+    fun notifyIntervalPhase(session: FocusSession, round: Int, enteringBreak: Boolean, nextMinutes: Int) {
+        if (!notificationAllowed()) return
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            data = identity(session, "interval-phase-$round-$enteringBreak")
+            putExtra(EXTRA_OPEN_FOCUS, true)
+        }
+        val openPending = PendingIntent.getActivity(context, 0, openIntent, FLAGS)
+        val title = if (enteringBreak) "第 $round 轮专注完成 · 开始休息" else "休息结束 · 开始第 $round 轮专注"
+        val body = if (enteringBreak) {
+            "已自动切换为 $nextMinutes 分钟休息，结束后会自动写入「休息」日程。"
+        } else {
+            "已自动写入上一轮「休息」日程，进入 $nextMinutes 分钟专注。"
+        }
+        val builder = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(openPending)
+            .setAutoCancel(true)
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_TAG, NOTIFICATION_ID, builder.build())
+        }
+    }
+
+    fun notifyIntervalConflict(session: FocusSession, conflictTitle: String, rangeText: String) {
+        if (!notificationAllowed()) return
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            data = identity(session, "interval-conflict-open")
+            putExtra(EXTRA_OPEN_FOCUS, true)
+        }
+        val openPending = PendingIntent.getActivity(context, 0, openIntent, FLAGS)
+        val builder = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("日程时间冲突 · $conflictTitle")
+            .setContentText("原定日程（$rangeText）已开始，请选择继续当前间歇专注还是按原有日程开始。")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setContentIntent(openPending)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .addAction(0, "继续当前专注", actionIntent(session, FocusAction.INTERVAL_KEEP))
+            .addAction(0, "按原有日程开始", actionIntent(session, FocusAction.INTERVAL_SWITCH_TO_SCHEDULE))
+        runCatching {
+            NotificationManagerCompat.from(context).notify(INTERVAL_CONFLICT_TAG, INTERVAL_CONFLICT_ID, builder.build())
+        }
     }
 
     fun notifyRestReminder(session: FocusSession) {
@@ -294,6 +365,7 @@ internal class FocusAlarm(private val context: Context) {
     companion object {
         const val EXTRA_OPEN_FOCUS = "extra_open_focus"
         const val EXTRA_END_FREE_FOCUS = "extra_end_free_focus"
+        const val EXTRA_END_INTERVAL_FOCUS = "extra_end_interval_focus"
         const val EXTRA_SESSION_ID = "focus_session_id"
         const val EXTRA_REVISION = "focus_revision"
         const val EXTRA_COMMAND = "focus_command"
@@ -306,6 +378,8 @@ internal class FocusAlarm(private val context: Context) {
         private const val LIVE_NOTIFICATION_ID = 2
         private const val LONG_FOCUS_NOTIFICATION_TAG = "focus_long"
         private const val LONG_FOCUS_NOTIFICATION_ID = 3
+        private const val INTERVAL_CONFLICT_TAG = "focus_interval_conflict"
+        private const val INTERVAL_CONFLICT_ID = 4
         private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     }
 }

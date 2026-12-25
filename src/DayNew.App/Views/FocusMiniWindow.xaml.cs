@@ -192,6 +192,7 @@ public partial class FocusMiniWindow : Window
         {
             "overtime" => "Danger",
             "paused" => "Warning",
+            "break" => "Success",
             "idle" => "TextDisabled",
             _ => "Accent"
         };
@@ -251,6 +252,8 @@ public partial class FocusMiniWindow : Window
     private void Extend_Click(object sender, RoutedEventArgs e) => _focus.ExtendMinutes(5);
 
     private void Complete_Click(object sender, RoutedEventArgs e) => _focus.CompleteCurrent();
+
+    private void Stop_Click(object sender, RoutedEventArgs e) => _focus.StopOrSkip();
 
     private void StartFree_Click(object sender, RoutedEventArgs e) => _focus.StartFreeFocus();
 

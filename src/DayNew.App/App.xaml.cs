@@ -111,15 +111,28 @@ public partial class App : Application
                 onEndLongFocus: () =>
                 {
                     ShowMainWindow();
-                    _vm.Focus.CompleteCurrent();
+                    if (_vm.Focus.IsAutoInterval) _vm.Focus.EndAutoInterval();
+                    else _vm.Focus.CompleteCurrent();
                 },
                 onContinueLongFocus: () =>
                 {
                     _vm.Focus.ConfirmStillFocusing();
                     _notifications?.ShowFocusRestReminder();
+                },
+                onOpenTask: id =>
+                {
+                    ShowMainWindow();
+                    _vm.OpenTaskFromNotification(id);
+                },
+                onKeepInterval: () => _vm.Focus.KeepAutoIntervalOnConflict(),
+                onSwitchIntervalToSchedule: () =>
+                {
+                    ShowMainWindow();
+                    _vm.Focus.SwitchToConflictSchedule();
                 });
 
             _vm.TaskTouched += _notifications.ResetTaskFires;
+            _vm.TaskRemoved += _notifications.RemoveTaskFires;
             _vm.SummaryChanged += _tray.UpdateTooltip;
 
             _vm.Focus.SessionStarted += () =>
@@ -131,6 +144,11 @@ public partial class App : Application
             _vm.Focus.Ticked += () => _tray?.UpdateFocusOverride(_vm.Focus.TrayStatusText);
             _vm.Focus.CountdownFinished += (title, taskId) => _notifications?.ShowFocusFinishedNotification(title, taskId);
             _vm.Focus.LongFocusAlertTriggered += (title, hours) => _notifications?.ShowLongFocusAlert(title, hours);
+            _vm.Focus.IntervalPhaseSwitched += (round, enteringBreak, nextMins) =>
+                _notifications?.ShowIntervalPhaseNotification(round, enteringBreak, nextMins);
+            _vm.Focus.IntervalScheduleConflictDetected += conflict =>
+                _notifications?.ShowIntervalConflictNotification(conflict);
+            _vm.Focus.AutoIntervalEnded += _ => ShowMainWindow();
             _vm.Focus.FreeFocusCompleted += (title, startedAt, endedAt) =>
             {
                 ShowMainWindow();
@@ -463,7 +481,11 @@ public partial class App : Application
             {
                 if (MainWindow is MainWindow mw)
                     CaptureWindowBounds(mw);
-                if (_notifications is not null) _vm.TaskTouched -= _notifications.ResetTaskFires;
+                if (_notifications is not null)
+                {
+                    _vm.TaskTouched -= _notifications.ResetTaskFires;
+                    _vm.TaskRemoved -= _notifications.RemoveTaskFires;
+                }
                 if (_tray is not null) _vm.SummaryChanged -= _tray.UpdateTooltip;
                 _vm.StopBackgroundTimers();
                 _vm.FlushSave();

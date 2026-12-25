@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -21,6 +22,10 @@ object ReminderNotificationHelper {
     const val EXTRA_TITLE = "extra_title"
     const val EXTRA_CONTENT = "extra_content"
     const val EXTRA_IS_TEST = "extra_is_test"
+    const val EXTRA_IS_SNOOZE = "extra_is_snooze"
+    const val EXTRA_EXPECTED_DUE = "extra_expected_due"
+    const val EXTRA_EXPECTED_START = "extra_expected_start"
+    const val EXTRA_EXPECTED_REMIND = "extra_expected_remind"
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -30,7 +35,7 @@ object ReminderNotificationHelper {
             "日程节点提醒",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "日程提前 15 分钟、提前 5 分钟、开始与结束/截止节点提醒"
+            description = "日程提前 1 周/3 天/1 天/15 分钟/5 分钟、开始与结束/截止节点提醒"
             enableVibration(true)
         }
         manager.createNotificationChannel(channel)
@@ -56,8 +61,9 @@ object ReminderNotificationHelper {
         if (!hasNotificationPermission(context)) return
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             if (!isTest && scheduleId.isNotBlank()) {
+                data = Uri.parse("daynew://reminder/$scheduleId/$notificationId")
                 putExtra(EXTRA_SCHEDULE_ID, scheduleId)
             }
         }
@@ -80,6 +86,7 @@ object ReminderNotificationHelper {
         if (!isTest && scheduleId.isNotBlank()) {
             val completeIntent = Intent(context, ReminderActionReceiver::class.java).apply {
                 action = ReminderActionReceiver.ACTION_COMPLETE
+                data = Uri.parse("daynew://reminder-action/complete/$scheduleId/$notificationId")
                 putExtra(EXTRA_SCHEDULE_ID, scheduleId)
                 putExtra(EXTRA_NOTIFICATION_ID, notificationId)
             }
@@ -92,6 +99,7 @@ object ReminderNotificationHelper {
 
             val snoozeIntent = Intent(context, ReminderActionReceiver::class.java).apply {
                 action = ReminderActionReceiver.ACTION_SNOZE
+                data = Uri.parse("daynew://reminder-action/snooze/$scheduleId/$notificationId")
                 putExtra(EXTRA_SCHEDULE_ID, scheduleId)
                 putExtra(EXTRA_NOTIFICATION_ID, notificationId)
                 putExtra(EXTRA_TITLE, title)

@@ -101,7 +101,14 @@ public partial class MainWindow : Window
     private DateTime _scrollAnimStart;
     private double _scrollFromH, _scrollToH, _scrollFromV, _scrollToV;
     private bool _wheelScrolling;
+    private bool _wheelScrollActiveH, _wheelScrollActiveV;
     private long _wheelScrollLastTick;
+    private bool _adjustingTimelineWindow;
+    private readonly TouchpadWheelDetector _touchpadDetector = new();
+    private DateTime _timelineEdgeBounceTime;
+    private double _timelineEdgeBounceTargetY;
+    private bool _timelineEdgeBounceTop;
+    private EventHandler? _timelineEdgeBounceHandler;
 
     private EventHandler? _tagDetailScrollAnimHandler;
     private DateTime _tagDetailScrollAnimStart;
@@ -110,9 +117,10 @@ public partial class MainWindow : Window
     private bool _isGoalTreeFullscreen;
     private int _goalTreeFsAnimSeq;
 
-    // 目标树编辑器画布平滑惯性平移
+    // 目标树编辑器画布平滑惯性平移（H/V 分轴独立）
     private EventHandler? _treePanRenderHandler;
     private double _treePanTargetX, _treePanTargetY;
+    private bool _treePanActiveX, _treePanActiveY;
     private double _treePanVelX, _treePanVelY;
     private double _treePanPrevMouseX, _treePanPrevMouseY;
     private long _treePanLastSampleTick;
@@ -481,6 +489,9 @@ public partial class MainWindow : Window
     private ScrollViewer? GutterScroll => FindTemplateChild<ScrollViewer>(TimelinePageHost, "GutterScroll");
     private ItemsControl? DaysHost => FindTemplateChild<ItemsControl>(TimelinePageHost, "DaysHost");
     private ScrollViewer? PresetsScroll => FindTemplateChild<ScrollViewer>(TimelinePageHost, "PresetsScroll");
+    private Border? TimelineTopEdgeHint => FindTemplateChild<Border>(TimelinePageHost, "TimelineTopEdgeHint");
+    private Border? TimelineBottomEdgeHint => FindTemplateChild<Border>(TimelinePageHost, "TimelineBottomEdgeHint");
+    private TranslateTransform? TimelineOverscrollTransform => FindTemplateChild<TranslateTransform>(TimelinePageHost, "TimelineOverscrollTransform");
     private ItemsControl? QuadrantsHost => FindTemplateChild<ItemsControl>(EisenhowerPageHost, "QuadrantsHost");
     private ItemsControl? DeadlinesHost => FindTemplateChild<ItemsControl>(DeadlinesPageHost, "DeadlinesHost");
     private ItemsControl? FutureHost => FindTemplateChild<ItemsControl>(FuturePageHost, "FutureHost");
@@ -513,6 +524,7 @@ public partial class MainWindow : Window
         {
             "overtime" => "Danger",
             "paused" => "Warning",
+            "break" => "Success",
             "idle" => "TextDisabled",
             _ => "Accent"
         };
@@ -694,7 +706,9 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
-    private static bool IsTouchpadFineWheel(int delta) => Math.Abs(delta) < 120 || delta % 120 != 0;
+    private bool IsTouchpadWheel(int delta) => _touchpadDetector.ObserveVerticalWheel(delta);
+
+    private bool IsTouchpadHorizontalWheel(int delta) => _touchpadDetector.ObserveHorizontalWheel(delta);
 
     private static DependencyObject? GetParentNode(DependencyObject d)
         => d is Visual or System.Windows.Media.Media3D.Visual3D
@@ -786,12 +800,13 @@ public partial class MainWindow : Window
 
         var wantHorizontal = (mods & ModifierKeys.Shift) != 0;
         var offsetDelta = -e.Delta;
+        var isTouchpad = IsTouchpadWheel(e.Delta);
         var target = FindScrollableAncestor(origin, wantHorizontal, offsetDelta);
 
         if (target is not null)
         {
             e.Handled = true;
-            var smooth = !IsTouchpadFineWheel(e.Delta);
+            var smooth = !isTouchpad;
             if (wantHorizontal)
                 _smoothScroller.ScrollBy(target, offsetDelta * 0.38, 0, smooth);
             else
@@ -799,18 +814,19 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (IsTouchpadFineWheel(e.Delta))
+        if (isTouchpad)
             e.Handled = true;
     }
 
     private bool HandleHorizontalWheel(int delta)
     {
+        var isTouchpad = IsTouchpadHorizontalWheel(delta);
         var pos = Mouse.GetPosition(this);
 
         if (_vm.IsGoalTreeEditorOpen && IsInsideElement(pos, TreeEditorViewport))
         {
             _vm.GoalTreeEditor.CancelConnectMenu();
-            PanTreeEditorBy(-delta * 0.50, 0, smooth: !IsTouchpadFineWheel(delta));
+            PanTreeEditorBy(-delta * 0.50, 0, smooth: !isTouchpad);
             return true;
         }
 
@@ -837,18 +853,18 @@ public partial class MainWindow : Window
 
         if (target is null && _vm.IsTagDetailOpen && IsInsideElement(pos, TagDetailDialog) && TagDetailScroll is { ScrollableWidth: > 0 } tds)
             target = tds;
-        else if (target is null && !modalBlocksGoals && _vm.IsTimeline && IsInsideElement(pos, PageTimeline) && BodyScroll is { ScrollableWidth: > 0 } bs)
+        else if (target is null && !modalBlocksGoals && _vm.IsTimeline && IsInsideElement(pos, PageTimeline) && BodyScroll is { } bs)
             target = bs;
 
         if (target is null) return false;
 
         if (ReferenceEquals(target, BodyScroll))
         {
-            ScrollTimelineBy(delta * 0.35, 0);
+            ScrollTimelineBy(delta * 0.35, 0, smooth: !isTouchpad);
             return true;
         }
         if (ReferenceEquals(target, TagDetailScroll)) StopTagDetailScrollAnimation();
-        _smoothScroller.ScrollBy(target, delta * 0.35, 0, smooth: !IsTouchpadFineWheel(delta));
+        _smoothScroller.ScrollBy(target, delta * 0.35, 0, smooth: !isTouchpad);
         return true;
     }
 
@@ -1126,6 +1142,7 @@ public partial class MainWindow : Window
         _saveBoundsTimer.Stop();
 
         StopScrollAnimation();
+        ResetTimelineVerticalEdgeFeedback();
         StopTagDetailScrollAnimation();
         StopZoomAnimation();
         StopTreePanAnimation();
@@ -1316,6 +1333,9 @@ public partial class MainWindow : Window
 
     private void SettingsDefaultRemind_Click(object sender, RoutedEventArgs e)
         => HandleRemindChipClick(sender, _vm.ToggleDefaultRemindNode);
+
+    private void OpenSystemNotificationSettings_Click(object sender, RoutedEventArgs e)
+        => _vm.OpenSystemNotificationSettings();
 
     private PasswordBox? ExportPasswordBox => FindTemplateChild<PasswordBox>(ExportDialogBodyHost, "ExportPasswordBox");
     private PasswordBox? ExportPasswordConfirmBox => FindTemplateChild<PasswordBox>(ExportDialogBodyHost, "ExportPasswordConfirmBox");
@@ -1846,6 +1866,41 @@ public partial class MainWindow : Window
 
     private void FocusStop_Click(object sender, RoutedEventArgs e) => _vm.Focus.StopOrSkip();
 
+    private void FocusStartInterval_Click(object sender, RoutedEventArgs e) => _vm.StartAutoIntervalFocus();
+
+    private void FocusIntervalKeep_Click(object sender, RoutedEventArgs e) => _vm.Focus.KeepAutoIntervalOnConflict();
+
+    private void FocusIntervalSwitch_Click(object sender, RoutedEventArgs e) => _vm.Focus.SwitchToConflictSchedule();
+
+    private void IntervalSummaryCommit_Click(object sender, RoutedEventArgs e) => _vm.CommitIntervalSummary();
+
+    private void IntervalSummaryDismiss_Click(object sender, RoutedEventArgs e) => _vm.DismissIntervalSummary();
+
+    private void IntervalSummaryUnified_Click(object sender, RoutedEventArgs e) => _vm.IntervalSummary.UseUnifiedMode = true;
+
+    private void IntervalSummaryPerSeg_Click(object sender, RoutedEventArgs e) => _vm.IntervalSummary.UseUnifiedMode = false;
+
+    private void IntervalSummaryReusePrev_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: IntervalFocusItemVM item })
+            _vm.IntervalSummary.ReusePreviousSegment(item.Index);
+    }
+
+    private void IntervalSummaryGoalPick_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: GoalPickVM pick } fe) return;
+        DependencyObject? cur = VisualTreeHelper.GetParent(fe);
+        while (cur is not null)
+        {
+            if (cur is FrameworkElement { DataContext: IntervalFocusItemVM item })
+            {
+                item.ToggleGoal(pick);
+                return;
+            }
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+    }
+
     private void ToggleFocusMini_Click(object sender, RoutedEventArgs e) => _onToggleFocusMini?.Invoke();
 
     private void FocusStartFree_Click(object sender, RoutedEventArgs e) => _vm.Focus.StartFreeFocus();
@@ -1925,14 +1980,15 @@ public partial class MainWindow : Window
         goal.ClearHoverNode();
 
         var mods = Keyboard.Modifiers;
-        if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0 ||
-            (mods == ModifierKeys.None && !IsTouchpadFineWheel(e.Delta)))
+        // 统一交互：仅 Ctrl+滚轮（触控板捏合）或 Alt+滚轮缩放；普通双指滑动一律平移不误缩放（DY-12）
+        if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0)
         {
             var factor = Math.Pow(1.14, e.Delta / 120.0);
             goal.ZoomAt(factor, e.GetPosition(viewport));
             return;
         }
 
+        _ = IsTouchpadWheel(e.Delta);
         if ((mods & ModifierKeys.Shift) != 0)
             goal.ViewPanX += e.Delta * 0.45;
         else
@@ -2154,8 +2210,8 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         var mods = Keyboard.Modifiers;
-        if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0 ||
-            (mods == ModifierKeys.None && !IsTouchpadFineWheel(e.Delta)))
+        // 统一交互：仅 Ctrl+滚轮（触控板捏合）或 Alt+滚轮缩放；普通双指滑动一律平移不误缩放（DY-12）
+        if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0)
         {
             StopTreePanAnimation();
             var factor = Math.Pow(1.14, e.Delta / 120.0);
@@ -2164,7 +2220,7 @@ public partial class MainWindow : Window
         }
 
         _vm.GoalTreeEditor.CancelConnectMenu();
-        var smooth = !IsTouchpadFineWheel(e.Delta);
+        var smooth = !IsTouchpadWheel(e.Delta);
         if ((mods & ModifierKeys.Shift) != 0)
             PanTreeEditorBy(e.Delta * 0.45, 0, smooth);
         else
@@ -2354,14 +2410,15 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         var mods = Keyboard.Modifiers;
-        if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0 ||
-            (mods == ModifierKeys.None && !IsTouchpadFineWheel(e.Delta)))
+        // 统一交互：仅 Ctrl+滚轮（触控板捏合）或 Alt+滚轮缩放；普通双指滑动一律平移不误缩放（DY-12）
+        if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0)
         {
             var factor = Math.Pow(1.14, e.Delta / 120.0);
             _vm.GoalPicker.ZoomAt(factor, e.GetPosition(GoalPickerViewport));
             return;
         }
 
+        _ = IsTouchpadWheel(e.Delta);
         if ((mods & ModifierKeys.Shift) != 0)
             _vm.GoalPicker.PanX += e.Delta * 0.45;
         else
@@ -2623,14 +2680,23 @@ public partial class MainWindow : Window
         if (!_vm.IsTagDetailOpen || _vm.IsEditorOpen || TagDetailScroll is not { } scroll) return;
 
         var offsetDelta = -e.Delta;
-        var smooth = !IsTouchpadFineWheel(e.Delta);
-        if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+        var isTouchpad = IsTouchpadWheel(e.Delta);
+        var smooth = !isTouchpad;
+        var hasShift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        if (!hasShift)
         {
             var inner = FindScrollableAncestor(e.OriginalSource as DependencyObject, horizontal: false, offsetDelta, stopAt: scroll);
             if (inner is not null)
             {
                 e.Handled = true;
                 _smoothScroller.ScrollBy(inner, 0, offsetDelta * 0.35, smooth);
+                return;
+            }
+
+            // 触控板自带原生横向双指滑动，天列竖滑到底时不再误甩横向日期列表（DY-12）
+            if (isTouchpad)
+            {
+                e.Handled = true;
                 return;
             }
         }
@@ -2720,28 +2786,65 @@ public partial class MainWindow : Window
         }
 
         // 工具条里的快捷卡片区如果横向溢出，优先横向滚它自己
+        var isTouchpad = IsTouchpadWheel(e.Delta);
         if (PresetsScroll is { } presets && IsInsideElement(e.GetPosition(this), presets) && presets.ScrollableWidth > 0)
         {
             e.Handled = true;
-            _smoothScroller.ScrollBy(presets, -e.Delta * 0.35, 0, smooth: !IsTouchpadFineWheel(e.Delta));
+            _smoothScroller.ScrollBy(presets, -e.Delta * 0.35, 0, smooth: !isTouchpad);
             return;
         }
 
         if ((mods & ModifierKeys.Shift) != 0)
         {
             e.Handled = true;
-            ScrollTimelineBy(-e.Delta * 0.45, 0);
+            ScrollTimelineBy(-e.Delta * 0.45, 0, smooth: !isTouchpad);
             return;
         }
 
         e.Handled = true;
-        ScrollTimelineBy(0, -e.Delta * 0.35);
+        ScrollTimelineBy(0, -e.Delta * 0.35, smooth: !isTouchpad);
     }
 
-    private void ScrollTimelineBy(double horizontal, double vertical)
+    private void ScrollTimelineBy(double horizontal, double vertical, bool smooth = true)
     {
         if (BodyScroll is not { } body) return;
         StopZoomAnimation();
+
+        var hasH = Math.Abs(horizontal) > double.Epsilon;
+        var hasV = Math.Abs(vertical) > double.Epsilon;
+        if (!hasH && !hasV) return;
+
+        // 触底反馈检测（DY-06）
+        if (hasV)
+        {
+            if (body.VerticalOffset <= 0.5 && vertical < 0)
+                TriggerTimelineVerticalEdgeFeedback(isTop: true, Math.Abs(vertical));
+            else if (body.VerticalOffset >= body.ScrollableHeight - 0.5 && vertical > 0)
+                TriggerTimelineVerticalEdgeFeedback(isTop: false, Math.Abs(vertical));
+        }
+
+        if (!smooth || !SystemParameters.ClientAreaAnimation)
+        {
+            // 分轴独立：仅停掉本次更新的轴，避免触控板双指斜滑 H/V 互相清零（DY-12）
+            if (hasH)
+            {
+                _wheelScrollActiveH = false;
+                _scrollToH = body.HorizontalOffset;
+                body.ScrollToHorizontalOffset(Math.Clamp(body.HorizontalOffset + horizontal, 0, body.ScrollableWidth));
+                _scrollToH = body.HorizontalOffset;
+            }
+            if (hasV)
+            {
+                _wheelScrollActiveV = false;
+                _scrollToV = body.VerticalOffset;
+                body.ScrollToVerticalOffset(Math.Clamp(body.VerticalOffset + vertical, 0, body.ScrollableHeight));
+                _scrollToV = body.VerticalOffset;
+            }
+            if (!_wheelScrollActiveH && !_wheelScrollActiveV && _wheelScrolling)
+                StopScrollAnimation();
+            return;
+        }
+
         if (!_wheelScrolling)
         {
             StopScrollAnimation();
@@ -2749,16 +2852,19 @@ public partial class MainWindow : Window
             _scrollToV = body.VerticalOffset;
         }
 
-        if (horizontal * (_scrollToH - body.HorizontalOffset) < 0) _scrollToH = body.HorizontalOffset;
-        if (vertical * (_scrollToV - body.VerticalOffset) < 0) _scrollToV = body.VerticalOffset;
-        _scrollToH = Math.Clamp(_scrollToH + horizontal, 0, body.ScrollableWidth);
-        _scrollToV = Math.Clamp(_scrollToV + vertical, 0, body.ScrollableHeight);
-        if (!SystemParameters.ClientAreaAnimation)
+        if (hasH)
         {
-            StopScrollAnimation();
-            body.ScrollToHorizontalOffset(_scrollToH);
-            body.ScrollToVerticalOffset(_scrollToV);
-            return;
+            var baseH = _wheelScrollActiveH ? _scrollToH : body.HorizontalOffset;
+            if (horizontal * (baseH - body.HorizontalOffset) < 0) baseH = body.HorizontalOffset;
+            _scrollToH = Math.Clamp(baseH + horizontal, 0, body.ScrollableWidth);
+            _wheelScrollActiveH = true;
+        }
+        if (hasV)
+        {
+            var baseV = _wheelScrollActiveV ? _scrollToV : body.VerticalOffset;
+            if (vertical * (baseV - body.VerticalOffset) < 0) baseV = body.VerticalOffset;
+            _scrollToV = Math.Clamp(baseV + vertical, 0, body.ScrollableHeight);
+            _wheelScrollActiveV = true;
         }
 
         if (_wheelScrolling) return;
@@ -2777,17 +2883,41 @@ public partial class MainWindow : Window
         }
 
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
-        var dt = System.Diagnostics.Stopwatch.GetElapsedTime(_wheelScrollLastTick, now).TotalSeconds;
+        var dt = Math.Clamp(System.Diagnostics.Stopwatch.GetElapsedTime(_wheelScrollLastTick, now).TotalSeconds, 0.001, 0.05);
         _wheelScrollLastTick = now;
-        _scrollToH = Math.Clamp(_scrollToH, 0, body.ScrollableWidth);
-        _scrollToV = Math.Clamp(_scrollToV, 0, body.ScrollableHeight);
-        var remainingH = _scrollToH - body.HorizontalOffset;
-        var remainingV = _scrollToV - body.VerticalOffset;
-        var done = Math.Abs(remainingH) < 0.5 && Math.Abs(remainingV) < 0.5;
-        var blend = done ? 1 : 1 - Math.Exp(-dt * 32);
-        body.ScrollToHorizontalOffset(body.HorizontalOffset + remainingH * blend);
-        body.ScrollToVerticalOffset(body.VerticalOffset + remainingV * blend);
-        if (done) StopScrollAnimation();
+        var blend = 1 - Math.Exp(-dt * 32);
+
+        if (_wheelScrollActiveH)
+        {
+            _scrollToH = Math.Clamp(_scrollToH, 0, body.ScrollableWidth);
+            var remainingH = _scrollToH - body.HorizontalOffset;
+            if (Math.Abs(remainingH) < 0.5)
+            {
+                body.ScrollToHorizontalOffset(_scrollToH);
+                _wheelScrollActiveH = false;
+            }
+            else
+            {
+                body.ScrollToHorizontalOffset(body.HorizontalOffset + remainingH * blend);
+            }
+        }
+
+        if (_wheelScrollActiveV)
+        {
+            _scrollToV = Math.Clamp(_scrollToV, 0, body.ScrollableHeight);
+            var remainingV = _scrollToV - body.VerticalOffset;
+            if (Math.Abs(remainingV) < 0.5)
+            {
+                body.ScrollToVerticalOffset(_scrollToV);
+                _wheelScrollActiveV = false;
+            }
+            else
+            {
+                body.ScrollToVerticalOffset(body.VerticalOffset + remainingV * blend);
+            }
+        }
+
+        if (!_wheelScrollActiveH && !_wheelScrollActiveV) StopScrollAnimation();
     }
 
     private void StartSmoothZoom(double targetPx, double anchorViewportY)
@@ -2841,7 +2971,25 @@ public partial class MainWindow : Window
         _vm.EndSmoothZoom();
     }
 
-    private void Today_Click(object sender, RoutedEventArgs e) => SmoothScrollToToday();
+    private void Today_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.IsTodayInTimelineWindow)
+        {
+            _adjustingTimelineWindow = true;
+            try
+            {
+                _vm.ResetTimelineWindowToToday();
+                BodyScroll?.UpdateLayout();
+                ScrollToToday();
+            }
+            finally
+            {
+                _adjustingTimelineWindow = false;
+            }
+            return;
+        }
+        SmoothScrollToToday();
+    }
 
     private (double Horizontal, double Vertical) GetTodayNowScrollOffset()
     {
@@ -2902,6 +3050,8 @@ public partial class MainWindow : Window
     private void StopScrollAnimation()
     {
         _wheelScrolling = false;
+        _wheelScrollActiveH = false;
+        _wheelScrollActiveV = false;
         if (_scrollAnimHandler is null) return;
         CompositionTarget.Rendering -= _scrollAnimHandler;
         _scrollAnimHandler = null;
@@ -2915,7 +3065,132 @@ public partial class MainWindow : Window
         if (e.VerticalChange != 0 || e.ViewportHeightChange != 0 || e.ExtentHeightChange != 0)
             GutterScroll?.ScrollToVerticalOffset(body.VerticalOffset);
         _vm.SetTimelineViewport(body.HorizontalOffset, body.VerticalOffset, body.ViewportWidth, body.ViewportHeight);
+
+        // 动态滑动窗口无限加载（DY-05）：主动拖拽/新建/缩放期间暂缓前插/裁剪避免索引抖动
+        if (!_adjustingTimelineWindow && _vm.IsTimeline && _vm.TimelineDays.Count > 0 &&
+            body.ViewportWidth > 0 &&
+            !_draggingBlock && !_draggingPreset && !_creating && _zoomAnimHandler is null)
+        {
+            const double threshold = 5 * MainViewModel.DayWidth;
+            _adjustingTimelineWindow = true;
+            try
+            {
+                if (body.HorizontalOffset < threshold)
+                {
+                    var added = _vm.PrependTimelineDays(MainViewModel.TimelineExtendBatchDays);
+                    if (added > 0)
+                    {
+                        var shift = added * MainViewModel.DayWidth;
+                        body.UpdateLayout();
+                        var newOffset = body.HorizontalOffset + shift;
+                        body.ScrollToHorizontalOffset(newOffset);
+                        HeaderScroll?.ScrollToHorizontalOffset(newOffset);
+                        _scrollFromH += shift;
+                        _scrollToH += shift;
+                        _panStartH += shift;
+                        _vm.SetTimelineViewport(newOffset, body.VerticalOffset, body.ViewportWidth, body.ViewportHeight);
+                    }
+                }
+                else if (body.ScrollableWidth > 0 && body.ScrollableWidth - body.HorizontalOffset < threshold)
+                {
+                    _vm.AppendTimelineDays(MainViewModel.TimelineExtendBatchDays);
+                }
+
+                if (!_panning && _scrollAnimHandler is null &&
+                    _vm.TrimTimelineWindowIfNeeded(body.HorizontalOffset, body.ViewportWidth, out var trimmedLeading) > 0 &&
+                    trimmedLeading > 0)
+                {
+                    var shift = trimmedLeading * MainViewModel.DayWidth;
+                    body.UpdateLayout();
+                    var newOffset = Math.Max(0, body.HorizontalOffset - shift);
+                    body.ScrollToHorizontalOffset(newOffset);
+                    HeaderScroll?.ScrollToHorizontalOffset(newOffset);
+                    _scrollFromH = Math.Max(0, _scrollFromH - shift);
+                    _scrollToH = Math.Max(0, _scrollToH - shift);
+                    _panStartH = Math.Max(0, _panStartH - shift);
+                    _vm.SetTimelineViewport(newOffset, body.VerticalOffset, body.ViewportWidth, body.ViewportHeight);
+                }
+            }
+            finally
+            {
+                _adjustingTimelineWindow = false;
+            }
+        }
     }
+
+    private void TriggerTimelineVerticalEdgeFeedback(bool isTop, double magnitude)
+    {
+        if (!SystemParameters.ClientAreaAnimation) return;
+        var norm = Math.Clamp(magnitude / 48.0, 0.25, 1.0);
+        _timelineEdgeBounceTop = isTop;
+        _timelineEdgeBounceTargetY = (isTop ? 1.0 : -1.0) * (2.5 + 3.5 * norm);
+        _timelineEdgeBounceTime = DateTime.UtcNow;
+
+        if (_timelineEdgeBounceHandler is not null) return;
+        _timelineEdgeBounceHandler = OnTimelineEdgeBounceFrame;
+        CompositionTarget.Rendering += _timelineEdgeBounceHandler;
+    }
+
+    private void OnTimelineEdgeBounceFrame(object? sender, EventArgs e)
+    {
+        var elapsed = (DateTime.UtcNow - _timelineEdgeBounceTime).TotalMilliseconds;
+        const double totalMs = 180.0;
+        var t = Math.Clamp(elapsed / totalMs, 0, 1);
+        var decay = 1.0 - Motion.EaseOut.Ease(t);
+
+        if (TimelineOverscrollTransform is { } tf)
+            tf.Y = _timelineEdgeBounceTargetY * decay;
+        if (TimelineTopEdgeHint is { } topHint)
+            topHint.Opacity = _timelineEdgeBounceTop ? 0.55 * decay : 0;
+        if (TimelineBottomEdgeHint is { } botHint)
+            botHint.Opacity = !_timelineEdgeBounceTop ? 0.55 * decay : 0;
+
+        if (t >= 1) ResetTimelineVerticalEdgeFeedback();
+    }
+
+    private void ResetTimelineVerticalEdgeFeedback()
+    {
+        if (_timelineEdgeBounceHandler is not null)
+        {
+            CompositionTarget.Rendering -= _timelineEdgeBounceHandler;
+            _timelineEdgeBounceHandler = null;
+        }
+        if (TimelineOverscrollTransform is { } tf) tf.Y = 0;
+        if (TimelineTopEdgeHint is { } topHint) topHint.Opacity = 0;
+        if (TimelineBottomEdgeHint is { } botHint) botHint.Opacity = 0;
+    }
+
+    private void TimelineDeadlineBadge_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { DataContext: TimelineDeadlineMarkerVM marker }) return;
+        if (marker.Items.Count == 1)
+        {
+            _vm.OpenDeadlineItem(marker.Items[0]);
+            return;
+        }
+
+        TimelineDeadlinePopupList.ItemsSource = marker.Items;
+        TimelineDeadlinePopup.PlacementTarget = (UIElement)sender;
+        TimelineDeadlinePopup.IsOpen = true;
+    }
+
+    private void TimelineDeadlineItem_Click(object sender, RoutedEventArgs e)
+    {
+        TimelineDeadlinePopup.IsOpen = false;
+        if (sender is FrameworkElement { DataContext: TimelineDeadlineItemVM item })
+            _vm.OpenDeadlineItem(item);
+    }
+
+    private void AddWorkHourSegment_Click(object sender, RoutedEventArgs e) => _vm.AddWorkHourSegment();
+
+    private void RemoveWorkHourSegment_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: WorkHourSegmentEditVM row })
+            _vm.RemoveWorkHourSegment(row);
+    }
+
+    private void ResetWorkHours_Click(object sender, RoutedEventArgs e) => _vm.ResetWorkHoursToDefault();
 
     // ==================== 时间是手打字 ====================
 
@@ -3018,6 +3293,13 @@ public partial class MainWindow : Window
 
         if (e.Key == Key.Escape)
         {
+            if (_vm.IntervalSummary.IsOpen)
+            {
+                _vm.DismissIntervalSummary();
+                e.Handled = true;
+                return;
+            }
+
             if (_isFocusDurationOpen)
             {
                 CloseFocusDurationPicker();
@@ -3089,6 +3371,13 @@ public partial class MainWindow : Window
             if (_vm.IsSettingsOpen)
             {
                 _vm.CloseSettings();
+                e.Handled = true;
+                return;
+            }
+
+            if (TimelineDeadlinePopup.IsOpen)
+            {
+                TimelineDeadlinePopup.IsOpen = false;
                 e.Handled = true;
                 return;
             }
@@ -3389,20 +3678,44 @@ public partial class MainWindow : Window
 
     private void PanTreeEditorBy(double dx, double dy, bool smooth)
     {
+        var hasX = Math.Abs(dx) > double.Epsilon;
+        var hasY = Math.Abs(dy) > double.Epsilon;
+        if (!hasX && !hasY) return;
+
         if (!smooth || !SystemParameters.ClientAreaAnimation)
         {
-            StopTreePanAnimation();
-            _vm.GoalTreeEditor.PanX += dx;
-            _vm.GoalTreeEditor.PanY += dy;
+            // 分轴独立：触控板双指斜滑时只停掉本次更新的轴，避免 X/Y 互相清除（DY-12）
+            if (hasX)
+            {
+                _treePanActiveX = false;
+                _vm.GoalTreeEditor.PanX += dx;
+                _treePanTargetX = _vm.GoalTreeEditor.PanX;
+            }
+            if (hasY)
+            {
+                _treePanActiveY = false;
+                _vm.GoalTreeEditor.PanY += dy;
+                _treePanTargetY = _vm.GoalTreeEditor.PanY;
+            }
+            if (!_treePanActiveX && !_treePanActiveY && _goalPanTarget != GoalCanvasTarget.TreeEditor)
+                StopTreePanAnimation();
             return;
         }
 
-        var baseX = _treePanRenderHandler is not null ? _treePanTargetX : _vm.GoalTreeEditor.PanX;
-        var baseY = _treePanRenderHandler is not null ? _treePanTargetY : _vm.GoalTreeEditor.PanY;
-        if (dx * (baseX - _vm.GoalTreeEditor.PanX) < 0) baseX = _vm.GoalTreeEditor.PanX;
-        if (dy * (baseY - _vm.GoalTreeEditor.PanY) < 0) baseY = _vm.GoalTreeEditor.PanY;
-        _treePanTargetX = baseX + dx;
-        _treePanTargetY = baseY + dy;
+        if (hasX)
+        {
+            var baseX = _treePanActiveX ? _treePanTargetX : _vm.GoalTreeEditor.PanX;
+            if (dx * (baseX - _vm.GoalTreeEditor.PanX) < 0) baseX = _vm.GoalTreeEditor.PanX;
+            _treePanTargetX = baseX + dx;
+            _treePanActiveX = true;
+        }
+        if (hasY)
+        {
+            var baseY = _treePanActiveY ? _treePanTargetY : _vm.GoalTreeEditor.PanY;
+            if (dy * (baseY - _vm.GoalTreeEditor.PanY) < 0) baseY = _vm.GoalTreeEditor.PanY;
+            _treePanTargetY = baseY + dy;
+            _treePanActiveY = true;
+        }
         StartTreePanAnimation(coast: true);
     }
 
@@ -3417,6 +3730,11 @@ public partial class MainWindow : Window
         }
 
         _treePanCoastMode = coast;
+        if (!coast)
+        {
+            _treePanActiveX = true;
+            _treePanActiveY = true;
+        }
         if (_treePanRenderHandler is not null) return;
         _treePanLastFrameTick = Stopwatch.GetTimestamp();
         _treePanRenderHandler = OnTreePanAnimationFrame;
@@ -3435,29 +3753,48 @@ public partial class MainWindow : Window
         var dt = Math.Clamp(Stopwatch.GetElapsedTime(_treePanLastFrameTick, now).TotalSeconds, 0.001, 0.05);
         _treePanLastFrameTick = now;
 
-        var curX = _vm.GoalTreeEditor.PanX;
-        var curY = _vm.GoalTreeEditor.PanY;
-        var remX = _treePanTargetX - curX;
-        var remY = _treePanTargetY - curY;
-
-        if (Math.Abs(remX) < 0.35 && Math.Abs(remY) < 0.35)
-        {
-            _vm.GoalTreeEditor.PanX = _treePanTargetX;
-            _vm.GoalTreeEditor.PanY = _treePanTargetY;
-            if (_goalPanTarget != GoalCanvasTarget.TreeEditor)
-                StopTreePanAnimation();
-            return;
-        }
-
         var rate = _treePanCoastMode ? 16.0 : 42.0;
         var blend = 1.0 - Math.Exp(-dt * rate);
-        _vm.GoalTreeEditor.PanX = curX + remX * blend;
-        _vm.GoalTreeEditor.PanY = curY + remY * blend;
+
+        if (_treePanActiveX)
+        {
+            var curX = _vm.GoalTreeEditor.PanX;
+            var remX = _treePanTargetX - curX;
+            if (Math.Abs(remX) < 0.35)
+            {
+                _vm.GoalTreeEditor.PanX = _treePanTargetX;
+                _treePanActiveX = false;
+            }
+            else
+            {
+                _vm.GoalTreeEditor.PanX = curX + remX * blend;
+            }
+        }
+
+        if (_treePanActiveY)
+        {
+            var curY = _vm.GoalTreeEditor.PanY;
+            var remY = _treePanTargetY - curY;
+            if (Math.Abs(remY) < 0.35)
+            {
+                _vm.GoalTreeEditor.PanY = _treePanTargetY;
+                _treePanActiveY = false;
+            }
+            else
+            {
+                _vm.GoalTreeEditor.PanY = curY + remY * blend;
+            }
+        }
+
+        if (!_treePanActiveX && !_treePanActiveY && _goalPanTarget != GoalCanvasTarget.TreeEditor)
+            StopTreePanAnimation();
     }
 
     private void StopTreePanAnimation()
     {
         _treePanCoastMode = false;
+        _treePanActiveX = false;
+        _treePanActiveY = false;
         _treePanVelX = 0;
         _treePanVelY = 0;
         if (_treePanRenderHandler is null) return;
@@ -3468,6 +3805,7 @@ public partial class MainWindow : Window
     private void BeginPan(Point p, bool rightButton)
     {
         if (BodyScroll is not { } body) return;
+        ResetTimelineVerticalEdgeFeedback();
         StopZoomAnimation();
         StopScrollAnimation();
         _panning = true;
@@ -3484,8 +3822,13 @@ public partial class MainWindow : Window
         if (BodyScroll is not { } body) return;
         var dx = p.X - _panStartPoint.X;
         var dy = p.Y - _panStartPoint.Y;
+        var rawV = _panStartV - dy;
+        if (rawV < -1.0)
+            TriggerTimelineVerticalEdgeFeedback(isTop: true, -rawV);
+        else if (rawV > body.ScrollableHeight + 1.0)
+            TriggerTimelineVerticalEdgeFeedback(isTop: false, rawV - body.ScrollableHeight);
         body.ScrollToHorizontalOffset(Math.Clamp(_panStartH - dx, 0, body.ScrollableWidth));
-        body.ScrollToVerticalOffset(Math.Clamp(_panStartV - dy, 0, body.ScrollableHeight));
+        body.ScrollToVerticalOffset(Math.Clamp(rawV, 0, body.ScrollableHeight));
     }
 
     private void EndPan()
@@ -4437,18 +4780,11 @@ public partial class MainWindow : Window
 
     private int DayIndexAt(Point p)
     {
-        if (DaysHost is not { IsVisible: true } daysHost || !IsInsideBody(p)) return -1;
-
-        for (var i = 0; i < _vm.TimelineDays.Count; i++)
-        {
-            if (daysHost.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement el) continue;
-            if (!el.IsVisible) continue;
-
-            var topLeft = el.TranslatePoint(new Point(0, 0), this);
-            if (new Rect(topLeft, el.RenderSize).Contains(p)) return i;
-        }
-
-        return -1;
+        if (BodyScroll is not { IsVisible: true } body || _vm.TimelineDays.Count == 0 || !IsInsideBody(p)) return -1;
+        var contentX = body.HorizontalOffset + (p.X - body.TranslatePoint(new Point(0, 0), this).X);
+        if (contentX < 0) return -1;
+        var index = (int)Math.Floor(contentX / MainViewModel.DayWidth);
+        return index >= 0 && index < _vm.TimelineDays.Count ? index : -1;
     }
 
     private bool IsNearRedLine(Point p)
@@ -5438,6 +5774,7 @@ public partial class MainWindow : Window
         CancelPendingExpand();
         StopZoomAnimation();
         StopScrollAnimation();
+        ResetTimelineVerticalEdgeFeedback();
         StopTagDetailScrollAnimation();
         _spacePanKeyDown = false;
         if (_goalPanTarget != GoalCanvasTarget.None) EndGoalCanvasPan();

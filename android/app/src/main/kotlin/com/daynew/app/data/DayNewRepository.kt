@@ -999,6 +999,145 @@ class DayNewRepository(
         true
     }
 
+    private val persistedIntervalSegmentIds = LinkedHashSet<String>()
+
+    data class IntervalFocusPersistEntry(
+        val segmentId: String,
+        val startedEpochMs: Long,
+        val endedEpochMs: Long,
+        val title: String,
+        val note: String,
+        val tagIds: List<String>,
+        val goalIds: List<String>,
+        val urgent: Boolean,
+        val important: Boolean,
+    )
+
+    /** 幂等写入自动间歇模式的一段休息记录（「休息」命名并自动关联/创建「休息」标签）。 */
+    fun persistAutoIntervalBreak(
+        segmentId: String,
+        round: Int,
+        startedEpochMs: Long,
+        endedEpochMs: Long,
+        now: LocalDateTime = LocalDateTime.now(),
+    ): Boolean = synchronized(stateLock) {
+        if (!persistedIntervalSegmentIds.add(segmentId)) return false
+
+        val store = _storeFlow.value
+        val normalizedRest = SyncMergeEngine.normalizeTagName("休息")
+        var restTag = store.tags.firstOrNull { !it.del && SyncMergeEngine.normalizeTagName(it.name) == normalizedRest }
+        val nextTags = if (restTag != null) {
+            store.tags
+        } else {
+            val tagTick = clock.tick()
+            restTag = TagDto(
+                id = generateShortId(),
+                name = "休息",
+                color = "#6E9A74",
+                hlc = tagTick,
+                del = false,
+                fieldHlcs = SyncMergeEngine.TAG_FIELDS.associateWith { tagTick },
+            )
+            store.tags + restTag
+        }
+
+        val zone = java.time.ZoneId.systemDefault()
+        val startDt = java.time.Instant.ofEpochMilli(startedEpochMs).atZone(zone).toLocalDateTime()
+        val endDt = java.time.Instant.ofEpochMilli(endedEpochMs).atZone(zone).toLocalDateTime()
+        val split = com.daynew.app.focus.FocusSpanSplitter.split(startDt, endDt)
+        var maxOrder = store.schedules.maxOfOrNull { it.order } ?: 0
+        val createdList = mutableListOf<ScheduleDto>()
+        var addedCompletions = 0
+
+        for (seg in split) {
+            val tick = clock.tick()
+            maxOrder += 1024
+            val newId = generateShortId()
+            val dto = ScheduleDto(
+                id = newId,
+                title = "休息",
+                note = "自动间歇模式 · 第 $round 轮休息",
+                due = DeadlineRules.formatDue(seg.date, null),
+                start = seg.startText,
+                end = seg.endText,
+                remind = "",
+                done = true,
+                tagIds = listOf(restTag.id),
+                order = maxOrder,
+                hlc = tick,
+                del = false,
+                fieldHlcs = SyncMergeEngine.SCHEDULE_FIELDS.associateWith { tick },
+            )
+            createdList += dto
+            completionLog.append(newId, seg.date, done = true, at = now)
+            addedCompletions++
+        }
+
+        if (addedCompletions > 0) {
+            _completionsCountFlow.value = _completionsCountFlow.value + addedCompletions
+        }
+        commitStore(store.copy(tags = nextTags, schedules = store.schedules + createdList))
+        writer.flushNow(_storeFlow.value)
+        return true
+    }
+
+    /** 幂等批量写入自动间歇模式结束时的专注记录（支持跨自然日切分）。 */
+    fun persistAutoIntervalFocusSegments(
+        entries: List<IntervalFocusPersistEntry>,
+        now: LocalDateTime = LocalDateTime.now(),
+    ): Int = synchronized(stateLock) {
+        if (entries.isEmpty()) return 0
+        val store = _storeFlow.value
+        val zone = java.time.ZoneId.systemDefault()
+        var maxOrder = store.schedules.maxOfOrNull { it.order } ?: 0
+        val createdList = mutableListOf<ScheduleDto>()
+        var addedCompletions = 0
+
+        for (entry in entries) {
+            if (!persistedIntervalSegmentIds.add(entry.segmentId)) continue
+            val startDt = java.time.Instant.ofEpochMilli(entry.startedEpochMs).atZone(zone).toLocalDateTime()
+            val endDt = java.time.Instant.ofEpochMilli(entry.endedEpochMs).atZone(zone).toLocalDateTime()
+            val split = com.daynew.app.focus.FocusSpanSplitter.split(startDt, endDt)
+            val cleanTitle = entry.title.trim().ifEmpty { "专注" }
+            val cleanNote = entry.note.trim()
+            val distinctGoals = entry.goalIds.distinct()
+            val goalRefs = distinctGoals.map { com.daynew.sync.GoalRefDto(goalId = it, nodeId = null) }
+
+            for (seg in split) {
+                val tick = clock.tick()
+                maxOrder += 1024
+                val newId = generateShortId()
+                createdList += ScheduleDto(
+                    id = newId,
+                    title = cleanTitle,
+                    note = cleanNote,
+                    due = DeadlineRules.formatDue(seg.date, null),
+                    start = seg.startText,
+                    end = seg.endText,
+                    remind = "",
+                    done = true,
+                    urgent = entry.urgent,
+                    important = entry.important,
+                    goalId = distinctGoals.firstOrNull(),
+                    goalRefs = goalRefs,
+                    tagIds = entry.tagIds.distinct(),
+                    order = maxOrder,
+                    hlc = tick,
+                    del = false,
+                    fieldHlcs = SyncMergeEngine.SCHEDULE_FIELDS.associateWith { tick },
+                )
+                completionLog.append(newId, seg.date, done = true, at = now)
+                addedCompletions++
+            }
+        }
+
+        if (createdList.isEmpty()) return 0
+        _completionsCountFlow.value = _completionsCountFlow.value + addedCompletions
+        commitStore(store.copy(schedules = store.schedules + createdList))
+        writer.flushNow(_storeFlow.value)
+        return createdList.size
+    }
+
     fun flush() {
         writer.flushNow(_storeFlow.value)
     }

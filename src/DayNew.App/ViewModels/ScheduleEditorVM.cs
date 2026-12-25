@@ -383,6 +383,12 @@ public sealed class ScheduleEditorVM : ObservableObject
 
     public bool IsRemindNone => !RemindRules.HasAny(_remind);
 
+    public bool IsRemindPre7d => RemindRules.HasNode(_remind, RemindRules.Pre7d);
+
+    public bool IsRemindPre3d => RemindRules.HasNode(_remind, RemindRules.Pre3d);
+
+    public bool IsRemindPre1d => RemindRules.HasNode(_remind, RemindRules.Pre1d);
+
     public bool IsRemindPre15 => RemindRules.HasNode(_remind, RemindRules.Pre15);
 
     public bool IsRemindPre5 => RemindRules.HasNode(_remind, RemindRules.Pre5);
@@ -450,6 +456,8 @@ public sealed class ScheduleEditorVM : ObservableObject
             }
             OnPropertyChanged(nameof(Header));
             OnPropertyChanged(nameof(CanRemind));
+            OnPropertyChanged(nameof(CanShortRemind));
+            OnPropertyChanged(nameof(IsDateOnlyRemind));
             OnPropertyChanged(nameof(IsDeadlineOnlyRemind));
             OnPropertyChanged(nameof(RemindEndChipText));
             _owner.RefreshEditorHint();
@@ -471,6 +479,8 @@ public sealed class ScheduleEditorVM : ObservableObject
             if (value && !_hasTime)
                 Remind = RemindRules.NormalizeForDeadlineDefault(_remind);
             OnPropertyChanged(nameof(CanRemind));
+            OnPropertyChanged(nameof(CanShortRemind));
+            OnPropertyChanged(nameof(IsDateOnlyRemind));
             OnPropertyChanged(nameof(IsDeadlineOnlyRemind));
             OnPropertyChanged(nameof(RemindEndChipText));
             _owner.RefreshEditorHint();
@@ -491,17 +501,23 @@ public sealed class ScheduleEditorVM : ObservableObject
             }
             OnPropertyChanged(nameof(Header));
             OnPropertyChanged(nameof(CanRemind));
+            OnPropertyChanged(nameof(CanShortRemind));
+            OnPropertyChanged(nameof(IsDateOnlyRemind));
             OnPropertyChanged(nameof(IsDeadlineOnlyRemind));
             OnPropertyChanged(nameof(RemindEndChipText));
             _owner.RefreshEditorHint();
         }
     }
 
-    public bool CanRemind => HasTime || (HasDue && HasDueTime);
+    public bool CanRemind => HasDue;
+
+    public bool CanShortRemind => HasTime || (HasDue && HasDueTime);
+
+    public bool IsDateOnlyRemind => HasDue && !HasTime && !HasDueTime;
 
     public bool IsDeadlineOnlyRemind => !HasTime && HasDue && HasDueTime;
 
-    public string RemindEndChipText => IsDeadlineOnlyRemind ? "截止时" : "结束时";
+    public string RemindEndChipText => IsDateOnlyRemind ? "截止日09:00" : (IsDeadlineOnlyRemind ? "截止时" : "结束时");
 
     public DateTime Date
     {
@@ -861,6 +877,8 @@ public sealed class ScheduleEditorVM : ObservableObject
         OnPropertyChanged(nameof(HasDueTime));
         OnPropertyChanged(nameof(HasTime));
         OnPropertyChanged(nameof(CanRemind));
+        OnPropertyChanged(nameof(CanShortRemind));
+        OnPropertyChanged(nameof(IsDateOnlyRemind));
         OnPropertyChanged(nameof(IsDeadlineOnlyRemind));
         OnPropertyChanged(nameof(RemindEndChipText));
         OnPropertyChanged(nameof(Date));
@@ -883,6 +901,9 @@ public sealed class ScheduleEditorVM : ObservableObject
     private void RaiseRemindProperties()
     {
         OnPropertyChanged(nameof(IsRemindNone));
+        OnPropertyChanged(nameof(IsRemindPre7d));
+        OnPropertyChanged(nameof(IsRemindPre3d));
+        OnPropertyChanged(nameof(IsRemindPre1d));
         OnPropertyChanged(nameof(IsRemindPre15));
         OnPropertyChanged(nameof(IsRemindPre5));
         OnPropertyChanged(nameof(IsRemindStart));

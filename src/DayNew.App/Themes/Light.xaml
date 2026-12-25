@@ -31,6 +31,10 @@
     <SolidColorBrush x:Key="HoverOverlay" Color="#0C2E3440"/>
     <SolidColorBrush x:Key="PressedOverlay" Color="#172E3440"/>
 
+    <!-- 时间轴工作时间段微提亮 -->
+    <SolidColorBrush x:Key="WorkHoursBg" Color="#12527CE6"/>
+    <SolidColorBrush x:Key="WorkHoursBorder" Color="#26527CE6"/>
+
     <!-- 弹窗背后的遮罩 -->
     <SolidColorBrush x:Key="Scrim" Color="#8C2E3440"/>
 </ResourceDictionary>

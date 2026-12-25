@@ -63,6 +63,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -86,24 +87,7 @@ import java.time.LocalTime
 import java.util.Locale
 import kotlin.math.abs
 
-private enum class TimeFieldTarget { START, END }
-
-private fun parseHourMinute(text: String): Pair<Int, Int>? {
-    val trimmed = text.trim()
-    if (trimmed.isEmpty()) return null
-    val colonIdx = trimmed.indexOf(':')
-    return if (colonIdx >= 0) {
-        val h = trimmed.substring(0, colonIdx).toIntOrNull()?.takeIf { it in 0..23 } ?: return null
-        val m = trimmed.substring(colonIdx + 1).toIntOrNull()?.takeIf { it in 0..59 } ?: return null
-        h to m
-    } else {
-        val h = trimmed.toIntOrNull()?.takeIf { it in 0..23 } ?: return null
-        h to 0
-    }
-}
-
-private fun formatHourMinute(hour: Int, minute: Int): String =
-    "%02d:%02d".format(Locale.ROOT, hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+private enum class TimeFieldTarget { START, END, DUE_TIME }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -119,6 +103,7 @@ fun ScheduleEditorSheet(
     onDelete: () -> Unit,
 ) {
     val palette = LocalNordPalette.current
+    val context = LocalContext.current
     val haptics = rememberDayNewHaptics()
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -404,6 +389,41 @@ fun ScheduleEditorSheet(
                             },
                             modifier = Modifier.weight(1f),
                         )
+
+                        TimeTriggerCard(
+                            label = "截止时刻",
+                            valueText = draft.dueTime?.let { formatHourMinute(it.hour, it.minute) } ?: "未设定",
+                            hasValue = draft.dueTime != null,
+                            active = editingTimeTarget == TimeFieldTarget.DUE_TIME,
+                            onClick = {
+                                if (draft.dueTime == null) {
+                                    onUpdateDraft { it.copy(dueTime = LocalTime.of(18, 0)) }
+                                }
+                                editingTimeTarget = if (editingTimeTarget == TimeFieldTarget.DUE_TIME) null else TimeFieldTarget.DUE_TIME
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    if (draft.dueTime != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Text(
+                                text = "清除截止时刻",
+                                color = palette.textSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        if (editingTimeTarget == TimeFieldTarget.DUE_TIME) editingTimeTarget = null
+                                        onUpdateDraft { it.copy(dueTime = null) }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     }
 
                     AnimatedVisibility(visible = editingTimeTarget != null) {
@@ -427,7 +447,11 @@ fun ScheduleEditorSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = if (target == TimeFieldTarget.START) "选择开始时间" else "选择结束时间",
+                                            text = when (target) {
+                                                TimeFieldTarget.START -> "选择开始时间"
+                                                TimeFieldTarget.END -> "选择结束时间"
+                                                TimeFieldTarget.DUE_TIME -> "选择截止时刻"
+                                            },
                                             color = palette.textPrimary,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -445,8 +469,16 @@ fun ScheduleEditorSheet(
                                     }
 
                                     key(target) {
-                                        val fallback = if (target == TimeFieldTarget.START) (9 to 0) else (10 to 0)
-                                        val rawText = if (target == TimeFieldTarget.START) draft.startText else draft.endText
+                                        val fallback = when (target) {
+                                            TimeFieldTarget.START -> (9 to 0)
+                                            TimeFieldTarget.END -> (10 to 0)
+                                            TimeFieldTarget.DUE_TIME -> (18 to 0)
+                                        }
+                                        val rawText = when (target) {
+                                            TimeFieldTarget.START -> draft.startText
+                                            TimeFieldTarget.END -> draft.endText
+                                            TimeFieldTarget.DUE_TIME -> draft.dueTime?.let { formatHourMinute(it.hour, it.minute) }.orEmpty()
+                                        }
                                         val (initHour, initMinute) = parseHourMinute(rawText) ?: fallback
                                         val currentTargetText by rememberUpdatedState(rawText)
 
@@ -457,10 +489,10 @@ fun ScheduleEditorSheet(
                                                 val formatted = formatHourMinute(h, m)
                                                 if (formatted != currentTargetText) {
                                                     onUpdateDraft { current ->
-                                                        if (target == TimeFieldTarget.START) {
-                                                            current.copy(startText = formatted)
-                                                        } else {
-                                                            current.copy(endText = formatted)
+                                                        when (target) {
+                                                            TimeFieldTarget.START -> current.copy(startText = formatted)
+                                                            TimeFieldTarget.END -> current.copy(endText = formatted)
+                                                            TimeFieldTarget.DUE_TIME -> current.copy(dueTime = LocalTime.of(h, m))
                                                         }
                                                     }
                                                 }
@@ -498,26 +530,55 @@ fun ScheduleEditorSheet(
                     }
                 }
 
-                SectionLabel("提醒节点（有起止时刻时触发）")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val nodes = listOf(
-                        RemindRules.PRE15 to "提前15分",
-                        RemindRules.PRE5 to "提前5分",
-                        RemindRules.START to "开始时",
-                        RemindRules.END to "结束时",
-                    )
-                    nodes.forEach { (node, label) ->
-                        SelectChip(
-                            label = label,
-                            selected = RemindRules.hasNode(draft.remind, node),
-                            onClick = {
-                                onUpdateDraft {
-                                    it.copy(remind = RemindRules.toggleNode(it.remind, node))
+                if (draft.hasDueDate) {
+                    val hasRange = draft.startText.isNotBlank() && draft.endText.isNotBlank()
+                    val hasDueClock = !hasRange && draft.dueTime != null
+                    val isDateOnly = !hasRange && !hasDueClock
+                    SectionLabel(if (isDateOnly) "提醒节点（无时刻默认 09:00 触发）" else "提醒节点")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val nodes = buildList {
+                            add(RemindRules.PRE7D to "提前1周")
+                            add(RemindRules.PRE3D to "提前3天")
+                            add(RemindRules.PRE1D to "提前1天")
+                            if (hasRange || hasDueClock) {
+                                add(RemindRules.PRE15 to "提前15分")
+                                add(RemindRules.PRE5 to "提前5分")
+                            }
+                            if (hasRange) {
+                                add(RemindRules.START to "开始时")
+                            }
+                            add(
+                                RemindRules.END to when {
+                                    isDateOnly -> "截止日09:00"
+                                    hasDueClock -> "截止时"
+                                    else -> "结束时"
                                 }
-                            },
+                            )
+                        }
+                        nodes.forEach { (node, label) ->
+                            SelectChip(
+                                label = label,
+                                selected = RemindRules.hasNode(draft.remind, node),
+                                onClick = {
+                                    onUpdateDraft {
+                                        it.copy(remind = RemindRules.toggleNode(it.remind, node))
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    if (RemindRules.normalize(draft.remind, legacyFallback = "").isNotEmpty() &&
+                        (!com.daynew.app.alarm.ReminderNotificationHelper.hasNotificationPermission(context) ||
+                            !(context.applicationContext as? com.daynew.app.DayNewApplication)?.alarmScheduler?.canScheduleExactAlarms().let { it != false })
+                    ) {
+                        Text(
+                            text = "提示：请前往「设置 → 节点提醒与系统权限」开启通知与精确闹钟以确保准时提醒",
+                            color = palette.warning,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
                         )
                     }
                 }
@@ -759,219 +820,6 @@ fun ScheduleEditorSheet(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun TimeTriggerCard(
-    label: String,
-    valueText: String,
-    hasValue: Boolean,
-    active: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val palette = LocalNordPalette.current
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) palette.selectionPill else palette.surface3)
-            .border(
-                width = 1.dp,
-                color = if (active) palette.accent else palette.borderSubtle,
-                shape = RoundedCornerShape(8.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(
-            text = label,
-            color = if (active) palette.accent else palette.textSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-        )
-        Text(
-            text = valueText,
-            color = if (hasValue || active) palette.textPrimary else palette.textSecondary,
-            style = TextStyle(
-                fontSize = 15.sp,
-                fontWeight = if (hasValue) FontWeight.SemiBold else FontWeight.Normal,
-                fontFeatureSettings = "tnum",
-            ),
-        )
-    }
-}
-
-@Composable
-private fun TimeWheelPicker(
-    initialHour: Int,
-    initialMinute: Int,
-    onTimeChanged: (Int, Int) -> Unit,
-) {
-    val palette = LocalNordPalette.current
-    val hourState = rememberLazyListState(initialFirstVisibleItemIndex = initialHour.coerceIn(0, 23))
-    val minuteState = rememberLazyListState(initialFirstVisibleItemIndex = initialMinute.coerceIn(0, 59))
-    val currentOnTimeChanged by rememberUpdatedState(onTimeChanged)
-
-    val selectedHour by remember {
-        derivedStateOf {
-            val info = hourState.layoutInfo
-            val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
-            info.visibleItemsInfo.minByOrNull { item ->
-                abs((item.offset + item.size / 2) - center)
-            }?.index?.coerceIn(0, 23) ?: hourState.firstVisibleItemIndex.coerceIn(0, 23)
-        }
-    }
-
-    val selectedMinute by remember {
-        derivedStateOf {
-            val info = minuteState.layoutInfo
-            val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
-            info.visibleItemsInfo.minByOrNull { item ->
-                abs((item.offset + item.size / 2) - center)
-            }?.index?.coerceIn(0, 59) ?: minuteState.firstVisibleItemIndex.coerceIn(0, 59)
-        }
-    }
-
-    val blockParentScroll = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset = available
-
-            override suspend fun onPostFling(
-                consumed: Velocity,
-                available: Velocity,
-            ): Velocity = available
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        snapshotFlow { selectedHour to selectedMinute }
-            .distinctUntilChanged()
-            .collect { (h, m) ->
-                currentOnTimeChanged(h, m)
-            }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .nestedScroll(blockParentScroll),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "时",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "分",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(200.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            // 中央选中指示带
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.surface3)
-                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(10.dp)),
-            )
-
-            Row(modifier = Modifier.fillMaxWidth()) {
-                WheelColumn(
-                    count = 24,
-                    listState = hourState,
-                    selectedIndex = selectedHour,
-                    modifier = Modifier.weight(1f),
-                )
-                WheelColumn(
-                    count = 60,
-                    listState = minuteState,
-                    selectedIndex = selectedMinute,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WheelColumn(
-    count: Int,
-    listState: androidx.compose.foundation.lazy.LazyListState,
-    selectedIndex: Int,
-    modifier: Modifier = Modifier,
-) {
-    val palette = LocalNordPalette.current
-    val coroutineScope = rememberCoroutineScope()
-    val snapBehavior = rememberSnapFlingBehavior(lazyListState = listState)
-
-    LazyColumn(
-        state = listState,
-        flingBehavior = snapBehavior,
-        contentPadding = PaddingValues(vertical = 80.dp),
-        modifier = modifier.height(200.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        items(count = count, key = { it }) { index ->
-            val distance = abs(index - selectedIndex)
-            val fontSize = when (distance) {
-                0 -> 22.sp
-                1 -> 18.sp
-                else -> 15.sp
-            }
-            val textColor = when (distance) {
-                0 -> palette.textPrimary
-                1 -> palette.textSecondary.copy(alpha = 0.65f)
-                else -> palette.textSecondary.copy(alpha = 0.30f)
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .clickable {
-                        coroutineScope.launch { listState.animateScrollToItem(index) }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "%02d".format(Locale.ROOT, index),
-                    color = textColor,
-                    style = TextStyle(
-                        fontSize = fontSize,
-                        fontWeight = if (distance == 0) FontWeight.Bold else FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
-                    ),
-                )
-            }
-        }
     }
 }
 

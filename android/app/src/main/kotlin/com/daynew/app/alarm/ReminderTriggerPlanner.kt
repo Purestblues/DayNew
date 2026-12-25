@@ -13,20 +13,26 @@ data class PlannedReminder(
     val title: String,
     val content: String,
     val triggerAt: LocalDateTime,
+    val expectedDue: String? = null,
+    val expectedStart: String? = null,
+    val expectedRemind: String = "",
 )
 
 /**
- * 纯 Kotlin 提醒规划器：按 RemindRules 计算未来 7 天内待办的提醒时刻并生成确定性 requestCode。
+ * 纯 Kotlin 提醒规划器：按 RemindRules 计算未来 8 天内将触发的全部提醒时刻（兼容长提前量与仅设日期 DDL）。
  */
 object ReminderTriggerPlanner {
-    private const val HORIZON_DAYS = 7L
+    private const val TRIGGER_HORIZON_DAYS = 8L
+    private const val MAX_DUE_LOOKAHEAD_DAYS = 15L
 
     fun planUpcoming(
         store: StoreDto,
         now: LocalDateTime = LocalDateTime.now(),
     ): List<PlannedReminder> {
         val today = now.toLocalDate()
-        val endDate = today.plusDays(HORIZON_DAYS)
+        val minDate = today.minusDays(1L)
+        val maxDueDate = today.plusDays(MAX_DUE_LOOKAHEAD_DAYS)
+        val maxTriggerAt = now.plusDays(TRIGGER_HORIZON_DAYS)
         val result = mutableListOf<PlannedReminder>()
 
         for (item in store.schedules) {
@@ -35,25 +41,26 @@ object ReminderTriggerPlanner {
             if (remind.isEmpty()) continue
 
             val (dueDate, dueTime) = DeadlineRules.parseDue(item.due)
-            if (dueDate == null || dueDate.isBefore(today) || dueDate.isAfter(endDate)) continue
+            if (dueDate == null || dueDate.isBefore(minDate) || dueDate.isAfter(maxDueDate)) continue
 
             val parsedStart = DeadlineRules.tryParseClock(item.start)
             val parsedEnd = DeadlineRules.tryParseClock(item.end)
             val taskTitle = item.title.ifBlank { "未命名日程" }
 
-            val triggers = when {
-                parsedStart != null && parsedEnd != null ->
-                    RemindRules.getTriggers(remind, parsedStart, parsedEnd, taskTitle)
-                dueTime != null ->
-                    RemindRules.getDeadlineTriggers(remind, dueTime, taskTitle)
-                else -> emptyList()
-            }
+            val triggers = RemindRules.getScheduledTriggers(
+                remind = remind,
+                dueDate = dueDate,
+                startTime = parsedStart,
+                endTime = parsedEnd,
+                dueTime = dueTime,
+                taskTitle = taskTitle,
+            )
 
             for (trigger in triggers) {
-                val triggerAt = LocalDateTime.of(dueDate, trigger.targetTime)
-                if (!triggerAt.isAfter(now)) continue
+                val triggerAt = trigger.triggerAt
+                if (!triggerAt.isAfter(now) || triggerAt.isAfter(maxTriggerAt)) continue
 
-                val key = "${item.id}|$dueDate|${trigger.node}"
+                val key = "${item.id}|$triggerAt|${trigger.node}"
                 val requestCode = stableRequestCode(key)
                 result += PlannedReminder(
                     requestCode = requestCode,
@@ -62,6 +69,9 @@ object ReminderTriggerPlanner {
                     title = trigger.toastTitle,
                     content = item.note.trim().ifEmpty { "点击查看或快速处理该日程" },
                     triggerAt = triggerAt,
+                    expectedDue = item.due,
+                    expectedStart = item.start,
+                    expectedRemind = remind,
                 )
             }
         }

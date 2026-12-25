@@ -480,17 +480,27 @@ public sealed class TaskVM : ObservableObject
 
     public bool HasRemind => RemindRules.HasAny(_remind);
 
-    public bool CanRemind => HasTime || HasDueTime;
+    public bool CanRemind => Due.HasValue;
+
+    public bool CanShortRemind => HasTime || HasDueTime;
+
+    public bool IsDateOnlyRemind => Due.HasValue && !HasTime && !HasDueTime;
 
     public bool IsDeadlineOnlyRemind => !HasTime && HasDueTime;
 
-    public bool ShowRemindBell => CanRemind && HasRemind;
+    public bool ShowRemindBell => RemindRules.HasEffectiveNode(_remind, Due.HasValue, HasTime, HasDueTime);
 
-    public string RemindEndChipText => IsDeadlineOnlyRemind ? "截止时" : "结束时";
+    public string RemindEndChipText => IsDateOnlyRemind ? "截止日09:00" : (IsDeadlineOnlyRemind ? "截止时" : "结束时");
 
-    public string RemindEndShortText => IsDeadlineOnlyRemind ? "截止" : "结束";
+    public string RemindEndShortText => IsDateOnlyRemind ? "09:00" : (IsDeadlineOnlyRemind ? "截止" : "结束");
 
     public bool IsRemindNone => !HasRemind;
+
+    public bool IsRemindPre7d => RemindRules.HasNode(_remind, RemindRules.Pre7d);
+
+    public bool IsRemindPre3d => RemindRules.HasNode(_remind, RemindRules.Pre3d);
+
+    public bool IsRemindPre1d => RemindRules.HasNode(_remind, RemindRules.Pre1d);
 
     public bool IsRemindPre15 => RemindRules.HasNode(_remind, RemindRules.Pre15);
 
@@ -500,9 +510,9 @@ public sealed class TaskVM : ObservableObject
 
     public bool IsRemindEnd => RemindRules.HasNode(_remind, RemindRules.End);
 
-    public string RemindLabel => RemindRules.FormatLabel(_remind, IsDeadlineOnlyRemind);
+    public string RemindLabel => RemindRules.FormatLabel(_remind, IsDeadlineOnlyRemind, IsDateOnlyRemind);
 
-    public string RemindTooltip => RemindRules.FormatTooltip(_remind, HasTime, HasDueTime);
+    public string RemindTooltip => RemindRules.FormatTooltip(_remind, HasTime, HasDueTime, Due.HasValue);
 
     public string MetaText
     {
@@ -602,6 +612,8 @@ public sealed class TaskVM : ObservableObject
         OnPropertyChanged(nameof(DueTimeLabel));
         OnPropertyChanged(nameof(IsOverdue));
         OnPropertyChanged(nameof(CanRemind));
+        OnPropertyChanged(nameof(CanShortRemind));
+        OnPropertyChanged(nameof(IsDateOnlyRemind));
         OnPropertyChanged(nameof(IsDeadlineOnlyRemind));
         OnPropertyChanged(nameof(RemindEndChipText));
         OnPropertyChanged(nameof(RemindEndShortText));
@@ -619,6 +631,9 @@ public sealed class TaskVM : ObservableObject
         OnPropertyChanged(nameof(HasRemind));
         OnPropertyChanged(nameof(ShowRemindBell));
         OnPropertyChanged(nameof(IsRemindNone));
+        OnPropertyChanged(nameof(IsRemindPre7d));
+        OnPropertyChanged(nameof(IsRemindPre3d));
+        OnPropertyChanged(nameof(IsRemindPre1d));
         OnPropertyChanged(nameof(IsRemindPre15));
         OnPropertyChanged(nameof(IsRemindPre5));
         OnPropertyChanged(nameof(IsRemindStart));

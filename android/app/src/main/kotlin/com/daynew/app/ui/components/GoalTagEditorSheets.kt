@@ -29,10 +29,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -134,13 +139,16 @@ fun GoalEditorSheet(
             OutlinedTextField(
                 value = draft.dueText,
                 onValueChange = { v -> onUpdateDraft { it.copy(dueText = v) } },
-                label = { Text("截止日期（可选，yyyy-MM-dd）") },
-                placeholder = { Text("2026-12-31") },
+                label = { Text("截止日期（可选，yyyy-MM-dd 或带 HH:mm）") },
+                placeholder = { Text("2026-12-31 18:00") },
                 singleLine = true,
                 textStyle = TextStyle(fontFeatureSettings = "tnum", fontSize = 14.sp),
                 modifier = Modifier.fillMaxWidth(),
                 colors = editorFieldColors(),
             )
+
+            var showGoalTimePicker by remember { mutableStateOf(false) }
+            val parsedGoalDue = remember(draft.dueText) { com.daynew.sync.DeadlineRules.parseDue(draft.dueText) }
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -156,8 +164,35 @@ fun GoalEditorSheet(
                     val today = LocalDate.now()
                     onUpdateDraft { it.copy(dueText = today.withDayOfMonth(today.lengthOfMonth()).toString()) }
                 }
+                QuickChip(parsedGoalDue.dueTime?.let { "时刻 ${formatHourMinute(it.hour, it.minute)}" } ?: "设截止时刻") {
+                    showGoalTimePicker = !showGoalTimePicker
+                }
                 QuickChip("清除截止日") {
+                    showGoalTimePicker = false
                     onUpdateDraft { it.copy(dueText = "") }
+                }
+            }
+
+            if (showGoalTimePicker) {
+                val baseDate = parsedGoalDue.date ?: LocalDate.now()
+                val initH = parsedGoalDue.dueTime?.hour ?: 18
+                val initM = parsedGoalDue.dueTime?.minute ?: 0
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.surface3,
+                    border = BorderStroke(1.dp, palette.borderSubtle),
+                    shadowElevation = 0.dp,
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TimeWheelPicker(
+                            initialHour = initH,
+                            initialMinute = initM,
+                            onTimeChanged = { h, m ->
+                                onUpdateDraft { it.copy(dueText = "$baseDate ${formatHourMinute(h, m)}") }
+                            },
+                        )
+                    }
                 }
             }
 

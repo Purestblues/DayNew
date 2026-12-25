@@ -29,13 +29,42 @@ public sealed class SmoothScrollController
     {
         if (sv is null) return;
 
+        var hasH = Math.Abs(deltaH) > double.Epsilon;
+        var hasV = Math.Abs(deltaV) > double.Epsilon;
+        if (!hasH && !hasV) return;
+
         if (!smooth || !SystemParameters.ClientAreaAnimation)
         {
-            Stop(sv);
-            if (Math.Abs(deltaH) > double.Epsilon)
-                sv.ScrollToHorizontalOffset(Math.Clamp(sv.HorizontalOffset + deltaH, 0, sv.ScrollableWidth));
-            if (Math.Abs(deltaV) > double.Epsilon)
-                sv.ScrollToVerticalOffset(Math.Clamp(sv.VerticalOffset + deltaV, 0, sv.ScrollableHeight));
+            // 仅停掉本次传入的非零轴，避免双指斜向滚动时 H/V 事件互相清除对方状态。
+            if (_targets.TryGetValue(sv, out var existing))
+            {
+                if (hasH)
+                {
+                    existing.ActiveH = false;
+                    existing.TargetH = sv.HorizontalOffset;
+                }
+                if (hasV)
+                {
+                    existing.ActiveV = false;
+                    existing.TargetV = sv.VerticalOffset;
+                }
+                if (!existing.ActiveH && !existing.ActiveV)
+                {
+                    _targets.Remove(sv);
+                    if (_targets.Count == 0) Unsubscribe();
+                }
+            }
+
+            if (hasH)
+            {
+                var nextH = Math.Clamp(sv.HorizontalOffset + deltaH, 0, sv.ScrollableWidth);
+                sv.ScrollToHorizontalOffset(nextH);
+            }
+            if (hasV)
+            {
+                var nextV = Math.Clamp(sv.VerticalOffset + deltaV, 0, sv.ScrollableHeight);
+                sv.ScrollToVerticalOffset(nextV);
+            }
             return;
         }
 
@@ -49,7 +78,7 @@ public sealed class SmoothScrollController
             _targets[sv] = state;
         }
 
-        if (Math.Abs(deltaH) > double.Epsilon)
+        if (hasH)
         {
             var baseH = state.ActiveH ? state.TargetH : sv.HorizontalOffset;
             if (deltaH * (baseH - sv.HorizontalOffset) < 0) baseH = sv.HorizontalOffset;
@@ -57,7 +86,7 @@ public sealed class SmoothScrollController
             state.ActiveH = true;
         }
 
-        if (Math.Abs(deltaV) > double.Epsilon)
+        if (hasV)
         {
             var baseV = state.ActiveV ? state.TargetV : sv.VerticalOffset;
             if (deltaV * (baseV - sv.VerticalOffset) < 0) baseV = sv.VerticalOffset;

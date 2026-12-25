@@ -37,6 +37,7 @@ public sealed class MainViewModel : ObservableObject
 
     public event Action<string, bool>? ToastRequested;
     public event Action<TaskVM>? TaskTouched;
+    public event Action<string>? TaskRemoved;
     public event Action<int, int>? SummaryChanged;
 
     public AppSettings Settings { get; } = AppSettings.Load();
@@ -74,6 +75,158 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>专注计时状态机。</summary>
     public FocusTimerVM Focus { get; }
+
+    /// <summary>自动间歇模式结束结算弹窗状态。</summary>
+    public IntervalSummaryVM IntervalSummary { get; } = new();
+
+    private readonly HashSet<string> _persistedIntervalSegmentIds = new(StringComparer.Ordinal);
+
+    public int FocusIntervalWorkMinutes
+    {
+        get => Settings.FocusIntervalWorkMinutes;
+        set
+        {
+            var clamped = Math.Clamp(value, 1, 240);
+            if (Settings.FocusIntervalWorkMinutes == clamped) return;
+            Settings.FocusIntervalWorkMinutes = clamped;
+            Settings.Save();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(FocusIntervalSummaryLabel));
+        }
+    }
+
+    public int FocusIntervalBreakMinutes
+    {
+        get => Settings.FocusIntervalBreakMinutes;
+        set
+        {
+            var clamped = Math.Clamp(value, 1, 240);
+            if (Settings.FocusIntervalBreakMinutes == clamped) return;
+            Settings.FocusIntervalBreakMinutes = clamped;
+            Settings.Save();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(FocusIntervalSummaryLabel));
+        }
+    }
+
+    public string FocusIntervalSummaryLabel => $"{FocusIntervalWorkMinutes} 分钟专注 / {FocusIntervalBreakMinutes} 分钟休息";
+
+    public void StartAutoIntervalFocus()
+        => Focus.StartAutoInterval(FocusIntervalWorkMinutes, FocusIntervalBreakMinutes);
+
+    public void PersistAutoIntervalBreak(AutoIntervalSegmentRecord record)
+    {
+        if (!_persistedIntervalSegmentIds.Add(record.Id)) return;
+
+        var restTag = _store.GetOrCreateTag("休息");
+
+        var segments = FocusSpanSplitter.Split(record.StartedAt, record.EndedAt);
+        foreach (var seg in segments)
+        {
+            var created = _store.AddSchedule(t =>
+            {
+                t.Title = "休息";
+                t.Note = $"自动间歇模式 · 第 {record.Round} 轮休息";
+                t.Due = seg.Date;
+                t.StartTime = TimeSpan.FromMinutes(seg.StartMinutes);
+                t.EndTime = TimeSpan.FromMinutes(seg.EndMinutes);
+                t.Remind = "";
+                t.Done = true;
+                t.Tags.Add(restTag);
+            });
+            _history.Append(created.Id, seg.Date, done: true);
+        }
+
+        Rebuild();
+        Notify($"第 {record.Round} 轮休息已自动写入日程表");
+    }
+
+    public void CommitIntervalSummary()
+    {
+        var summary = IntervalSummary.Summary;
+        if (summary is null)
+        {
+            IntervalSummary.Close();
+            return;
+        }
+
+        var switchTarget = summary.SwitchToConflictTask;
+        var writtenCount = 0;
+
+        if (IntervalSummary.UseUnifiedMode && IntervalSummary.UnifiedItem is { } unified)
+        {
+            foreach (var seg in summary.FocusSegments)
+            {
+                writtenCount += PersistFocusIntervalSegment(seg, unified);
+            }
+        }
+        else
+        {
+            foreach (var item in IntervalSummary.PerSegmentItems)
+            {
+                if (item.Segment is null) continue;
+                writtenCount += PersistFocusIntervalSegment(item.Segment, item);
+            }
+        }
+
+        IntervalSummary.Close();
+        if (writtenCount > 0)
+        {
+            Rebuild();
+            Notify($"已写入 {writtenCount} 条专注日程与 {summary.PersistedBreakCount} 条休息记录");
+        }
+        else
+        {
+            Notify($"本次共完成 {summary.CompletedRounds} 轮自动间歇");
+        }
+
+        if (switchTarget is not null && !switchTarget.IsEnded)
+            Focus.StartTaskFocus(switchTarget);
+    }
+
+    public void DismissIntervalSummary()
+    {
+        var switchTarget = IntervalSummary.SwitchToConflictTask;
+        IntervalSummary.Close();
+        if (switchTarget is not null && !switchTarget.IsEnded)
+            Focus.StartTaskFocus(switchTarget);
+    }
+
+    private int PersistFocusIntervalSegment(AutoIntervalSegmentRecord seg, IntervalFocusItemVM draft)
+    {
+        if (!_persistedIntervalSegmentIds.Add(seg.Id)) return 0;
+
+        var title = string.IsNullOrWhiteSpace(draft.Title) ? "专注" : draft.Title.Trim();
+        var note = (draft.Note ?? "").Trim();
+        var tags = draft.SelectedTags.ToList();
+        var goals = draft.SelectedGoalBindings.ToList();
+        var isUrgent = draft.IsUrgent;
+        var isImportant = draft.IsImportant;
+
+        var split = FocusSpanSplitter.Split(seg.StartedAt, seg.EndedAt);
+        var count = 0;
+        foreach (var daySeg in split)
+        {
+            var created = _store.AddSchedule(t =>
+            {
+                t.Title = title;
+                t.Note = note;
+                t.Due = daySeg.Date;
+                t.StartTime = TimeSpan.FromMinutes(daySeg.StartMinutes);
+                t.EndTime = TimeSpan.FromMinutes(daySeg.EndMinutes);
+                t.Remind = "";
+                t.IsUrgent = isUrgent;
+                t.IsImportant = isImportant;
+                t.Done = true;
+                foreach (var tag in tags) t.Tags.Add(tag);
+                t.SetGoalBindings(goals);
+            });
+            _history.Append(created.Id, daySeg.Date, done: true);
+            count++;
+        }
+
+        return count;
+    }
 
     public ObservableCollection<TaskVM> FocusCandidateTasks { get; } = new();
 
@@ -353,7 +506,7 @@ public sealed class MainViewModel : ObservableObject
 
     internal void PrepareDetailDays()
     {
-        if (TagDetailDays.Count == 0) EnsureDetailDays(TimelineStart(), DayCount);
+        if (TagDetailDays.Count == 0) EnsureDetailDays(TagDetailStart(), TagDetailDayCount);
     }
 
     private void EnsureDetailDays(DateTime start, int count)
@@ -535,7 +688,127 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    private string _workHoursErrorText = "";
+    private bool _loadingWorkHourRows;
+
+    public ObservableCollection<WorkHourSegmentEditVM> WorkHourSegmentRows { get; } = new();
+
+    public string WorkHoursErrorText
+    {
+        get => _workHoursErrorText;
+        private set => Set(ref _workHoursErrorText, value);
+    }
+
+    public bool WorkHoursEnabled
+    {
+        get => Settings.WorkHoursEnabled;
+        set
+        {
+            if (Settings.WorkHoursEnabled == value) return;
+            Settings.WorkHoursEnabled = value;
+            Settings.Save();
+            OnPropertyChanged();
+            RefreshTimelineWorkBands();
+        }
+    }
+
+    public void EnsureWorkHourRowsLoaded()
+    {
+        _loadingWorkHourRows = true;
+        try
+        {
+            WorkHourSegmentRows.Clear();
+            var segments = Settings.WorkHoursSegments ?? WorkHoursRules.CreateDefaultSegments();
+            foreach (var seg in segments)
+                WorkHourSegmentRows.Add(CreateWorkHourRow(seg.Start, seg.End));
+            WorkHoursErrorText = "";
+        }
+        finally
+        {
+            _loadingWorkHourRows = false;
+        }
+    }
+
+    private WorkHourSegmentEditVM CreateWorkHourRow(string start, string end)
+    {
+        var row = new WorkHourSegmentEditVM(start, end);
+        row.PropertyChanged += (_, e) =>
+        {
+            if (_loadingWorkHourRows) return;
+            if (e.PropertyName is nameof(WorkHourSegmentEditVM.Start) or nameof(WorkHourSegmentEditVM.End))
+                CommitWorkHourRows();
+        };
+        return row;
+    }
+
+    public void AddWorkHourSegment()
+    {
+        var defaultStart = "09:00";
+        var defaultEnd = "12:00";
+        if (WorkHourSegmentRows.Count > 0 &&
+            WorkHoursRules.TryParseMinutes(WorkHourSegmentRows[^1].End, allow2400: true, out var lastEnd) &&
+            lastEnd < 23 * 60)
+        {
+            var s = Math.Min(lastEnd + 60, 22 * 60);
+            var e = Math.Min(s + 120, 24 * 60);
+            defaultStart = WorkHoursRules.FormatMinutes(s);
+            defaultEnd = WorkHoursRules.FormatMinutes(e);
+        }
+
+        WorkHourSegmentRows.Add(CreateWorkHourRow(defaultStart, defaultEnd));
+        CommitWorkHourRows();
+    }
+
+    public void RemoveWorkHourSegment(WorkHourSegmentEditVM row)
+    {
+        if (!WorkHourSegmentRows.Remove(row)) return;
+        CommitWorkHourRows();
+    }
+
+    public void ResetWorkHoursToDefault()
+    {
+        Settings.ResetWorkHoursToDefault();
+        Settings.Save();
+        OnPropertyChanged(nameof(WorkHoursEnabled));
+        EnsureWorkHourRowsLoaded();
+        RefreshTimelineWorkBands();
+    }
+
+    public void CommitWorkHourRows()
+    {
+        var validSegments = new List<WorkHourSegment>();
+        var errors = new List<string>();
+        foreach (var row in WorkHourSegmentRows)
+        {
+            if (WorkHoursRules.TryParseSegment(row.Start, row.End, out var range, out var err))
+            {
+                validSegments.Add(range.ToSegment());
+                row.HasError = false;
+            }
+            else
+            {
+                row.HasError = true;
+                if (!string.IsNullOrEmpty(err) && !errors.Contains(err))
+                    errors.Add(err);
+            }
+        }
+
+        WorkHoursErrorText = errors.Count > 0 ? errors[0] : "";
+        if (errors.Count > 0) return;
+
+        var normalized = WorkHoursRules.NormalizeSegments(validSegments);
+        Settings.WorkHoursSegments = normalized;
+        Settings.Save();
+        RefreshTimelineWorkBands();
+    }
+
     public bool IsDefaultRemindNone => !RemindRules.HasAny(Settings.DefaultRemind);
+
+    public bool IsDefaultRemindPre7d => RemindRules.HasNode(Settings.DefaultRemind, RemindRules.Pre7d);
+
+    public bool IsDefaultRemindPre3d => RemindRules.HasNode(Settings.DefaultRemind, RemindRules.Pre3d);
+
+    public bool IsDefaultRemindPre1d => RemindRules.HasNode(Settings.DefaultRemind, RemindRules.Pre1d);
 
     public bool IsDefaultRemindPre15 => RemindRules.HasNode(Settings.DefaultRemind, RemindRules.Pre15);
 
@@ -553,10 +826,98 @@ public sealed class MainViewModel : ObservableObject
         Settings.DefaultRemind = next;
         Settings.Save();
         OnPropertyChanged(nameof(IsDefaultRemindNone));
+        OnPropertyChanged(nameof(IsDefaultRemindPre7d));
+        OnPropertyChanged(nameof(IsDefaultRemindPre3d));
+        OnPropertyChanged(nameof(IsDefaultRemindPre1d));
         OnPropertyChanged(nameof(IsDefaultRemindPre15));
         OnPropertyChanged(nameof(IsDefaultRemindPre5));
         OnPropertyChanged(nameof(IsDefaultRemindStart));
         OnPropertyChanged(nameof(IsDefaultRemindEnd));
+    }
+
+    public bool WindowsToastEnabled
+    {
+        get
+        {
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\PushNotifications");
+                if (key?.GetValue("ToastEnabled") is int val)
+                    return val != 0;
+                return true;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+    }
+
+    public string NotificationPermissionSummary => WindowsToastEnabled
+        ? "Windows 系统通知已开启"
+        : "检测到 Windows 系统通知已关闭，请在系统设置中开启以免漏掉提醒";
+
+    public void RefreshNotificationPermissionStatus()
+    {
+        OnPropertyChanged(nameof(WindowsToastEnabled));
+        OnPropertyChanged(nameof(NotificationPermissionSummary));
+    }
+
+    public void OpenSystemNotificationSettings()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:notifications")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            Notify("无法自动打开系统设置，请手动前往「设置 → 系统 → 通知」", highlight: true);
+        }
+    }
+
+    public void EnsureTimelineContainsDate(DateTime date)
+    {
+        var d = date.Date;
+        if (TimelineDays.Count == 0
+            || d < _timelineStartDate
+            || d >= _timelineStartDate.AddDays(TimelineDays.Count))
+        {
+            _timelineStartDate = d.AddDays(-TimelineInitialDaysBefore);
+            _timelineDirty = true;
+            RebuildTimeline(resetWindowToToday: false);
+        }
+        else
+        {
+            EnsureTimelineReady();
+        }
+    }
+
+    public void OpenTaskFromNotification(string taskId)
+    {
+        var task = _store.Schedules.FirstOrDefault(t => string.Equals(t.Id, taskId, StringComparison.Ordinal));
+        if (task is null)
+        {
+            Notify("该日程已不存在", highlight: true);
+            return;
+        }
+
+        if (!task.Due.HasValue)
+            SelectedNav = NavItems.FirstOrDefault(n => n.Kind == PageKind.Future) ?? SelectedNav;
+        else if (task.HasTime)
+        {
+            SelectedNav = NavItems.FirstOrDefault(n => n.Kind == PageKind.Timeline) ?? SelectedNav;
+            EnsureTimelineContainsDate(task.Due.Value.Date);
+        }
+        else if (task.IsEnded)
+            SelectedNav = NavItems.FirstOrDefault(n => n.Kind == PageKind.Overview) ?? SelectedNav;
+        else
+            SelectedNav = NavItems.FirstOrDefault(n => n.Kind == PageKind.Deadlines) ?? SelectedNav;
+
+        OpenSchedule(task);
     }
 
     public string AppVersion => "v" + (typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "0.1.0");
@@ -1262,6 +1623,7 @@ public sealed class MainViewModel : ObservableObject
     {
         if (initialTab is { } tab) SelectedSettingsTab = tab;
         OnPropertyChanged(nameof(AutoStartEnabled));
+        EnsureWorkHourRowsLoaded();
         RefreshHotKeyStatuses();
         IsSettingsOpen = true;
     }
@@ -2012,6 +2374,9 @@ public sealed class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(FocusSoundEnabled));
                 OnPropertyChanged(nameof(AutoCheckUpdateEnabled));
                 OnPropertyChanged(nameof(UpdateMirrorPrefix));
+                OnPropertyChanged(nameof(WorkHoursEnabled));
+                EnsureWorkHourRowsLoaded();
+                RefreshTimelineWorkBands();
             }
 
             if (result.AppliedCloudSync)
@@ -2148,6 +2513,11 @@ public sealed class MainViewModel : ObservableObject
             (msg, hl) => Notify(msg, hl));
         Focus.SessionStarted += () => OnPropertyChanged(nameof(ShowTopFocusBar));
         Focus.SessionEnded += () => OnPropertyChanged(nameof(ShowTopFocusBar));
+        Focus.IntervalBreakCompleted += PersistAutoIntervalBreak;
+        Focus.AutoIntervalEnded += summary =>
+        {
+            IntervalSummary.Open(summary, _store.Tags.ToList(), _store.Goals.ToList());
+        };
         RebuildShortcutItems();
         if (deferUiBuild)
         {
@@ -2838,11 +3208,13 @@ public sealed class MainViewModel : ObservableObject
     public void Delete(TaskVM task)
     {
         var title = task.Title;
+        var id = task.Id;
         RecordUndo($"删除「{title}」", () =>
         {
             _store.RemoveSchedule(task);
             Rebuild();
         });
+        TaskRemoved?.Invoke(id);
         Notify($"已删除「{title}」");
     }
 
@@ -3255,8 +3627,8 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        var baseStart = TimelineStart();
-        var baseEnd = baseStart.AddDays(DayCount - 1);
+        var baseStart = TagDetailStart();
+        var baseEnd = baseStart.AddDays(TagDetailDayCount - 1);
 
         var minDate = baseStart;
         var maxDate = baseEnd;
@@ -3377,6 +3749,12 @@ public sealed class MainViewModel : ObservableObject
 
     public const double DayWidth = 160;
     public const int DayCount = 42;
+    public const int TagDetailDayCount = 42;
+    public const int TimelineInitialDaysBefore = 21;
+    public const int TimelineInitialDaysAfter = 21;
+    public const int TimelineExtendBatchDays = 21;
+    public const int TimelineMaxWindowDays = 180;
+    public const int TimelineTrimKeepRadiusDays = 90;
     public const double MinPxPerHour = 28;
     public const double MaxPxPerHour = 1800;
     private const int DaysBeforeToday = 14;
@@ -3386,15 +3764,20 @@ public sealed class MainViewModel : ObservableObject
     private Rect _timelineViewport;
     private int _currentMinutes = DateTime.Now.Hour * 60 + DateTime.Now.Minute;
     private DateTime _timelineBuiltDate = DateTime.Today;
+    private DateTime _timelineStartDate = DateTime.Today.AddDays(-TimelineInitialDaysBefore);
     private bool _isTimelineZooming;
 
     public ObservableCollection<TimelineDayVM> TimelineDays { get; } = new();
 
     public ObservableCollection<TimelineHourVM> TimelineHours { get; } = new();
 
+    public ObservableCollection<TimelineWorkBandVM> TimelineWorkBands { get; } = new();
+
     public ObservableCollection<ZoomOptionVM> ZoomOptions { get; }
 
-    public double TimelineWidth => DayWidth * DayCount;
+    public DateTime TimelineStartDate => _timelineStartDate;
+
+    public double TimelineWidth => DayWidth * TimelineDays.Count;
 
     public double PxPerHourValue => _pxPerHour;
 
@@ -3402,7 +3785,9 @@ public sealed class MainViewModel : ObservableObject
 
     public double GridHeight => 24 * PxPerHourValue;
 
-    public int TodayIndex => (DateTime.Today - TimelineStart()).Days;
+    public int TodayIndex => (DateTime.Today - _timelineStartDate).Days;
+
+    public bool IsTodayInTimelineWindow => TodayIndex >= 0 && TodayIndex < TimelineDays.Count;
 
     public int CurrentMinutes => _currentMinutes;
 
@@ -3417,7 +3802,23 @@ public sealed class MainViewModel : ObservableObject
 
     public string NowTimeText => Clock(_currentMinutes);
 
-    public double NowTodayLeft => TodayIndex * DayWidth;
+    public double NowTodayLeft => Math.Max(0, TodayIndex) * DayWidth;
+
+    public string TimelineVisibleMonthText
+    {
+        get
+        {
+            if (TimelineDays.Count == 0) return $"{DateTime.Today:yyyy年M月}";
+            var firstIdx = Math.Clamp((int)Math.Floor(_timelineViewport.Left / DayWidth), 0, TimelineDays.Count - 1);
+            var span = Math.Max(0, (int)Math.Floor(Math.Max(0, _timelineViewport.Width - 1) / DayWidth));
+            var lastIdx = Math.Clamp(firstIdx + span, 0, TimelineDays.Count - 1);
+            var d1 = TimelineDays[firstIdx].Date;
+            var d2 = TimelineDays[lastIdx].Date;
+            if (d1.Year == d2.Year && d1.Month == d2.Month) return $"{d1:yyyy年M月}";
+            if (d1.Year == d2.Year) return $"{d1:yyyy年M月} – {d2.Month}月";
+            return $"{d1:yyyy年M月} – {d2:yyyy年M月}";
+        }
+    }
 
     public Brush GridBrush { get; private set; } = Brushes.Transparent;
 
@@ -3483,12 +3884,46 @@ public sealed class MainViewModel : ObservableObject
         RebuildViews(null, dataChanged: false);
     }
 
-    /// <summary>时间轴的第一天：本周一往前推两周，保证今天左右都有地方可滚。</summary>
-    private static DateTime TimelineStart()
+    /// <summary>标签详情页基准第一天：本周一往前推两周。</summary>
+    private static DateTime TagDetailStart()
     {
         var today = DateTime.Today;
         var toMonday = ((int)DayOfWeek.Monday - (int)today.DayOfWeek + 7) % 7;
         return today.AddDays(-toMonday - DaysBeforeToday);
+    }
+
+    private void RaiseTimelineWindowProperties()
+    {
+        OnPropertyChanged(nameof(TimelineWidth));
+        OnPropertyChanged(nameof(TodayIndex));
+        OnPropertyChanged(nameof(IsTodayInTimelineWindow));
+        OnPropertyChanged(nameof(NowTodayLeft));
+        OnPropertyChanged(nameof(TimelineVisibleMonthText));
+    }
+
+    public void RefreshTimelineWorkBands()
+    {
+        var pxPerHour = PxPerHourValue;
+        TimelineWorkBands.Clear();
+        if (!Settings.WorkHoursEnabled) return;
+
+        var ranges = WorkHoursRules.ToMinuteRanges(Settings.WorkHoursSegments);
+        foreach (var r in ranges)
+        {
+            var top = r.StartMinutes / 60.0 * pxPerHour;
+            var height = Math.Max(1, (r.EndMinutes - r.StartMinutes) / 60.0 * pxPerHour);
+            TimelineWorkBands.Add(new TimelineWorkBandVM(r.StartMinutes, r.EndMinutes, top, height));
+        }
+    }
+
+    private void UpdateTimelineWorkBandScale()
+    {
+        var pxPerHour = PxPerHourValue;
+        foreach (var band in TimelineWorkBands)
+        {
+            band.Top = band.StartMinutes / 60.0 * pxPerHour;
+            band.Height = Math.Max(1, (band.EndMinutes - band.StartMinutes) / 60.0 * pxPerHour);
+        }
     }
 
     public double PresetPxPerHour(int index)
@@ -3537,13 +3972,18 @@ public sealed class MainViewModel : ObservableObject
         UpdateTimelineScale();
     }
 
-    /// <summary>主题切换后重画网格线（画刷里带颜色，不重建就还是旧主题）。</summary>
+    /// <summary>主题切换后重画网格线，保留用户当前浏览的日期窗口不跳回今天。</summary>
     public void RefreshTimelineBrushes()
     {
         if (_hasActiveView && IsTimeline)
         {
             _timelineDirty = false;
-            RebuildTimeline();
+            var pxPerHour = PxPerHourValue;
+            var intervalPx = pxPerHour * IntervalMinutes / 60.0;
+            GridBrush = CreateGridBrush(intervalPx);
+            foreach (var day in TimelineDays) day.GridBrush = GridBrush;
+            RefreshTimelineWorkBands();
+            OnPropertyChanged(nameof(GridBrush));
         }
         else
         {
@@ -3579,6 +4019,7 @@ public sealed class MainViewModel : ObservableObject
         if (_timelineViewport == viewport) return;
         _timelineViewport = viewport;
         RefreshTimelineViewport();
+        OnPropertyChanged(nameof(TimelineVisibleMonthText));
     }
 
     private void RefreshTimelineViewport()
@@ -3628,29 +4069,274 @@ public sealed class MainViewModel : ObservableObject
 
     private bool TryRefreshTimelineTask(TaskVM task)
     {
-        if (_timelineBuiltDate != DateTime.Today || TimelineDays.Count != DayCount) return false;
+        if (_timelineBuiltDate != DateTime.Today || TimelineDays.Count == 0) return false;
+        var affectedDeadlineDates = new HashSet<DateTime>();
         foreach (var day in TimelineDays)
         {
             var previous = day.Blocks.FirstOrDefault(block => ReferenceEquals(block.Task, task));
             var belongs = task.Due?.Date == day.Date && task.StartTime.HasValue;
-            if (previous is null && !belongs) continue;
-            if (previous is not null) day.Blocks.Remove(previous);
-            if (belongs)
+            if (previous is not null || belongs)
             {
-                var block = CreateTimelineBlock(task);
-                var index = 0;
-                while (index < day.Blocks.Count && day.Blocks[index].Top <= block.Top) index++;
-                day.Blocks.Insert(index, block);
+                if (previous is not null) day.Blocks.Remove(previous);
+                if (belongs)
+                {
+                    var block = CreateTimelineBlock(task);
+                    var index = 0;
+                    while (index < day.Blocks.Count && day.Blocks[index].Top <= block.Top) index++;
+                    day.Blocks.Insert(index, block);
+                }
+                LayoutOverlaps(day.Blocks);
             }
-            LayoutOverlaps(day.Blocks);
+
+            if (day.Date == task.Due?.Date || day.Deadlines.Any(m => m.Items.Any(i => i.ScheduleId == task.Id)))
+                affectedDeadlineDates.Add(day.Date);
         }
+
+        if (affectedDeadlineDates.Count > 0)
+        {
+            var minD = affectedDeadlineDates.Min();
+            var maxD = affectedDeadlineDates.Max().AddDays(1);
+            var map = BuildTimelineDeadlinesByDate(minD, maxD);
+            var pxPerHour = PxPerHourValue;
+            foreach (var d in affectedDeadlineDates)
+            {
+                var idx = (d - _timelineStartDate).Days;
+                if (idx >= 0 && idx < TimelineDays.Count)
+                    PopulateDayDeadlines(TimelineDays[idx], map.GetValueOrDefault(d), pxPerHour);
+            }
+        }
+
         RefreshTimelineViewport();
         return true;
     }
 
-    public void RebuildTimeline()
+    private TimelineDayVM BuildTimelineDay(
+        DateTime date,
+        ILookup<DateTime, TaskVM> blocksByDate,
+        Dictionary<DateTime, List<TimelineDeadlineItemVM>> deadlinesByDate,
+        double pxPerHour)
     {
-        _timelineBuiltDate = DateTime.Today;
+        var day = new TimelineDayVM(date, GridBrush);
+        foreach (var task in blocksByDate[date].OrderBy(t => t.StartTime))
+            day.Blocks.Add(CreateTimelineBlock(task));
+        LayoutOverlaps(day.Blocks);
+        PopulateDayDeadlines(day, deadlinesByDate.GetValueOrDefault(date), pxPerHour);
+        return day;
+    }
+
+    private Dictionary<DateTime, List<TimelineDeadlineItemVM>> BuildTimelineDeadlinesByDate(DateTime start, DateTime endExclusive)
+    {
+        var result = new Dictionary<DateTime, List<TimelineDeadlineItemVM>>();
+        var now = DateTime.Now;
+        var today = now.Date;
+
+        void Add(DateTime date, TimelineDeadlineItemVM item)
+        {
+            if (date < start || date >= endExclusive) return;
+            if (!result.TryGetValue(date, out var list))
+            {
+                list = [];
+                result[date] = list;
+            }
+            list.Add(item);
+        }
+
+        foreach (var t in _all)
+        {
+            if (!t.Due.HasValue) continue;
+            if (t.HasTime && !t.HasDueTime) continue;
+            var d = t.Due.Value.Date;
+            var isOverdue = !t.IsEnded && (d < today || (d == today && t.DueTime is { } dt && now.TimeOfDay >= dt));
+            Add(d, new TimelineDeadlineItemVM
+            {
+                Title = string.IsNullOrWhiteSpace(t.Title) ? "未命名" : t.Title,
+                SourceKind = TimelineDeadlineSourceKind.Schedule,
+                ScheduleId = t.Id,
+                DueDate = d,
+                DueTime = t.DueTime,
+                IsCompleted = t.IsEnded,
+                IsOverdue = isOverdue,
+                AccentBrush = t.HasGoal ? t.PrimaryGoalColor : Brushes.Transparent
+            });
+        }
+
+        foreach (var g in Goals)
+        {
+            if (g.Due is { } gDue)
+            {
+                var d = gDue.Date;
+                var isOverdue = !g.IsCompleted && (d < today || (d == today && g.DueTime is { } gt && now.TimeOfDay >= gt));
+                Add(d, new TimelineDeadlineItemVM
+                {
+                    Title = string.IsNullOrWhiteSpace(g.Title) ? "未命名目标" : g.Title,
+                    SourceKind = TimelineDeadlineSourceKind.Goal,
+                    GoalId = g.Id,
+                    DueDate = d,
+                    DueTime = g.DueTime,
+                    IsCompleted = g.IsCompleted,
+                    IsOverdue = isOverdue,
+                    AccentBrush = g.Color
+                });
+            }
+
+            foreach (var n in g.Nodes)
+            {
+                if (n.Due is not { } nDue) continue;
+                var d = nDue.Date;
+                var done = g.IsCompleted || n.IsCompleted;
+                var isOverdue = !done && (d < today || (d == today && n.DueTime is { } nt && now.TimeOfDay >= nt));
+                Add(d, new TimelineDeadlineItemVM
+                {
+                    Title = string.IsNullOrWhiteSpace(n.Title) ? "未命名节点" : n.Title,
+                    SourceKind = TimelineDeadlineSourceKind.GoalNode,
+                    GoalId = g.Id,
+                    NodeId = n.Id,
+                    DueDate = d,
+                    DueTime = n.DueTime,
+                    IsCompleted = done,
+                    IsOverdue = isOverdue,
+                    AccentBrush = g.Color
+                });
+            }
+        }
+
+        return result;
+    }
+
+    private static void PopulateDayDeadlines(TimelineDayVM day, IReadOnlyList<TimelineDeadlineItemVM>? items, double pxPerHour)
+    {
+        day.Deadlines.Clear();
+        if (items is null || items.Count == 0) return;
+
+        var ordered = items
+            .Select(item => (Item: item, Minutes: item.DueTime is { } dt ? dt.TotalMinutes : 1.0))
+            .OrderBy(x => x.Minutes)
+            .ThenBy(x => x.Item.IsCompleted ? 1 : 0)
+            .ThenBy(x => x.Item.Title, StringComparer.Ordinal)
+            .ToList();
+
+        var i = 0;
+        while (i < ordered.Count)
+        {
+            var anchorMinutes = ordered[i].Minutes;
+            var group = new List<TimelineDeadlineItemVM> { ordered[i].Item };
+            var j = i + 1;
+            while (j < ordered.Count && ordered[j].Minutes - anchorMinutes <= 10.0)
+            {
+                group.Add(ordered[j].Item);
+                j++;
+            }
+            var top = anchorMinutes / 60.0 * pxPerHour;
+            day.Deadlines.Add(new TimelineDeadlineMarkerVM(anchorMinutes, top, group));
+            i = j;
+        }
+    }
+
+    public void RefreshAllTimelineDeadlines()
+    {
+        if (TimelineDays.Count == 0) return;
+        var start = _timelineStartDate;
+        var end = start.AddDays(TimelineDays.Count);
+        var map = BuildTimelineDeadlinesByDate(start, end);
+        var pxPerHour = PxPerHourValue;
+        foreach (var day in TimelineDays)
+            PopulateDayDeadlines(day, map.GetValueOrDefault(day.Date), pxPerHour);
+    }
+
+    public int PrependTimelineDays(int count = TimelineExtendBatchDays)
+    {
+        if (count <= 0) return 0;
+        var newStart = _timelineStartDate.AddDays(-count);
+        var oldStart = _timelineStartDate;
+        var pxPerHour = PxPerHourValue;
+        var byDate = _all.Where(t => t.Due is { } d && d >= newStart && d < oldStart && t.StartTime.HasValue)
+            .ToLookup(t => t.Due!.Value.Date);
+        var deadlines = BuildTimelineDeadlinesByDate(newStart, oldStart);
+
+        for (var i = count - 1; i >= 0; i--)
+        {
+            var date = newStart.AddDays(i);
+            TimelineDays.Insert(0, BuildTimelineDay(date, byDate, deadlines, pxPerHour));
+        }
+
+        _timelineStartDate = newStart;
+        RaiseTimelineWindowProperties();
+        RefreshTimelineViewport();
+        return count;
+    }
+
+    public int AppendTimelineDays(int count = TimelineExtendBatchDays)
+    {
+        if (count <= 0) return 0;
+        var appendStart = _timelineStartDate.AddDays(TimelineDays.Count);
+        var appendEnd = appendStart.AddDays(count);
+        var pxPerHour = PxPerHourValue;
+        var byDate = _all.Where(t => t.Due is { } d && d >= appendStart && d < appendEnd && t.StartTime.HasValue)
+            .ToLookup(t => t.Due!.Value.Date);
+        var deadlines = BuildTimelineDeadlinesByDate(appendStart, appendEnd);
+
+        for (var i = 0; i < count; i++)
+        {
+            var date = appendStart.AddDays(i);
+            TimelineDays.Add(BuildTimelineDay(date, byDate, deadlines, pxPerHour));
+        }
+
+        RaiseTimelineWindowProperties();
+        RefreshTimelineViewport();
+        return count;
+    }
+
+    public int TrimTimelineWindowIfNeeded(double viewportLeft, double viewportWidth, out int trimmedLeadingDays)
+    {
+        trimmedLeadingDays = 0;
+        if (TimelineDays.Count <= TimelineMaxWindowDays) return 0;
+
+        var centerIdx = (int)Math.Round((viewportLeft + viewportWidth * 0.5) / DayWidth);
+        var keepStart = Math.Max(0, centerIdx - TimelineTrimKeepRadiusDays);
+        var keepEnd = Math.Min(TimelineDays.Count, centerIdx + TimelineTrimKeepRadiusDays + 1);
+        var removed = 0;
+
+        // 先裁尾部再裁头部，避免索引偏移
+        while (TimelineDays.Count > keepEnd)
+        {
+            TimelineDays.RemoveAt(TimelineDays.Count - 1);
+            removed++;
+        }
+
+        if (keepStart > 0 && TimelineDays.Count - keepStart >= 43)
+        {
+            for (var i = 0; i < keepStart; i++)
+                TimelineDays.RemoveAt(0);
+            _timelineStartDate = _timelineStartDate.AddDays(keepStart);
+            trimmedLeadingDays = keepStart;
+            removed += keepStart;
+        }
+
+        if (removed > 0)
+        {
+            RaiseTimelineWindowProperties();
+            RefreshTimelineViewport();
+        }
+        return removed;
+    }
+
+    public void ResetTimelineWindowToToday()
+    {
+        _timelineStartDate = DateTime.Today.AddDays(-TimelineInitialDaysBefore);
+        RebuildTimeline(resetWindowToToday: true);
+    }
+
+    public void RebuildTimeline(bool resetWindowToToday = false)
+    {
+        var today = DateTime.Today;
+        var windowCount = TimelineDays.Count;
+        if (resetWindowToToday || windowCount == 0 || _timelineBuiltDate != today)
+        {
+            _timelineStartDate = today.AddDays(-TimelineInitialDaysBefore);
+            windowCount = TimelineInitialDaysBefore + TimelineInitialDaysAfter + 1;
+        }
+
+        _timelineBuiltDate = today;
         var pxPerHour = PxPerHourValue;
         var intervalPx = pxPerHour * IntervalMinutes / 60.0;
         GridBrush = CreateGridBrush(intervalPx);
@@ -3658,23 +4344,18 @@ public sealed class MainViewModel : ObservableObject
         foreach (var option in ZoomOptions) option.IsCurrent = option.Index == _zoomIndex;
 
         TimelineDays.Clear();
-        var start = TimelineStart();
-
-        var end = start.AddDays(DayCount);
+        var start = _timelineStartDate;
+        var end = start.AddDays(windowCount);
         var byDate = _all.Where(task => task.Due is { } due && due >= start && due < end && task.StartTime.HasValue)
             .ToLookup(task => task.Due!.Value.Date);
-        for (var i = 0; i < DayCount; i++)
+        var deadlines = BuildTimelineDeadlinesByDate(start, end);
+
+        for (var i = 0; i < windowCount; i++)
         {
-            var date = start.AddDays(i);
-            var day = new TimelineDayVM(date, GridBrush);
-
-            var blocks = byDate[date].OrderBy(task => task.StartTime).Select(CreateTimelineBlock);
-
-            foreach (var block in blocks) day.Blocks.Add(block);
-            LayoutOverlaps(day.Blocks);
-            TimelineDays.Add(day);
+            TimelineDays.Add(BuildTimelineDay(start.AddDays(i), byDate, deadlines, pxPerHour));
         }
 
+        RefreshTimelineWorkBands();
         RefreshTimelineViewport();
         OnPropertyChanged(nameof(GridHeight));
         OnPropertyChanged(nameof(GridBrush));
@@ -3682,7 +4363,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(NowLineTop));
         OnPropertyChanged(nameof(NowBadgeTop));
         OnPropertyChanged(nameof(NowDotTop));
-        OnPropertyChanged(nameof(NowTodayLeft));
+        RaiseTimelineWindowProperties();
     }
 
     private void UpdateTimelineScale()
@@ -3708,8 +4389,11 @@ public sealed class MainViewModel : ObservableObject
             }
 
             LayoutOverlaps(day.Blocks);
+            foreach (var marker in day.Deadlines)
+                marker.UpdateScale(pxPerHour);
         }
 
+        UpdateTimelineWorkBandScale();
         RefreshTimelineViewport();
         OnPropertyChanged(nameof(GridHeight));
         OnPropertyChanged(nameof(GridBrush));
@@ -4029,7 +4713,12 @@ public sealed class MainViewModel : ObservableObject
         _file.MarkDirty(_store);
         if (_hasInitialized) ScheduleAutoSync();
         RebuildDeadlines();
-        if (!rebuildTimelineAndCards) return;
+        if (!rebuildTimelineAndCards)
+        {
+            if (IsTimeline) RefreshAllTimelineDeadlines();
+            else _timelineDirty = true;
+            return;
+        }
 
         foreach (var task in _all) task.NotifyGoalDisplayChanged();
         foreach (var preset in _store.Presets) preset.RefreshSummary();
@@ -4144,6 +4833,22 @@ public sealed class MainViewModel : ObservableObject
     {
         Editor.OpenFromFreeFocus(title, startedAt, endedAt);
         IsEditorOpen = true;
+    }
+
+    public void OpenDeadlineItem(TimelineDeadlineItemVM item)
+    {
+        if (item.SourceKind == TimelineDeadlineSourceKind.Schedule && item.ScheduleId is { } schedId)
+        {
+            var task = _all.FirstOrDefault(t => t.Id == schedId);
+            if (task is not null) OpenSchedule(task);
+            return;
+        }
+
+        if (item.GoalId is { } goalId)
+        {
+            var goal = Goals.FirstOrDefault(g => g.Id == goalId);
+            if (goal is not null) OpenGoalTreeEditor(goal);
+        }
     }
 
     public void OpenSchedule(TaskVM task)
@@ -4623,7 +5328,7 @@ public sealed class MainViewModel : ObservableObject
     {
         minutes = 0;
 
-        var trimmed = (text ?? "").Trim();
+        var trimmed = (text ?? "").Trim().Replace('：', ':');
         if (trimmed.Length == 0) return false;
 
         if (trimmed.Contains(':'))

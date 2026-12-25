@@ -69,6 +69,10 @@ import com.daynew.app.ui.theme.rememberDayNewHaptics
 fun FocusScreen(
     state: FocusUiState,
     candidates: List<ScheduleCardUi>,
+    intervalWorkMinutes: Int = 45,
+    intervalBreakMinutes: Int = 15,
+    onUpdateIntervalMinutes: (Int, Int) -> Unit = { _, _ -> },
+    onStartAutoInterval: () -> Unit = {},
     onStartFree: (String) -> Unit,
     onStartTask: (String, Int?, Boolean) -> Unit,
     onUpdateFreeTitle: (String) -> Unit,
@@ -121,6 +125,7 @@ fun FocusScreen(
                 val dotColor = when {
                     state.overtime -> palette.warning
                     !session.running -> palette.textDisabled
+                    state.isIntervalBreak -> palette.success
                     else -> palette.accent
                 }
                 Column(
@@ -226,13 +231,19 @@ fun FocusScreen(
                                         .fillMaxWidth(state.progress)
                                         .fillMaxHeight()
                                         .clip(RoundedCornerShape(2.dp))
-                                        .background(if (state.overtime) palette.warning else palette.accent),
+                                        .background(
+                                            when {
+                                                state.overtime -> palette.warning
+                                                state.isIntervalBreak -> palette.success
+                                                else -> palette.accent
+                                            }
+                                        ),
                                 )
                             }
                         }
                     }
 
-                    // 操作条：暂停/继续、+5 分钟、标为完成/结束并存为日程、跳过/结束
+                    // 操作条：自动间歇模式严格只提供「暂停/继续」与「结束模式」（无跳过、无 +5 分、无标为完成）
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -249,35 +260,90 @@ fun FocusScreen(
                                 )
                             },
                         )
-                        if (state.isCountdown) {
-                            FocusGhostButton(
-                                text = "+5 分钟",
-                                enabled = (session.durationMs ?: 0L) < 180 * FocusSession.MINUTE_MS,
+                        if (state.isAutoInterval) {
+                            FocusPrimaryButton(
+                                text = "结束模式",
+                                onClick = {
+                                    haptics.confirm()
+                                    onAction(session.id, session.revision, FocusAction.END_INTERVAL)
+                                },
+                            )
+                        } else {
+                            if (state.isCountdown) {
+                                FocusGhostButton(
+                                    text = "+5 分钟",
+                                    enabled = (session.durationMs ?: 0L) < 180 * FocusSession.MINUTE_MS,
+                                    onClick = {
+                                        haptics.tap()
+                                        onAction(session.id, session.revision, FocusAction.EXTEND)
+                                    },
+                                )
+                            }
+                            FocusPrimaryButton(
+                                text = if (state.isFreeMode) "结束并存为日程" else "标为完成",
+                                onClick = {
+                                    if (state.isFreeMode) {
+                                        haptics.confirm()
+                                        onCompleteFreeToSchedule(session)
+                                    } else {
+                                        haptics.tap()
+                                        completing = session
+                                    }
+                                },
+                            )
+                            FocusSubtleTextButton(
+                                text = if (session.autoFollow) "跳过" else "结束",
                                 onClick = {
                                     haptics.tap()
-                                    onAction(session.id, session.revision, FocusAction.EXTEND)
+                                    onAction(session.id, session.revision, FocusAction.STOP)
                                 },
                             )
                         }
-                        FocusPrimaryButton(
-                            text = if (state.isFreeMode) "结束并存为日程" else "标为完成",
-                            onClick = {
-                                if (state.isFreeMode) {
-                                    haptics.confirm()
-                                    onCompleteFreeToSchedule(session)
-                                } else {
-                                    haptics.tap()
-                                    completing = session
+                    }
+
+                    // 自动间歇模式日程冲突二选一提醒横幅
+                    val conflictTitle = state.intervalConflictTitle
+                    if (state.isAutoInterval && !conflictTitle.isNullOrBlank()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = palette.warning.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, palette.warning),
+                            shadowElevation = 0.dp,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "日程冲突：「$conflictTitle」（${state.intervalConflictRange.orEmpty()}）已开始",
+                                    color = palette.warning,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    FocusGhostButton(
+                                        text = "继续当前专注",
+                                        onClick = {
+                                            haptics.tap()
+                                            onAction(session.id, session.revision, FocusAction.INTERVAL_KEEP)
+                                        },
+                                    )
+                                    FocusPrimaryButton(
+                                        text = "按原有日程开始专注",
+                                        onClick = {
+                                            haptics.confirm()
+                                            onAction(session.id, session.revision, FocusAction.INTERVAL_SWITCH_TO_SCHEDULE)
+                                        },
+                                    )
                                 }
-                            },
-                        )
-                        FocusSubtleTextButton(
-                            text = if (session.autoFollow) "跳过" else "结束",
-                            onClick = {
-                                haptics.tap()
-                                onAction(session.id, session.revision, FocusAction.STOP)
-                            },
-                        )
+                            }
+                        }
                     }
 
                     if (session.longFocusAlerted) {
@@ -312,7 +378,10 @@ fun FocusScreen(
                                     FocusPrimaryButton(
                                         text = "结束",
                                         onClick = {
-                                            if (state.isFreeMode) {
+                                            if (state.isAutoInterval) {
+                                                haptics.confirm()
+                                                onAction(session.id, session.revision, FocusAction.END_INTERVAL)
+                                            } else if (state.isFreeMode) {
                                                 haptics.confirm()
                                                 onCompleteFreeToSchedule(session)
                                             } else {
@@ -420,6 +489,79 @@ fun FocusScreen(
                                 val title = idleFreeTitle
                                 idleFreeTitle = ""
                                 onStartFree(title)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // 1b. 自动间歇模式（课程表模式）启动卡片（仅空闲时展示）
+        if (session == null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                color = palette.surface2,
+                border = BorderStroke(1.dp, palette.borderSubtle),
+                shadowElevation = 0.dp,
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "自动间歇模式（课程表）",
+                            color = palette.textPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "$intervalWorkMinutes 分专注 / $intervalBreakMinutes 分休息",
+                            color = palette.accent,
+                            style = numbers.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                    Text(
+                        text = "无需先建日程，自动循环专注与休息；每段休息结束自动写入「休息」日程，全部结束后再填专注信息。",
+                        color = palette.textSecondary,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FocusQuickChipButton(
+                                text = "45/15",
+                                accent = intervalWorkMinutes == 45 && intervalBreakMinutes == 15,
+                                enabled = true,
+                                onClick = { onUpdateIntervalMinutes(45, 15) },
+                            )
+                            FocusQuickChipButton(
+                                text = "25/5",
+                                accent = intervalWorkMinutes == 25 && intervalBreakMinutes == 5,
+                                enabled = true,
+                                onClick = { onUpdateIntervalMinutes(25, 5) },
+                            )
+                            FocusQuickChipButton(
+                                text = "50/10",
+                                accent = intervalWorkMinutes == 50 && intervalBreakMinutes == 10,
+                                enabled = true,
+                                onClick = { onUpdateIntervalMinutes(50, 10) },
+                            )
+                        }
+                        FocusGhostButton(
+                            text = "开启自动间歇",
+                            onClick = {
+                                haptics.tap()
+                                onStartAutoInterval()
                             },
                         )
                     }

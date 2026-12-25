@@ -81,7 +81,7 @@ object DataTransferService {
         uiPreferences: UiPreferencesStore? = null,
         syncPreferences: SyncPreferencesStore? = null,
         options: BackupExportOptions = BackupExportOptions(),
-        appVersion: String = "1.4.0",
+        appVersion: String = "1.5.0",
     ) {
         repository.flush()
         val prefs = buildPortablePreferences(uiPreferences, syncPreferences)
@@ -123,7 +123,7 @@ object DataTransferService {
             ),
             includeCloudSync = false,
             password = null,
-            appVersion = "1.4.0",
+            appVersion = "1.5.0",
             platform = "android",
             exportedAt = OffsetDateTime.now().toString(),
         )
@@ -227,6 +227,10 @@ object DataTransferService {
             focusSoundEnabled = true,
             autoCheckUpdateEnabled = uiPreferences?.isAutoCheckUpdateEnabled() ?: true,
             updateMirrorPrefix = uiPreferences?.getUpdateMirrorPrefix() ?: "",
+            workHoursEnabled = uiPreferences?.isWorkHoursEnabled() ?: true,
+            workHoursSegments = uiPreferences?.getWorkHoursSegments(),
+            focusIntervalWorkMinutes = uiPreferences?.getFocusIntervalWorkMinutes() ?: 45,
+            focusIntervalBreakMinutes = uiPreferences?.getFocusIntervalBreakMinutes() ?: 15,
         )
     }
 
@@ -264,6 +268,12 @@ object DataTransferService {
             ui.setDarkThemeOverride(darkOverride)
             ui.setAutoCheckUpdateEnabled(prefs.autoCheckUpdateEnabled)
             ui.setUpdateMirrorPrefix(prefs.updateMirrorPrefix)
+            ui.setWorkHoursEnabled(prefs.workHoursEnabled)
+            prefs.workHoursSegments?.let { segments ->
+                ui.setWorkHoursSegments(segments)
+            }
+            ui.setFocusIntervalWorkMinutes(if (prefs.focusIntervalWorkMinutes <= 0) 45 else prefs.focusIntervalWorkMinutes)
+            ui.setFocusIntervalBreakMinutes(if (prefs.focusIntervalBreakMinutes <= 0) 15 else prefs.focusIntervalBreakMinutes)
         }
         syncPreferences?.updateConfig { current ->
             current.copy(notificationsEnabled = prefs.notifyEnabled)

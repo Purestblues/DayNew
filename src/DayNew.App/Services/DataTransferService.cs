@@ -53,6 +53,10 @@ public sealed class PortablePreferencesDto
     public bool FocusSoundEnabled { get; set; } = true;
     public bool AutoCheckUpdateEnabled { get; set; } = true;
     public string UpdateMirrorPrefix { get; set; } = "";
+    public bool WorkHoursEnabled { get; set; } = true;
+    public List<WorkHourSegment>? WorkHoursSegments { get; set; }
+    public int FocusIntervalWorkMinutes { get; set; } = 45;
+    public int FocusIntervalBreakMinutes { get; set; } = 15;
 }
 
 /// <summary>仅允许存在于加密载荷内部 payload.enc -> cloud-sync.json 中，严禁明文落盘。</summary>
@@ -137,7 +141,7 @@ public static class DataTransferService
 
     /// <summary>兼容旧签名：导出全部业务数据与完成记录为 v2 未加密包。</summary>
     public static void ExportToZip(DayStore store, StoreFile storeFile, CompletionLog completionLog, string targetZipPath)
-        => ExportToZip(store, storeFile, completionLog, targetZipPath, settings: null, options: null, appVersion: "1.4.0");
+        => ExportToZip(store, storeFile, completionLog, targetZipPath, settings: null, options: null, appVersion: "1.5.0");
 
     /// <summary>将当前全部数据（可选含加密云备份凭据）原子导出为单个 v2 .daynew.zip 包。</summary>
     public static void ExportToZip(
@@ -147,7 +151,7 @@ public static class DataTransferService
         string targetZipPath,
         AppSettings? settings,
         BackupExportOptions? options,
-        string appVersion = "1.4.0")
+        string appVersion = "1.5.0")
     {
         if (string.IsNullOrWhiteSpace(targetZipPath))
             throw new ArgumentException("导出路径不能为空", nameof(targetZipPath));
@@ -447,7 +451,11 @@ public static class DataTransferService
         DefaultRemind = RemindRules.Normalize(settings.DefaultRemind),
         FocusSoundEnabled = settings.FocusSoundEnabled,
         AutoCheckUpdateEnabled = settings.AutoCheckUpdateEnabled,
-        UpdateMirrorPrefix = settings.UpdateMirrorPrefix ?? ""
+        UpdateMirrorPrefix = settings.UpdateMirrorPrefix ?? "",
+        WorkHoursEnabled = settings.WorkHoursEnabled,
+        WorkHoursSegments = WorkHoursRules.NormalizeSegments(settings.WorkHoursSegments),
+        FocusIntervalWorkMinutes = Math.Clamp(settings.FocusIntervalWorkMinutes <= 0 ? 45 : settings.FocusIntervalWorkMinutes, 1, 240),
+        FocusIntervalBreakMinutes = Math.Clamp(settings.FocusIntervalBreakMinutes <= 0 ? 15 : settings.FocusIntervalBreakMinutes, 1, 240)
     };
 
     public static CloudSyncBackupDto BuildCloudSyncBackup(AppSettings settings) => new()
@@ -475,6 +483,11 @@ public static class DataTransferService
         settings.FocusSoundEnabled = prefs.FocusSoundEnabled;
         settings.AutoCheckUpdateEnabled = prefs.AutoCheckUpdateEnabled;
         settings.UpdateMirrorPrefix = prefs.UpdateMirrorPrefix ?? "";
+        settings.WorkHoursEnabled = prefs.WorkHoursEnabled;
+        if (prefs.WorkHoursSegments is not null)
+            settings.WorkHoursSegments = WorkHoursRules.NormalizeSegments(prefs.WorkHoursSegments);
+        settings.FocusIntervalWorkMinutes = Math.Clamp(prefs.FocusIntervalWorkMinutes <= 0 ? 45 : prefs.FocusIntervalWorkMinutes, 1, 240);
+        settings.FocusIntervalBreakMinutes = Math.Clamp(prefs.FocusIntervalBreakMinutes <= 0 ? 15 : prefs.FocusIntervalBreakMinutes, 1, 240);
     }
 
     private static void ApplyCloudSyncBackup(AppSettings settings, CloudSyncBackupDto cloud)

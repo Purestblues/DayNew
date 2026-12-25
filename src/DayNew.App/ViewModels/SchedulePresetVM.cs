@@ -83,7 +83,7 @@ public sealed class SchedulePresetVM : ObservableObject
 
     public string RemindLabel => RemindRules.FormatLabel(_remind);
 
-    public string RemindTooltip => RemindRules.FormatTooltip(_remind, hasTime: true);
+    public string RemindTooltip => RemindRules.FormatTooltip(_remind, hasTime: true, hasDueTime: false, hasDue: true);
 
     public string Note
     {
@@ -338,6 +338,12 @@ public sealed class PresetManagerVM : ObservableObject
 
     public bool IsRemindNone => !RemindRules.HasAny(_remind);
 
+    public bool IsRemindPre7d => RemindRules.HasNode(_remind, RemindRules.Pre7d);
+
+    public bool IsRemindPre3d => RemindRules.HasNode(_remind, RemindRules.Pre3d);
+
+    public bool IsRemindPre1d => RemindRules.HasNode(_remind, RemindRules.Pre1d);
+
     public bool IsRemindPre15 => RemindRules.HasNode(_remind, RemindRules.Pre15);
 
     public bool IsRemindPre5 => RemindRules.HasNode(_remind, RemindRules.Pre5);
@@ -564,6 +570,9 @@ public sealed class PresetManagerVM : ObservableObject
     private void RaiseRemindProperties()
     {
         OnPropertyChanged(nameof(IsRemindNone));
+        OnPropertyChanged(nameof(IsRemindPre7d));
+        OnPropertyChanged(nameof(IsRemindPre3d));
+        OnPropertyChanged(nameof(IsRemindPre1d));
         OnPropertyChanged(nameof(IsRemindPre15));
         OnPropertyChanged(nameof(IsRemindPre5));
         OnPropertyChanged(nameof(IsRemindStart));

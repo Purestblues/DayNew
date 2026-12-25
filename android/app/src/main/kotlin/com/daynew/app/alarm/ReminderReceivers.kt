@@ -30,11 +30,26 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 scheduleId.hashCode() and 0x7FFFFFFF,
             )
             val isBgTest = scheduleId == ReminderAlarmScheduler.TEST_ALARM_SCHEDULE_ID
+            val isSnooze = intent.getBooleanExtra(ReminderNotificationHelper.EXTRA_IS_SNOOZE, false)
+            val expectedDue = if (intent.hasExtra(ReminderNotificationHelper.EXTRA_EXPECTED_DUE)) {
+                intent.getStringExtra(ReminderNotificationHelper.EXTRA_EXPECTED_DUE)
+            } else null
+            val expectedStart = if (intent.hasExtra(ReminderNotificationHelper.EXTRA_EXPECTED_START)) {
+                intent.getStringExtra(ReminderNotificationHelper.EXTRA_EXPECTED_START)
+            } else null
+            val expectedRemind = intent.getStringExtra(ReminderNotificationHelper.EXTRA_EXPECTED_REMIND)
 
             val app = context.applicationContext as? DayNewApplication
             if (!isBgTest && app != null && scheduleId.isNotBlank()) {
                 val item = app.repository.getScheduleById(scheduleId) ?: return
-                if (item.isEnded) return
+                if (item.del || item.isEnded) return
+                // 触发前二次校验期次与提醒规则，杜绝编辑/删除/重复推进后的幽灵通知
+                if (!isSnooze && expectedRemind != null) {
+                    val currentRemind = com.daynew.sync.RemindRules.normalize(item.remind, legacyFallback = "")
+                    if (item.due != expectedDue || item.start != expectedStart || currentRemind != expectedRemind) {
+                        return
+                    }
+                }
             }
 
             ReminderNotificationHelper.showReminderNotification(
@@ -82,7 +97,17 @@ class ReminderActionReceiver : BroadcastReceiver() {
                 val title = intent.getStringExtra(ReminderNotificationHelper.EXTRA_TITLE) ?: "延后提醒"
                 val content = intent.getStringExtra(ReminderNotificationHelper.EXTRA_CONTENT) ?: "10 分钟延后到期"
                 if (app != null && scheduleId.isNotBlank()) {
-                    app.alarmScheduler.scheduleSnooze(scheduleId, title, content, delayMinutes = 10L)
+                    val item = app.repository.getScheduleById(scheduleId)
+                    if (item != null && !item.del && !item.isEnded) {
+                        app.alarmScheduler.scheduleSnooze(
+                            scheduleId = scheduleId,
+                            title = title,
+                            content = content,
+                            delayMinutes = 10L,
+                            expectedDue = item.due,
+                            expectedStart = item.start,
+                        )
+                    }
                 }
                 if (notificationId >= 0) {
                     ReminderNotificationHelper.cancelNotification(context, notificationId)

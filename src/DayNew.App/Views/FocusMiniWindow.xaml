@@ -158,6 +158,7 @@
                                     Click="Extend_Click"/>
                             <Button Style="{StaticResource GhostButton}" Padding="7,3" Margin="0,0,4,0"
                                     Foreground="{DynamicResource Success}"
+                                    Visibility="{Binding CanComplete, Converter={StaticResource BoolToVisible}}"
                                     ToolTip="{Binding CompleteButtonText}"
                                     AutomationProperties.Name="完成专注"
                                     Click="Complete_Click">
@@ -167,6 +168,13 @@
                                     <TextBlock Text="完成" FontSize="11" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
+                            <Button Style="{StaticResource GhostButton}" Padding="7,3" Margin="0,0,4,0"
+                                    Content="结束模式" FontSize="11"
+                                    Foreground="{DynamicResource Danger}"
+                                    Visibility="{Binding IsAutoInterval, Converter={StaticResource BoolToVisible}}"
+                                    ToolTip="结束自动间歇模式并结算"
+                                    AutomationProperties.Name="结束自动间歇模式"
+                                    Click="Stop_Click"/>
                             <Button Style="{StaticResource GhostButton}" Padding="6,3" Margin="0,0,2,0"
                                     FontFamily="{StaticResource IconFont}" FontSize="10.5" Content="&#xE8A7;"
                                     ToolTip="打开主窗口"

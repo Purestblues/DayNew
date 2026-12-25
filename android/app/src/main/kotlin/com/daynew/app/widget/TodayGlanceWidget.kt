@@ -2,6 +2,7 @@ package com.daynew.app.widget
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,7 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -48,8 +50,11 @@ import com.daynew.app.ui.theme.DarkNordPalette
 import com.daynew.app.ui.theme.LightNordPalette
 import com.daynew.sync.DeadlineRules
 import com.daynew.sync.ScheduleDto
+import com.daynew.sync.StoreDto
 import com.daynew.sync.isEnded
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 
 internal object NordWidgetColors {
     val surface0 = ColorProvider(LightNordPalette.surface0, DarkNordPalette.surface0)
@@ -64,47 +69,144 @@ internal object NordWidgetColors {
     val dangerBg = ColorProvider(Color(0x1EBF616A), Color(0x2ED6747D))
 }
 
-private data class WidgetTaskItem(
+internal data class WidgetTaskItem(
     val dto: ScheduleDto,
     val isOverdue: Boolean,
     val timeLabel: String?,
 )
 
-class TodayGlanceWidget : GlanceAppWidget() {
-    override val sizeMode: SizeMode = SizeMode.Exact
+internal enum class WidgetDeadlineKind { SCHEDULE, GOAL, GOAL_NODE }
 
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val app = context.applicationContext as? DayNewApplication
-        val now = LocalDateTime.now()
-        val store = app?.repository?.currentStore()
-        val overdueItems = mutableListOf<ScheduleDto>()
-        val todayItems = mutableListOf<ScheduleDto>()
+internal data class WidgetDeadlineItem(
+    val key: String,
+    val title: String,
+    val kind: WidgetDeadlineKind,
+    val targetId: String,
+    val dueDate: LocalDate,
+    val dueTime: LocalTime?,
+    val isOverdue: Boolean,
+    val dueLabel: String,
+)
+
+internal data class TodayWidgetProjection(
+    val leftItems: List<WidgetTaskItem>,
+    val overdueCount: Int,
+    val totalTodayPending: Int,
+    val rightDeadlines: List<WidgetDeadlineItem>,
+    val totalDeadlinePending: Int,
+)
+
+/** 纯函数投影（可由 JVM 单元测试直接校验）：左栏置顶逾期 + 今日日程；右栏混合日程/目标/子目标 DDL。 */
+internal object TodayWidgetProjector {
+    const val MAX_LEFT = 12
+    const val MAX_RIGHT = 12
+
+    fun project(store: StoreDto?, now: LocalDateTime): TodayWidgetProjection {
+        val today = now.toLocalDate()
+        val nowTime = now.toLocalTime()
+
+        val overdueTasks = mutableListOf<ScheduleDto>()
+        val todayTasks = mutableListOf<ScheduleDto>()
+        val deadlines = mutableListOf<WidgetDeadlineItem>()
+
         for (item in store?.schedules.orEmpty()) {
             if (item.del || item.isEnded) continue
             when (LaneRules.laneFor(item, now)) {
-                LaneKind.OVERDUE -> overdueItems.add(item)
-                LaneKind.TODAY -> todayItems.add(item)
+                LaneKind.OVERDUE -> overdueTasks.add(item)
+                LaneKind.TODAY -> todayTasks.add(item)
                 else -> Unit
             }
-        }
-        overdueItems.sortWith(compareBy<ScheduleDto> { it.due ?: "" }.thenBy { it.order })
-        if (overdueItems.size < 16) todayItems.sortWith(compareBy<ScheduleDto> { it.order }.thenBy { it.id })
-        val visibleItems = (overdueItems.asSequence() + todayItems.asSequence()).take(16)
-            .mapIndexed { index, item -> WidgetTaskItem(item, index < overdueItems.size, formatTime(item)) }
-            .toList()
-        val totalPending = overdueItems.size + todayItems.size
 
-        provideContent {
-            TodayWidgetContent(
-                context = context,
-                items = visibleItems,
-                overdueCount = overdueItems.size,
-                totalPending = totalPending,
-            )
+            val parsed = DeadlineRules.parseDue(item.due)
+            val d = parsed.date
+            if (d != null && (item.start.isNullOrBlank() || parsed.dueTime != null)) {
+                val overdue = d.isBefore(today) || (d == today && parsed.dueTime != null && !nowTime.isBefore(parsed.dueTime))
+                deadlines.add(
+                    WidgetDeadlineItem(
+                        key = "s:${item.id}",
+                        title = item.title.ifBlank { "未命名日程" },
+                        kind = WidgetDeadlineKind.SCHEDULE,
+                        targetId = item.id,
+                        dueDate = d,
+                        dueTime = parsed.dueTime,
+                        isOverdue = overdue,
+                        dueLabel = formatDeadlineLabel(d, parsed.dueTime, today, overdue),
+                    ),
+                )
+            }
         }
+
+        for (goal in store?.goals.orEmpty()) {
+            if (goal.del) continue
+            if (!goal.isCompleted) {
+                val parsedGoal = DeadlineRules.parseDue(goal.due)
+                parsedGoal.date?.let { d ->
+                    val overdue = d.isBefore(today) || (d == today && parsedGoal.dueTime != null && !nowTime.isBefore(parsedGoal.dueTime))
+                    deadlines.add(
+                        WidgetDeadlineItem(
+                            key = "g:${goal.id}",
+                            title = goal.title.ifBlank { "未命名目标" },
+                            kind = WidgetDeadlineKind.GOAL,
+                            targetId = goal.id,
+                            dueDate = d,
+                            dueTime = parsedGoal.dueTime,
+                            isOverdue = overdue,
+                            dueLabel = formatDeadlineLabel(d, parsedGoal.dueTime, today, overdue),
+                        ),
+                    )
+                }
+            }
+            if (goal.isCompleted) continue
+            for (node in goal.nodes) {
+                if (node.isCompleted) continue
+                val parsedNode = DeadlineRules.parseDue(node.due)
+                parsedNode.date?.let { d ->
+                    val overdue = d.isBefore(today) || (d == today && parsedNode.dueTime != null && !nowTime.isBefore(parsedNode.dueTime))
+                    deadlines.add(
+                        WidgetDeadlineItem(
+                            key = "n:${goal.id}:${node.id}",
+                            title = node.title.ifBlank { "未命名节点" },
+                            kind = WidgetDeadlineKind.GOAL_NODE,
+                            targetId = goal.id,
+                            dueDate = d,
+                            dueTime = parsedNode.dueTime,
+                            isOverdue = overdue,
+                            dueLabel = formatDeadlineLabel(d, parsedNode.dueTime, today, overdue),
+                        ),
+                    )
+                }
+            }
+        }
+
+        overdueTasks.sortWith(compareBy<ScheduleDto> { it.due ?: "" }.thenBy { it.order })
+        todayTasks.sortWith(
+            compareBy<ScheduleDto> { it.start.isNullOrBlank() }
+                .thenBy { it.start ?: "99:99" }
+                .thenBy { it.order }
+                .thenBy { it.id },
+        )
+
+        val leftItems = (overdueTasks.map { WidgetTaskItem(it, true, formatTaskTime(it)) } +
+            todayTasks.map { WidgetTaskItem(it, false, formatTaskTime(it)) })
+            .take(MAX_LEFT)
+
+        deadlines.sortWith(
+            compareBy<WidgetDeadlineItem> { !it.isOverdue }
+                .thenBy { it.dueDate }
+                .thenBy { it.dueTime ?: LocalTime.of(23, 59) }
+                .thenBy { it.title },
+        )
+
+        return TodayWidgetProjection(
+            leftItems = leftItems,
+            overdueCount = overdueTasks.size,
+            totalTodayPending = overdueTasks.size + todayTasks.size,
+            rightDeadlines = deadlines.take(MAX_RIGHT),
+            totalDeadlinePending = deadlines.size,
+        )
     }
 
-    private fun formatTime(item: ScheduleDto): String? {
+    private fun formatTaskTime(item: ScheduleDto): String? {
         val start = item.start
         val end = item.end
         if (!start.isNullOrBlank()) {
@@ -113,82 +215,208 @@ class TodayGlanceWidget : GlanceAppWidget() {
         val (_, dueTime) = DeadlineRules.parseDue(item.due)
         return dueTime?.let { DeadlineRules.formatClock(it) }
     }
+
+    fun formatDeadlineLabel(date: LocalDate, time: LocalTime?, today: LocalDate, isOverdue: Boolean): String {
+        val timePart = time?.let { " " + DeadlineRules.formatClock(it) } ?: ""
+        val datePart = when {
+            date == today -> "今天"
+            date == today.plusDays(1) -> "明天"
+            date.year == today.year -> "%02d-%02d".format(date.monthValue, date.dayOfMonth)
+            else -> "%04d-%02d-%02d".format(date.year, date.monthValue, date.dayOfMonth)
+        }
+        return if (isOverdue && date != today) "逾期 $datePart$timePart" else if (isOverdue) "逾期$timePart" else "$datePart$timePart"
+    }
+}
+
+class TodayGlanceWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Exact
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val app = context.applicationContext as? DayNewApplication
+        val now = LocalDateTime.now()
+        val projection = TodayWidgetProjector.project(app?.repository?.currentStore(), now)
+
+        provideContent {
+            TodayWidgetContent(context = context, data = projection)
+        }
+    }
 }
 
 @Composable
 private fun TodayWidgetContent(
     context: Context,
-    items: List<WidgetTaskItem>,
-    overdueCount: Int,
-    totalPending: Int,
+    data: TodayWidgetProjection,
 ) {
-    val openAppIntent = Intent(context, MainActivity::class.java).apply {
+    val openTodayIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        this.data = Uri.parse("daynew://widget/lane/today")
+        putExtra(MainActivity.EXTRA_OPEN_LANE, LaneKind.TODAY.name)
+    }
+    val openDeadlinesIntent = Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        this.data = Uri.parse("daynew://widget/page/deadlines")
+        putExtra(MainActivity.EXTRA_OPEN_PAGE, "deadlines")
     }
     val quickCreateIntent = Intent(context, ShareToDayNewActivity::class.java).apply {
         action = ShareToDayNewActivity.ACTION_QUICK_CAPTURE
+        this.data = Uri.parse("daynew://widget/quick-capture")
         flags = Intent.FLAG_ACTIVITY_NEW_TASK
     }
 
-    val useTwoColumns = items.size >= 4 && LocalSize.current.width >= 240.dp
+    val splitTwoPanes = LocalSize.current.width >= 240.dp
 
-    Column(
+    if (!splitTwoPanes) {
+        // 窄尺寸自动降级为单栏「今日日程」（置顶逾期 + 今日）
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .appWidgetBackground()
+                .background(NordWidgetColors.surface0)
+                .cornerRadius(R.dimen.widget_corner_radius)
+                .padding(10.dp),
+        ) {
+            PaneHeader(
+                title = "今日日程",
+                count = data.totalTodayPending,
+                overdueCount = data.overdueCount,
+                headerIntent = openTodayIntent,
+                quickCreateIntent = quickCreateIntent,
+            )
+            Spacer(modifier = GlanceModifier.height(6.dp))
+            TodayTaskListPane(
+                context = context,
+                items = data.leftItems,
+                totalCount = data.totalTodayPending,
+                openIntent = openTodayIntent,
+                compact = true,
+                idSalt = 0x1000_0000L,
+            )
+        }
+        return
+    }
+
+    // 宽尺寸（>= 240dp）：左右双栏（左今日日程含逾期置顶 / 右截止日期含具体日期与时间）
+    Row(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
             .background(NordWidgetColors.surface0)
             .cornerRadius(R.dimen.widget_corner_radius)
-            .padding(12.dp),
+            .padding(10.dp),
     ) {
-        Row(
+        Column(
             modifier = GlanceModifier
-                .fillMaxWidth()
-                .clickable(actionStartActivity(openAppIntent))
-                .padding(bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .defaultWeight()
+                .fillMaxHeight()
+                .padding(end = 6.dp),
         ) {
-            Text(
-                text = "今日待办",
-                style = TextStyle(
-                    color = NordWidgetColors.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
+            PaneHeader(
+                title = "今日日程",
+                count = data.totalTodayPending,
+                overdueCount = data.overdueCount,
+                headerIntent = openTodayIntent,
+                quickCreateIntent = null,
             )
-            Spacer(modifier = GlanceModifier.width(6.dp))
-            Text(
-                text = "$totalPending",
-                modifier = GlanceModifier.padding(top = 1.dp),
-                style = TextStyle(
-                    color = NordWidgetColors.textSecondary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
+            Spacer(modifier = GlanceModifier.height(6.dp))
+            TodayTaskListPane(
+                context = context,
+                items = data.leftItems,
+                totalCount = data.totalTodayPending,
+                openIntent = openTodayIntent,
+                compact = true,
+                idSalt = 0x1000_0000L,
             )
-            if (overdueCount > 0) {
-                Spacer(modifier = GlanceModifier.width(6.dp))
-                Box(
-                    modifier = GlanceModifier
-                        .background(NordWidgetColors.dangerBg)
-                        .cornerRadius(6.dp)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = "逾期 $overdueCount",
-                        style = TextStyle(
-                            color = NordWidgetColors.danger,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                    )
-                }
-            }
-            Spacer(modifier = GlanceModifier.defaultWeight())
+        }
+
+        Box(
+            modifier = GlanceModifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(NordWidgetColors.borderSubtle),
+        ) {}
+
+        Column(
+            modifier = GlanceModifier
+                .defaultWeight()
+                .fillMaxHeight()
+                .padding(start = 6.dp),
+        ) {
+            PaneHeader(
+                title = "截止日期",
+                count = data.totalDeadlinePending,
+                overdueCount = 0,
+                headerIntent = openDeadlinesIntent,
+                quickCreateIntent = quickCreateIntent,
+            )
+            Spacer(modifier = GlanceModifier.height(6.dp))
+            DeadlineListPane(
+                context = context,
+                items = data.rightDeadlines,
+                totalCount = data.totalDeadlinePending,
+                openDeadlinesIntent = openDeadlinesIntent,
+                idSalt = 0x2000_0000L,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaneHeader(
+    title: String,
+    count: Int,
+    overdueCount: Int,
+    headerIntent: Intent,
+    quickCreateIntent: Intent?,
+) {
+    Row(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .clickable(actionStartActivity(headerIntent)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            maxLines = 1,
+            style = TextStyle(
+                color = NordWidgetColors.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+        )
+        Spacer(modifier = GlanceModifier.width(4.dp))
+        Text(
+            text = "$count",
+            style = TextStyle(
+                color = NordWidgetColors.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+        )
+        if (overdueCount > 0) {
+            Spacer(modifier = GlanceModifier.width(4.dp))
             Box(
                 modifier = GlanceModifier
-                    .size(28.dp)
+                    .background(NordWidgetColors.dangerBg)
+                    .cornerRadius(4.dp)
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = "逾$overdueCount",
+                    style = TextStyle(
+                        color = NordWidgetColors.danger,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            }
+        }
+        Spacer(modifier = GlanceModifier.defaultWeight())
+        if (quickCreateIntent != null) {
+            Box(
+                modifier = GlanceModifier
+                    .size(22.dp)
                     .background(NordWidgetColors.accent)
-                    .cornerRadius(11.dp)
+                    .cornerRadius(8.dp)
                     .clickable(actionStartActivity(quickCreateIntent)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -196,68 +424,145 @@ private fun TodayWidgetContent(
                     text = "+",
                     style = TextStyle(
                         color = NordWidgetColors.onAccent,
-                        fontSize = 16.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                 )
             }
         }
+    }
+}
 
-        if (items.isEmpty()) {
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .background(NordWidgetColors.surface2)
-                    .cornerRadius(11.dp)
-                    .clickable(actionStartActivity(openAppIntent))
-                    .padding(12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
+@Composable
+private fun TodayTaskListPane(
+    context: Context,
+    items: List<WidgetTaskItem>,
+    totalCount: Int,
+    openIntent: Intent,
+    compact: Boolean,
+    idSalt: Long,
+) {
+    if (items.isEmpty()) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(NordWidgetColors.surface2)
+                .cornerRadius(10.dp)
+                .clickable(actionStartActivity(openIntent))
+                .padding(8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "今日已清空",
+                style = TextStyle(color = NordWidgetColors.textSecondary, fontSize = 11.sp),
+            )
+        }
+        return
+    }
+
+    LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
+        items(items, itemId = { idSalt or (it.dto.id.hashCode().toLong() and 0x0FFF_FFFFL) }) { item ->
+            Column(modifier = GlanceModifier.fillMaxWidth()) {
+                TodayWidgetRow(context = context, item = item, compact = compact)
+                Spacer(modifier = GlanceModifier.height(5.dp))
+            }
+        }
+        if (totalCount > items.size) {
+            item(itemId = idSalt or 0x0FFF_FFFEUL.toLong()) {
                 Text(
-                    text = "今日待办已清空，点右上角 + 新建",
-                    style = TextStyle(
-                        color = NordWidgetColors.textSecondary,
-                        fontSize = 12.sp,
-                    ),
+                    text = "还有 +${totalCount - items.size} 项",
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .clickable(actionStartActivity(openIntent))
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    style = TextStyle(color = NordWidgetColors.textSecondary, fontSize = 10.sp),
                 )
             }
-        } else if (useTwoColumns) {
-            val rows = items.chunked(2)
-            LazyColumn(
-                modifier = GlanceModifier.fillMaxSize(),
-            ) {
-                items(rows, itemId = { it.first().dto.id.hashCode().toLong() }) { rowItems ->
-                    Column(modifier = GlanceModifier.fillMaxWidth()) {
-                        Row(
-                            modifier = GlanceModifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(modifier = GlanceModifier.defaultWeight()) {
-                                TodayWidgetRow(context = context, item = rowItems[0], compact = true)
-                            }
-                            Spacer(modifier = GlanceModifier.width(6.dp))
-                            if (rowItems.size > 1) {
-                                Box(modifier = GlanceModifier.defaultWeight()) {
-                                    TodayWidgetRow(context = context, item = rowItems[1], compact = true)
-                                }
-                            } else {
-                                Spacer(modifier = GlanceModifier.defaultWeight())
-                            }
-                        }
-                        Spacer(modifier = GlanceModifier.height(6.dp))
-                    }
+        }
+    }
+}
+
+@Composable
+private fun DeadlineListPane(
+    context: Context,
+    items: List<WidgetDeadlineItem>,
+    totalCount: Int,
+    openDeadlinesIntent: Intent,
+    idSalt: Long,
+) {
+    if (items.isEmpty()) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(NordWidgetColors.surface2)
+                .cornerRadius(10.dp)
+                .clickable(actionStartActivity(openDeadlinesIntent))
+                .padding(8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "暂无截止事项",
+                style = TextStyle(color = NordWidgetColors.textSecondary, fontSize = 11.sp),
+            )
+        }
+        return
+    }
+
+    LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
+        items(items, itemId = { idSalt or (it.key.hashCode().toLong() and 0x0FFF_FFFFL) }) { item ->
+            val targetIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                this.data = Uri.parse("daynew://widget/ddl/${item.key}")
+                if (item.kind == WidgetDeadlineKind.SCHEDULE) {
+                    putExtra(ReminderNotificationHelper.EXTRA_SCHEDULE_ID, item.targetId)
+                } else {
+                    putExtra(MainActivity.EXTRA_GOAL_ID, item.targetId)
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = GlanceModifier.fillMaxSize(),
-            ) {
-                items(items, itemId = { it.dto.id.hashCode().toLong() }) { item ->
-                    Column(modifier = GlanceModifier.fillMaxWidth()) {
-                        TodayWidgetRow(context = context, item = item, compact = false)
-                        Spacer(modifier = GlanceModifier.height(6.dp))
+            Column(modifier = GlanceModifier.fillMaxWidth()) {
+                Row(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .background(if (item.isOverdue) NordWidgetColors.dangerBg else NordWidgetColors.surface2)
+                        .cornerRadius(9.dp)
+                        .clickable(actionStartActivity(targetIntent))
+                        .padding(horizontal = 7.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Text(
+                            text = item.title,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = NordWidgetColors.textPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        )
+                        Text(
+                            text = item.dueLabel,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = if (item.isOverdue) NordWidgetColors.danger else NordWidgetColors.textSecondary,
+                                fontSize = 9.5.sp,
+                                fontWeight = if (item.isOverdue) FontWeight.Bold else FontWeight.Normal,
+                            ),
+                        )
                     }
                 }
+                Spacer(modifier = GlanceModifier.height(5.dp))
+            }
+        }
+        if (totalCount > items.size) {
+            item(itemId = idSalt or 0x0FFF_FFFEUL.toLong()) {
+                Text(
+                    text = "还有 +${totalCount - items.size} 项",
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .clickable(actionStartActivity(openDeadlinesIntent))
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    style = TextStyle(color = NordWidgetColors.textSecondary, fontSize = 10.sp),
+                )
             }
         }
     }
@@ -271,6 +576,7 @@ private fun TodayWidgetRow(
 ) {
     val editIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        this.data = Uri.parse("daynew://widget/schedule/${item.dto.id}")
         putExtra(ReminderNotificationHelper.EXTRA_SCHEDULE_ID, item.dto.id)
     }
 
@@ -278,18 +584,18 @@ private fun TodayWidgetRow(
         modifier = GlanceModifier
             .fillMaxWidth()
             .background(NordWidgetColors.surface2)
-            .cornerRadius(11.dp)
+            .cornerRadius(9.dp)
             .padding(
-                horizontal = if (compact) 8.dp else 10.dp,
-                vertical = if (compact) 7.dp else 8.dp,
+                horizontal = if (compact) 6.dp else 8.dp,
+                vertical = if (compact) 5.dp else 7.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = GlanceModifier
-                .size(if (compact) 20.dp else 22.dp)
+                .size(if (compact) 18.dp else 20.dp)
                 .background(if (item.isOverdue) NordWidgetColors.dangerBg else NordWidgetColors.surface3)
-                .cornerRadius(6.dp)
+                .cornerRadius(5.dp)
                 .clickable(
                     actionRunCallback<ToggleTaskActionCallback>(
                         actionParametersOf(ToggleTaskActionCallback.KEY_SCHEDULE_ID to item.dto.id),
@@ -301,12 +607,12 @@ private fun TodayWidgetRow(
                 text = "○",
                 style = TextStyle(
                     color = if (item.isOverdue) NordWidgetColors.danger else NordWidgetColors.accent,
-                    fontSize = if (compact) 12.sp else 13.sp,
+                    fontSize = if (compact) 11.sp else 12.sp,
                     fontWeight = FontWeight.Bold,
                 ),
             )
         }
-        Spacer(modifier = GlanceModifier.width(if (compact) 6.dp else 8.dp))
+        Spacer(modifier = GlanceModifier.width(5.dp))
         Column(
             modifier = GlanceModifier
                 .defaultWeight()
@@ -317,36 +623,20 @@ private fun TodayWidgetRow(
                 maxLines = 1,
                 style = TextStyle(
                     color = NordWidgetColors.textPrimary,
-                    fontSize = if (compact) 12.sp else 13.sp,
+                    fontSize = if (compact) 11.5.sp else 12.5.sp,
                     fontWeight = FontWeight.Medium,
                 ),
             )
             if (item.isOverdue || item.timeLabel != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (item.isOverdue) {
-                        Text(
-                            text = "逾期",
-                            style = TextStyle(
-                                color = NordWidgetColors.danger,
-                                fontSize = if (compact) 10.sp else 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                        )
-                        if (item.timeLabel != null) {
-                            Spacer(modifier = GlanceModifier.width(if (compact) 4.dp else 6.dp))
-                        }
-                    }
-                    if (item.timeLabel != null) {
-                        Text(
-                            text = item.timeLabel,
-                            maxLines = 1,
-                            style = TextStyle(
-                                color = NordWidgetColors.textSecondary,
-                                fontSize = if (compact) 10.sp else 11.sp,
-                            ),
-                        )
-                    }
-                }
+                Text(
+                    text = listOfNotNull(if (item.isOverdue) "逾期" else null, item.timeLabel).joinToString(" "),
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = if (item.isOverdue) NordWidgetColors.danger else NordWidgetColors.textSecondary,
+                        fontSize = 9.5.sp,
+                        fontWeight = if (item.isOverdue) FontWeight.Bold else FontWeight.Normal,
+                    ),
+                )
             }
         }
     }

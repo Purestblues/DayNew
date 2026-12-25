@@ -62,6 +62,10 @@ data class PortablePreferencesDto(
     val focusSoundEnabled: Boolean = true,
     val autoCheckUpdateEnabled: Boolean = true,
     val updateMirrorPrefix: String = "",
+    val workHoursEnabled: Boolean = true,
+    val workHoursSegments: List<WorkHourSegmentDto>? = null,
+    val focusIntervalWorkMinutes: Int = 45,
+    val focusIntervalBreakMinutes: Int = 15,
 )
 
 /** 仅允许存在于加密载荷内部 payload.enc -> cloud-sync.json 中，严禁明文落盘。 */

@@ -370,17 +370,31 @@
                                                   Margin="0,0,4,4"
                                                   IsChecked="{Binding IsRemindNone, Mode=OneWay}"
                                                   Click="TaskRemindChip_Click"/>
+                                    <ToggleButton Style="{StaticResource FlagChip}" Content="前1周" Tag="pre7d"
+                                                  Margin="0,0,4,4"
+                                                  IsChecked="{Binding IsRemindPre7d, Mode=OneWay}"
+                                                  Click="TaskRemindChip_Click"/>
+                                    <ToggleButton Style="{StaticResource FlagChip}" Content="前3天" Tag="pre3d"
+                                                  Margin="0,0,4,4"
+                                                  IsChecked="{Binding IsRemindPre3d, Mode=OneWay}"
+                                                  Click="TaskRemindChip_Click"/>
+                                    <ToggleButton Style="{StaticResource FlagChip}" Content="前1天" Tag="pre1d"
+                                                  Margin="0,0,4,4"
+                                                  IsChecked="{Binding IsRemindPre1d, Mode=OneWay}"
+                                                  Click="TaskRemindChip_Click"/>
                                     <ToggleButton Style="{StaticResource FlagChip}" Content="前15分" Tag="pre15"
                                                   Margin="0,0,4,4"
+                                                  Visibility="{Binding CanShortRemind, Converter={StaticResource BoolToVisible}}"
                                                   IsChecked="{Binding IsRemindPre15, Mode=OneWay}"
                                                   Click="TaskRemindChip_Click"/>
                                     <ToggleButton Style="{StaticResource FlagChip}" Content="前5分" Tag="pre5"
                                                   Margin="0,0,4,4"
+                                                  Visibility="{Binding CanShortRemind, Converter={StaticResource BoolToVisible}}"
                                                   IsChecked="{Binding IsRemindPre5, Mode=OneWay}"
                                                   Click="TaskRemindChip_Click"/>
                                     <ToggleButton Style="{StaticResource FlagChip}" Content="开始" Tag="start"
                                                   Margin="0,0,4,4"
-                                                  Visibility="{Binding IsDeadlineOnlyRemind, Converter={StaticResource BoolToVisible}, ConverterParameter=invert}"
+                                                  Visibility="{Binding HasTime, Converter={StaticResource BoolToVisible}}"
                                                   IsChecked="{Binding IsRemindStart, Mode=OneWay}"
                                                   Click="TaskRemindChip_Click"/>
                                     <ToggleButton Style="{StaticResource FlagChip}" Content="{Binding RemindEndShortText}" Tag="end"
@@ -508,10 +522,18 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <Button Grid.Column="0" Content="回到今日今时" Style="{StaticResource GhostButton}"
-                                    AutomationProperties.Name="回到今日今时"
-                                    HorizontalAlignment="Left" VerticalAlignment="Center"
-                                    Padding="9,4" Margin="0,0,8,0" Click="Today_Click"/>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Button Content="回到今日今时" Style="{StaticResource GhostButton}"
+                                        AutomationProperties.Name="回到今日今时"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        Padding="9,4" Click="Today_Click"/>
+                                <TextBlock Text="{Binding TimelineVisibleMonthText}"
+                                           FontSize="12.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           Typography.NumeralAlignment="Tabular"
+                                           VerticalAlignment="Center"
+                                           Margin="10,0,0,0"/>
+                            </StackPanel>
 
                             <ScrollViewer x:Name="PresetsScroll" Grid.Column="1"
                                           HorizontalScrollBarVisibility="Auto"
@@ -636,8 +658,19 @@
                             </ItemsControl>
                         </ScrollViewer>
 
+                        <!-- Row 2 统一视口宿主：保持左侧刻度与网格在触底微位移时严格同步对齐 -->
+                        <Grid Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" ClipToBounds="True">
+                            <Grid x:Name="TimelineOverscrollContent">
+                                <Grid.RenderTransform>
+                                    <TranslateTransform x:Name="TimelineOverscrollTransform" Y="0"/>
+                                </Grid.RenderTransform>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="66"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
                         <!-- 左侧刻度（跟着纵向滚动） -->
-                        <ScrollViewer x:Name="GutterScroll" Grid.Row="2" Grid.Column="0"
+                        <ScrollViewer x:Name="GutterScroll" Grid.Column="0"
                                       VerticalScrollBarVisibility="Hidden"
                                       HorizontalScrollBarVisibility="Disabled"
                                       IsHitTestVisible="False" Focusable="False">
@@ -691,11 +724,35 @@
                         </ScrollViewer>
 
                         <!-- 网格 + 任务块 -->
-                        <ScrollViewer x:Name="BodyScroll" Grid.Row="2" Grid.Column="1"
+                        <ScrollViewer x:Name="BodyScroll" Grid.Column="1"
                                       HorizontalScrollBarVisibility="Auto"
                                       VerticalScrollBarVisibility="Auto"
                                       ScrollChanged="BodyScroll_ScrollChanged">
                             <Grid Width="{Binding TimelineWidth}" Height="{Binding GridHeight}" Background="{Binding GridBrush}">
+                                <!-- 工作时间段微提亮背景（不阻挡点击与网格线） -->
+                                <ItemsControl ItemsSource="{Binding TimelineWorkBands}" IsHitTestVisible="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <Canvas/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemContainerStyle>
+                                        <Style TargetType="ContentPresenter">
+                                            <Setter Property="Canvas.Left" Value="0"/>
+                                            <Setter Property="Canvas.Top" Value="{Binding Top}"/>
+                                        </Style>
+                                    </ItemsControl.ItemContainerStyle>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:TimelineWorkBandVM}">
+                                            <Border Width="{Binding DataContext.TimelineWidth, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
+                                                    Height="{Binding Height}"
+                                                    Background="{DynamicResource WorkHoursBg}"
+                                                    BorderBrush="{DynamicResource WorkHoursBorder}"
+                                                    BorderThickness="0,1,0,1"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
                                 <ItemsControl x:Name="DaysHost" ItemsSource="{Binding TimelineDays}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -1008,6 +1065,69 @@
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
+
+                                                    <!-- 当日 DDL 截止日期红线叠加层（日程 + 目标/子目标；无时刻落 00:01；已完成弱化） -->
+                                                    <ItemsControl ItemsSource="{Binding Deadlines}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <Canvas/>
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemContainerStyle>
+                                                            <Style TargetType="ContentPresenter">
+                                                                <Setter Property="Canvas.Left" Value="0"/>
+                                                                <Setter Property="Canvas.Top" Value="0"/>
+                                                            </Style>
+                                                        </ItemsControl.ItemContainerStyle>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type vm:TimelineDeadlineMarkerVM}">
+                                                                <Canvas Width="160">
+                                                                    <Border Canvas.Top="{Binding Top}" Canvas.Left="0"
+                                                                            Width="160" Height="{Binding LineHeight}"
+                                                                            Background="{DynamicResource Danger}"
+                                                                            Opacity="{Binding LineOpacity}"
+                                                                            IsHitTestVisible="False"/>
+                                                                    <Border Canvas.Top="{Binding Top}" Canvas.Left="0"
+                                                                            Width="3" Height="7" Margin="0,-2.75,0,0"
+                                                                            CornerRadius="1"
+                                                                            Background="{DynamicResource Danger}"
+                                                                            Opacity="{Binding LineOpacity}"
+                                                                            IsHitTestVisible="False"/>
+                                                                    <Button Canvas.Top="{Binding LabelTop}" Canvas.Right="4"
+                                                                            Tag="TimelineDeadlineBadge"
+                                                                            Padding="5,1" Height="18"
+                                                                            Cursor="Hand"
+                                                                            Opacity="{Binding BadgeOpacity}"
+                                                                            ToolTip="{Binding TooltipText}"
+                                                                            Click="TimelineDeadlineBadge_Click"
+                                                                            AutomationProperties.Name="{Binding BadgeText}">
+                                                                        <Button.Template>
+                                                                            <ControlTemplate TargetType="Button">
+                                                                                <Border x:Name="badgeBd"
+                                                                                        Background="{DynamicResource Surface4}"
+                                                                                        BorderBrush="{DynamicResource Danger}"
+                                                                                        BorderThickness="1"
+                                                                                        CornerRadius="4"
+                                                                                        Padding="{TemplateBinding Padding}">
+                                                                                    <TextBlock Text="{Binding BadgeText}"
+                                                                                               FontSize="10"
+                                                                                               FontWeight="SemiBold"
+                                                                                               Foreground="{DynamicResource Danger}"
+                                                                                               Typography.NumeralAlignment="Tabular"
+                                                                                               VerticalAlignment="Center"/>
+                                                                                </Border>
+                                                                                <ControlTemplate.Triggers>
+                                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                                        <Setter TargetName="badgeBd" Property="Background" Value="{DynamicResource DangerTint}"/>
+                                                                                    </Trigger>
+                                                                                </ControlTemplate.Triggers>
+                                                                            </ControlTemplate>
+                                                                        </Button.Template>
+                                                                    </Button>
+                                                                </Canvas>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
                                                 </Grid>
                                             </Border>
                                         </DataTemplate>
@@ -1021,13 +1141,37 @@
                                             Background="{DynamicResource Danger}" Opacity="0.45"/>
                                     <Border Canvas.Top="{Binding NowLineTop}" Canvas.Left="{Binding NowTodayLeft}"
                                             Width="160" Height="1.5" Margin="0,-0.25,0,0"
-                                            Background="{DynamicResource Danger}"/>
+                                            Background="{DynamicResource Danger}"
+                                            Visibility="{Binding IsTodayInTimelineWindow, Converter={StaticResource BoolToVisible}}"/>
                                     <Ellipse Canvas.Top="{Binding NowDotTop}" Canvas.Left="{Binding NowTodayLeft}"
                                              Width="7" Height="7" Margin="-3.5,0,0,0"
-                                             Fill="{DynamicResource Danger}"/>
+                                             Fill="{DynamicResource Danger}"
+                                             Visibility="{Binding IsTodayInTimelineWindow, Converter={StaticResource BoolToVisible}}"/>
                                 </Canvas>
                             </Grid>
                         </ScrollViewer>
+                            </Grid>
+
+                            <!-- 顶/底触底边缘反馈提示条（Nord Frost 克制淡色渐显，不遮挡操作） -->
+                            <Border x:Name="TimelineTopEdgeHint" VerticalAlignment="Top" Height="22"
+                                    IsHitTestVisible="False" Opacity="0">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#4478A0F0" Offset="0"/>
+                                        <GradientStop Color="#0078A0F0" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <Border x:Name="TimelineBottomEdgeHint" VerticalAlignment="Bottom" Height="22"
+                                    IsHitTestVisible="False" Opacity="0">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
+                                        <GradientStop Color="#4478A0F0" Offset="0"/>
+                                        <GradientStop Color="#0078A0F0" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                        </Grid>
 </Grid>
         </ControlTemplate>
 
@@ -2604,14 +2748,40 @@
 
                                     <Button Style="{StaticResource PrimaryButton}" Padding="16,7" Margin="0,0,8,0"
                                             Content="{Binding Focus.CompleteButtonText}"
+                                            Visibility="{Binding Focus.CanComplete, Converter={StaticResource BoolToVisible}}"
                                             Click="FocusComplete_Click"
                                             AutomationProperties.AutomationId="FocusCompleteButton"/>
 
                                     <Button Style="{StaticResource GhostButton}" Padding="12,7" Margin="0,0,8,0"
                                             Content="{Binding Focus.StopButtonText}" FontSize="12.5"
                                             Foreground="{DynamicResource TextTertiary}"
-                                            Click="FocusStop_Click"/>
+                                            Click="FocusStop_Click"
+                                            AutomationProperties.AutomationId="FocusStopButton"/>
                                 </WrapPanel>
+
+                                <!-- 自动间歇模式日程冲突提醒横幅 -->
+                                <Border Background="{DynamicResource WarningTint}"
+                                        BorderBrush="{DynamicResource Warning}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,9" Margin="0,12,0,0"
+                                        Visibility="{Binding Focus.HasIntervalConflict, Converter={StaticResource BoolToVisible}}">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                            <Button Style="{StaticResource GhostButton}" Padding="10,5" Margin="0,0,6,0"
+                                                    Background="{DynamicResource Surface2}"
+                                                    Content="继续当前专注" FontSize="12" FontWeight="SemiBold"
+                                                    Click="FocusIntervalKeep_Click"
+                                                    AutomationProperties.AutomationId="FocusIntervalKeepButton"/>
+                                            <Button Style="{StaticResource PrimaryButton}" Padding="10,5"
+                                                    Content="按原有日程开始专注" FontSize="12"
+                                                    Click="FocusIntervalSwitch_Click"
+                                                    AutomationProperties.AutomationId="FocusIntervalSwitchButton"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Focus.IntervalConflictText}"
+                                                   FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Warning}"
+                                                   VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    </DockPanel>
+                                </Border>
 
                                 <!-- 超长专注 5 小时关怀提醒横幅 -->
                                 <Border Background="{DynamicResource WarningTint}"
@@ -2675,10 +2845,18 @@
                                                HorizontalAlignment="Right" Margin="0,0,0,10"
                                                Foreground="{DynamicResource TextTertiary}"
                                                Typography.NumeralAlignment="Tabular"/>
-                                    <Button Style="{StaticResource PrimaryButton}" Padding="18,9"
-                                            Content="开始自由专注"
-                                            Click="FocusStartFree_Click"
-                                            AutomationProperties.AutomationId="StartFreeFocusButton"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Style="{StaticResource GhostButton}" Padding="14,9" Margin="0,0,8,0"
+                                                Background="{DynamicResource Surface3}"
+                                                Content="开启自动间歇"
+                                                ToolTip="无需先建日程，按设定节奏自动循环专注与休息"
+                                                Click="FocusStartInterval_Click"
+                                                AutomationProperties.AutomationId="StartAutoIntervalButton"/>
+                                        <Button Style="{StaticResource PrimaryButton}" Padding="18,9"
+                                                Content="开始自由专注"
+                                                Click="FocusStartFree_Click"
+                                                AutomationProperties.AutomationId="StartFreeFocusButton"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </Grid>
                         </Grid>
@@ -2821,6 +2999,34 @@
                                     </Grid>
                                 </Border>
 
+                                <Border Background="{DynamicResource Surface3}" CornerRadius="6" Padding="11,9" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock Text="自动间歇节奏（课程表模式）" FontSize="12.5" FontWeight="Medium"/>
+                                        <TextBlock Text="每段休息结束自动写入「休息」日程；全部结束后再填写专注信息"
+                                                   Style="{StaticResource Caption}" Margin="0,2,0,8" TextWrapping="Wrap"/>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="专注" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"
+                                                       Foreground="{DynamicResource TextSecondary}"/>
+                                            <TextBox Style="{StaticResource SubtleInput}" Width="54" Height="28"
+                                                     VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                                     Background="{DynamicResource Surface2}"
+                                                     Text="{Binding FocusIntervalWorkMinutes, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                     Typography.NumeralAlignment="Tabular"
+                                                     AutomationProperties.Name="自动间歇专注分钟数"/>
+                                            <TextBlock Text="分 · 休息" FontSize="12" VerticalAlignment="Center" Margin="8,0,6,0"
+                                                       Foreground="{DynamicResource TextSecondary}"/>
+                                            <TextBox Style="{StaticResource SubtleInput}" Width="54" Height="28"
+                                                     VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                                     Background="{DynamicResource Surface2}"
+                                                     Text="{Binding FocusIntervalBreakMinutes, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                     Typography.NumeralAlignment="Tabular"
+                                                     AutomationProperties.Name="自动间歇休息分钟数"/>
+                                            <TextBlock Text="分" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource TextSecondary}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
                                 <TextBlock Text="全局快捷键：默认 Ctrl+Alt+F 可随时呼出或隐藏迷你悬浮窗，可在「设置 → 快捷键」中修改。"
                                            Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,12,0,0"/>
                             </StackPanel>
@@ -2936,14 +3142,13 @@
                                                    Foreground="{DynamicResource TextTertiary}"
                                                    VerticalAlignment="Center" Margin="8,0,0,0"
                                                    Visibility="{Binding Editor.HasDueTime, Converter={StaticResource BoolToVisible}, ConverterParameter=invert}"/>
-                                        <TextBox x:Name="EditorDueTimeBox" Style="{StaticResource SubtleInput}"
-                                                 Width="72" Height="30" Margin="8,0,0,0"
-                                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                                 AutomationProperties.Name="截止时间点"
-                                                 AutomationProperties.AutomationId="EditorDueTimeBox"
-                                                 ToolTip="如 18:00 或 9:30"
-                                                 Text="{Binding Editor.DueTimeText, UpdateSourceTrigger=PropertyChanged}"
-                                                 Visibility="{Binding Editor.HasDueTime, Converter={StaticResource BoolToVisible}}"/>
+                                        <views:TimePointPicker x:Name="EditorDueTimeBox"
+                                                               Width="94" Height="30" Margin="8,0,0,0"
+                                                               PickerAutomationId="EditorDueTimeBox"
+                                                               PickerName="截止时间点"
+                                                               ToolTip="如 18:00 或 9:30，也可点时钟图标选择"
+                                                               Text="{Binding Editor.DueTimeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                               Visibility="{Binding Editor.HasDueTime, Converter={StaticResource BoolToVisible}}"/>
                                     </StackPanel>
                                 </Grid>
                             </Grid>
@@ -2973,14 +3178,16 @@
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0"
                                                 VerticalAlignment="Center"
                                                 Visibility="{Binding Editor.HasTime, Converter={StaticResource BoolToVisible}}">
-                                        <TextBox Style="{StaticResource SubtleInput}" Width="88" Height="34"
-                                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                                 Text="{Binding Editor.StartText, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <views:TimePointPicker Width="102" Height="34"
+                                                               PickerAutomationId="EditorStartTimeBox"
+                                                               PickerName="开始时间"
+                                                               Text="{Binding Editor.StartText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                         <TextBlock Text="–" Margin="8,0" VerticalAlignment="Center"
                                                    Foreground="{DynamicResource TextTertiary}"/>
-                                        <TextBox Style="{StaticResource SubtleInput}" Width="88" Height="34"
-                                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                                 Text="{Binding Editor.EndText, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <views:TimePointPicker Width="102" Height="34"
+                                                               PickerAutomationId="EditorEndTimeBox"
+                                                               PickerName="结束时间"
+                                                               Text="{Binding Editor.EndText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                     </StackPanel>
                                 </Grid>
                             </Grid>
@@ -3220,17 +3427,31 @@
                                                   AutomationProperties.Name="不提醒"
                                                   IsChecked="{Binding Editor.IsRemindNone, Mode=OneWay}"
                                                   Click="EditorRemind_Click"/>
+                                    <ToggleButton Style="{StaticResource FlagChip}" Content="提前1周" Tag="pre7d" Margin="0,0,6,4"
+                                                  AutomationProperties.Name="提前1周"
+                                                  IsChecked="{Binding Editor.IsRemindPre7d, Mode=OneWay}"
+                                                  Click="EditorRemind_Click"/>
+                                    <ToggleButton Style="{StaticResource FlagChip}" Content="提前3天" Tag="pre3d" Margin="0,0,6,4"
+                                                  AutomationProperties.Name="提前3天"
+                                                  IsChecked="{Binding Editor.IsRemindPre3d, Mode=OneWay}"
+                                                  Click="EditorRemind_Click"/>
+                                    <ToggleButton Style="{StaticResource FlagChip}" Content="提前1天" Tag="pre1d" Margin="0,0,6,4"
+                                                  AutomationProperties.Name="提前1天"
+                                                  IsChecked="{Binding Editor.IsRemindPre1d, Mode=OneWay}"
+                                                  Click="EditorRemind_Click"/>
                                     <ToggleButton Style="{StaticResource FlagChip}" Content="提前15分" Tag="pre15" Margin="0,0,6,4"
                                                   AutomationProperties.Name="提前15分"
+                                                  Visibility="{Binding Editor.CanShortRemind, Converter={StaticResource BoolToVisible}}"
                                                   IsChecked="{Binding Editor.IsRemindPre15, Mode=OneWay}"
                                                   Click="EditorRemind_Click"/>
                                     <ToggleButton Style="{StaticResource FlagChip}" Content="提前5分" Tag="pre5" Margin="0,0,6,4"
                                                   AutomationProperties.Name="提前5分"
+                                                  Visibility="{Binding Editor.CanShortRemind, Converter={StaticResource BoolToVisible}}"
                                                   IsChecked="{Binding Editor.IsRemindPre5, Mode=OneWay}"
                                                   Click="EditorRemind_Click"/>
                                     <ToggleButton Style="{StaticResource FlagChip}" Content="开始时" Tag="start" Margin="0,0,6,4"
                                                   AutomationProperties.Name="开始时"
-                                                  Visibility="{Binding Editor.IsDeadlineOnlyRemind, Converter={StaticResource BoolToVisible}, ConverterParameter=invert}"
+                                                  Visibility="{Binding Editor.HasTime, Converter={StaticResource BoolToVisible}}"
                                                   IsChecked="{Binding Editor.IsRemindStart, Mode=OneWay}"
                                                   Click="EditorRemind_Click"/>
                                     <ToggleButton Style="{StaticResource FlagChip}" Content="{Binding Editor.RemindEndChipText}" Tag="end" Margin="0,0,6,4"
@@ -3496,22 +3717,38 @@
                             <Border Background="{DynamicResource Surface3}" CornerRadius="8"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,0,14,0">
-                                        <TextBlock Text="系统通知推送" FontSize="13.5" FontWeight="SemiBold"/>
-                                        <TextBlock Text="按日程配置的节点推送 Windows 通知，支持在通知上直接标为完成或延后 5/10 分钟"
-                                                   Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <ToggleButton Grid.Column="1" Style="{StaticResource SwitchToggle}"
-                                                  VerticalAlignment="Center"
-                                                  IsChecked="{Binding NotifyEnabled, Mode=TwoWay}"
-                                                  AutomationProperties.Name="系统通知推送"
-                                                  AutomationProperties.AutomationId="NotifyEnabledToggle"/>
-                                </Grid>
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,14,0">
+                                            <TextBlock Text="系统通知推送" FontSize="13.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="按日程配置的节点推送 Windows 通知，支持在通知上直接标为完成或延后 5/10 分钟"
+                                                       Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" Style="{StaticResource SwitchToggle}"
+                                                      VerticalAlignment="Center"
+                                                      IsChecked="{Binding NotifyEnabled, Mode=TwoWay}"
+                                                      AutomationProperties.Name="系统通知推送"
+                                                      AutomationProperties.AutomationId="NotifyEnabledToggle"/>
+                                    </Grid>
+                                    <Border Background="{DynamicResource WarningTint}"
+                                            BorderBrush="{DynamicResource Warning}" BorderThickness="1"
+                                            CornerRadius="6" Padding="10,7" Margin="0,10,0,0"
+                                            Visibility="{Binding WindowsToastEnabled, Converter={StaticResource BoolToVisible}, ConverterParameter=invert}">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}"
+                                                    Content="打开系统通知设置" Padding="8,4" FontSize="11.5"
+                                                    Margin="8,0,0,0" Click="OpenSystemNotificationSettings_Click"/>
+                                            <TextBlock Text="{Binding NotificationPermissionSummary}"
+                                                       FontSize="11.5" FontWeight="Medium"
+                                                       Foreground="{DynamicResource Warning}"
+                                                       VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </DockPanel>
+                                    </Border>
+                                </StackPanel>
                             </Border>
 
                             <Border Background="{DynamicResource Surface3}" CornerRadius="8"
@@ -3572,7 +3809,7 @@
                                                       AutomationProperties.Name="关闭主窗口时保留迷你悬浮窗"
                                                       AutomationProperties.AutomationId="FocusKeepMiniToggle"/>
                                     </Grid>
-                                    <Grid>
+                                    <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
@@ -3588,6 +3825,35 @@
                                                       AutomationProperties.Name="专注开始与结束提示音"
                                                       AutomationProperties.AutomationId="FocusSoundToggle"/>
                                     </Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,14,0">
+                                            <TextBlock Text="自动间歇节奏（课程表模式）" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="每轮专注与休息分钟数（1–240），默认 45 / 15"
+                                                       Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBox Style="{StaticResource SubtleInput}" Width="46" Height="28"
+                                                     Background="{DynamicResource Surface2}"
+                                                     VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                                     Typography.NumeralAlignment="Tabular"
+                                                     Text="{Binding FocusIntervalWorkMinutes, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                     AutomationProperties.Name="设置自动间歇专注分钟数"/>
+                                            <TextBlock Text=" / " Margin="4,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource TextTertiary}"/>
+                                            <TextBox Style="{StaticResource SubtleInput}" Width="46" Height="28"
+                                                     Background="{DynamicResource Surface2}"
+                                                     VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                                     Typography.NumeralAlignment="Tabular"
+                                                     Text="{Binding FocusIntervalBreakMinutes, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                     AutomationProperties.Name="设置自动间歇休息分钟数"/>
+                                            <TextBlock Text=" 分" Margin="2,0,0,0" FontSize="11.5" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource TextTertiary}"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
 
@@ -3602,6 +3868,18 @@
                                         <ToggleButton Style="{StaticResource FlagChip}" Content="不提醒" Tag="none" Margin="0,0,6,4"
                                                       AutomationProperties.Name="默认不提醒"
                                                       IsChecked="{Binding IsDefaultRemindNone, Mode=OneWay}"
+                                                      Click="SettingsDefaultRemind_Click"/>
+                                        <ToggleButton Style="{StaticResource FlagChip}" Content="提前1周" Tag="pre7d" Margin="0,0,6,4"
+                                                      AutomationProperties.Name="默认提前1周"
+                                                      IsChecked="{Binding IsDefaultRemindPre7d, Mode=OneWay}"
+                                                      Click="SettingsDefaultRemind_Click"/>
+                                        <ToggleButton Style="{StaticResource FlagChip}" Content="提前3天" Tag="pre3d" Margin="0,0,6,4"
+                                                      AutomationProperties.Name="默认提前3天"
+                                                      IsChecked="{Binding IsDefaultRemindPre3d, Mode=OneWay}"
+                                                      Click="SettingsDefaultRemind_Click"/>
+                                        <ToggleButton Style="{StaticResource FlagChip}" Content="提前1天" Tag="pre1d" Margin="0,0,6,4"
+                                                      AutomationProperties.Name="默认提前1天"
+                                                      IsChecked="{Binding IsDefaultRemindPre1d, Mode=OneWay}"
                                                       Click="SettingsDefaultRemind_Click"/>
                                         <ToggleButton Style="{StaticResource FlagChip}" Content="提前15分" Tag="pre15" Margin="0,0,6,4"
                                                       AutomationProperties.Name="默认提前15分"
@@ -3620,6 +3898,74 @@
                                                       IsChecked="{Binding IsDefaultRemindEnd, Mode=OneWay}"
                                                       Click="SettingsDefaultRemind_Click"/>
                                     </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 时间轴工作时间段自定义卡片（DY-08） -->
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                                    Padding="14,12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,14,0">
+                                            <TextBlock Text="时间轴工作时段" FontSize="13.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="在时间轴背景略突出显示常用工作/学习时段，支持导出与跨端同步"
+                                                       Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" Style="{StaticResource SwitchToggle}"
+                                                      VerticalAlignment="Center"
+                                                      IsChecked="{Binding WorkHoursEnabled, Mode=TwoWay}"
+                                                      AutomationProperties.Name="启用时间轴工作时段高亮"
+                                                      AutomationProperties.AutomationId="WorkHoursEnabledToggle"/>
+                                    </Grid>
+
+                                    <ItemsControl ItemsSource="{Binding WorkHourSegmentRows}"
+                                                  Visibility="{Binding WorkHoursEnabled, Converter={StaticResource BoolToVisible}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type vm:WorkHourSegmentEditVM}">
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                    <views:TimePointPicker Width="96" Height="30"
+                                                                           PickerName="时段开始"
+                                                                           Text="{Binding Start, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                                    <TextBlock Text="–" Margin="8,0" VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource TextTertiary}"/>
+                                                    <views:TimePointPicker Width="96" Height="30"
+                                                                           Allow2400="True"
+                                                                           PickerName="时段结束"
+                                                                           Text="{Binding End, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                                    <Button Style="{StaticResource GhostButton}" Width="28" Height="28"
+                                                            Padding="0"
+                                                            Margin="6,0,0,0" ToolTip="删除该时段"
+                                                            AutomationProperties.Name="删除工作时段"
+                                                            Click="RemoveWorkHourSegment_Click">
+                                                        <TextBlock Text="&#xE74D;" FontFamily="{StaticResource IconFont}" FontSize="12"/>
+                                                    </Button>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock Text="{Binding WorkHoursErrorText}"
+                                               FontSize="11.5" FontWeight="Medium"
+                                               Foreground="{DynamicResource Danger}"
+                                               Margin="0,2,0,6" TextWrapping="Wrap"
+                                               Visibility="{Binding WorkHoursErrorText, Converter={StaticResource EmptyToCollapsed}}"/>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0"
+                                                Visibility="{Binding WorkHoursEnabled, Converter={StaticResource BoolToVisible}}">
+                                        <Button Style="{StaticResource GhostButton}" Content="＋ 添加时段"
+                                                Padding="10,4" FontSize="12" Margin="0,0,8,0"
+                                                AutomationProperties.AutomationId="AddWorkHourSegmentBtn"
+                                                Click="AddWorkHourSegment_Click"/>
+                                        <Button Style="{StaticResource GhostButton}" Content="恢复默认"
+                                                Padding="10,4" FontSize="12"
+                                                AutomationProperties.AutomationId="ResetWorkHoursBtn"
+                                                Click="ResetWorkHours_Click"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 
@@ -4492,6 +4838,18 @@
                                             <ToggleButton Style="{StaticResource FlagChip}" Content="不提醒" Tag="none" Margin="0,0,6,4"
                                                           AutomationProperties.Name="预设不提醒"
                                                           IsChecked="{Binding PresetManager.IsRemindNone, Mode=OneWay}"
+                                                          Click="PresetRemind_Click"/>
+                                            <ToggleButton Style="{StaticResource FlagChip}" Content="提前1周" Tag="pre7d" Margin="0,0,6,4"
+                                                          AutomationProperties.Name="预设提前1周"
+                                                          IsChecked="{Binding PresetManager.IsRemindPre7d, Mode=OneWay}"
+                                                          Click="PresetRemind_Click"/>
+                                            <ToggleButton Style="{StaticResource FlagChip}" Content="提前3天" Tag="pre3d" Margin="0,0,6,4"
+                                                          AutomationProperties.Name="预设提前3天"
+                                                          IsChecked="{Binding PresetManager.IsRemindPre3d, Mode=OneWay}"
+                                                          Click="PresetRemind_Click"/>
+                                            <ToggleButton Style="{StaticResource FlagChip}" Content="提前1天" Tag="pre1d" Margin="0,0,6,4"
+                                                          AutomationProperties.Name="预设提前1天"
+                                                          IsChecked="{Binding PresetManager.IsRemindPre1d, Mode=OneWay}"
                                                           Click="PresetRemind_Click"/>
                                             <ToggleButton Style="{StaticResource FlagChip}" Content="提前15分" Tag="pre15" Margin="0,0,6,4"
                                                           AutomationProperties.Name="预设提前15分"
@@ -5462,15 +5820,14 @@
                                        Foreground="{DynamicResource TextSecondary}"
                                        VerticalAlignment="Center" Margin="8,0,0,0"/>
                         </StackPanel>
-                        <TextBox x:Name="DeadlineTimeBox" Grid.Column="1" Style="{StaticResource SubtleInput}"
-                                 Width="78" Height="30" HorizontalAlignment="Right"
-                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                 AutomationProperties.Name="目标截止时间点"
-                                 AutomationProperties.AutomationId="DeadlineTimeBox"
-                                 ToolTip="如 18:00 或 9:30"
-                                 Text="{Binding DeadlinePicker.TimeText, UpdateSourceTrigger=PropertyChanged}"
-                                 KeyDown="DeadlineManualBox_KeyDown"
-                                 Visibility="{Binding DeadlinePicker.HasTime, Converter={StaticResource BoolToVisible}}"/>
+                        <views:TimePointPicker x:Name="DeadlineTimeBox" Grid.Column="1"
+                                               Width="96" Height="30" HorizontalAlignment="Right"
+                                               PickerAutomationId="DeadlineTimeBox"
+                                               PickerName="目标截止时间点"
+                                               ToolTip="如 18:00 或 9:30，也可点时钟图标选择"
+                                               Text="{Binding DeadlinePicker.TimeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                               InputKeyDown="DeadlineManualBox_KeyDown"
+                                               Visibility="{Binding DeadlinePicker.HasTime, Converter={StaticResource BoolToVisible}}"/>
                     </Grid>
 
                     <!-- 手动输入 yyyy-MM-dd 或 yyyy-MM-dd HH:mm -->
@@ -5953,6 +6310,7 @@
                                 <Button Style="{StaticResource GhostButton}" Padding="8,4" Margin="0,0,4,0"
                                         Foreground="{DynamicResource Success}"
                                         Content="{Binding Focus.CompleteButtonText}" FontSize="11.5"
+                                        Visibility="{Binding Focus.CanComplete, Converter={StaticResource BoolToVisible}}"
                                         Click="FocusComplete_Click"/>
                                 <Button Style="{StaticResource GhostButton}" Padding="7,4" Margin="0,0,4,0"
                                         FontFamily="{StaticResource IconFont}" FontSize="11" Content="&#xE8A7;"
@@ -6637,6 +6995,268 @@
             </Border>
         </Popup>
 
+        <!-- 时间轴多条 DDL 聚合明细浮层（DY-07） -->
+        <Popup x:Name="TimelineDeadlinePopup"
+               StaysOpen="False"
+               AllowsTransparency="True"
+               Placement="Bottom"
+               VerticalOffset="4">
+            <Border Margin="8"
+                    Padding="8"
+                    CornerRadius="10"
+                    MinWidth="220"
+                    MaxWidth="320"
+                    Background="{DynamicResource Surface4}"
+                    BorderBrush="{DynamicResource BorderStrong}"
+                    BorderThickness="1"
+                    RenderOptions.ClearTypeHint="Enabled">
+                <Border.Effect>
+                    <DropShadowEffect Color="Black" BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.20"/>
+                </Border.Effect>
+                <StackPanel>
+                    <TextBlock Text="截止日期明细" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextTertiary}" Margin="6,2,6,6"/>
+                    <ItemsControl x:Name="TimelineDeadlinePopupList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:TimelineDeadlineItemVM}">
+                                <Button Click="TimelineDeadlineItem_Click"
+                                        HorizontalContentAlignment="Left"
+                                        Padding="8,6" Margin="0,1" Cursor="Hand">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="itemBd" CornerRadius="6"
+                                                    Background="Transparent" Padding="{TemplateBinding Padding}">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimary}"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextTertiary}"
+                                                               Typography.NumeralAlignment="Tabular" Margin="0,1,0,0">
+                                                        <Run Text="{Binding TimeLabel, Mode=OneWay}"/>
+                                                        <Run Text=" · "/>
+                                                        <Run Text="{Binding KindLabel, Mode=OneWay}"/>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="itemBd" Property="Background" Value="{DynamicResource HoverOverlay}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+        </Popup>
+
+        </Grid>
+
+        <!-- 自动间歇模式结束结算弹窗（DY-04） -->
+        <Grid x:Name="IntervalSummaryLayer"
+              Background="#73000000"
+              Visibility="{Binding IntervalSummary.IsOpen, Converter={StaticResource BoolToVisible}}">
+            <Border Width="620" MaxHeight="720"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="{DynamicResource Surface4}"
+                    BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                    CornerRadius="12">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource BorderSubtle}"
+                            BorderThickness="0,0,0,1" Padding="20,14">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="{Binding IntervalSummary.SummaryTitle}" FontSize="16" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}"/>
+                                <TextBlock Style="{StaticResource Caption}" Margin="0,3,0,0"
+                                           Typography.NumeralAlignment="Tabular">
+                                    <Run Text="总专注 "/>
+                                    <Run Text="{Binding IntervalSummary.TotalFocusText, Mode=OneWay}"/>
+                                    <Run Text=" · 总休息 "/>
+                                    <Run Text="{Binding IntervalSummary.TotalBreakText, Mode=OneWay}"/>
+                                    <Run Text=" · 已自动写入休息 "/>
+                                    <Run Text="{Binding IntervalSummary.PersistedBreakCount, Mode=OneWay}"/>
+                                    <Run Text=" 条"/>
+                                </TextBlock>
+                            </StackPanel>
+                            <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
+                                    FontFamily="{StaticResource IconFont}" FontSize="11"
+                                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                                    Click="IntervalSummaryDismiss_Click"
+                                    ToolTip="暂不写入专注日程并关闭"/>
+                        </Grid>
+                    </Border>
+
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource BorderSubtle}"
+                            BorderThickness="0,1,0,0" Padding="20,12">
+                        <DockPanel>
+                            <TextBlock Text="{Binding IntervalSummary.SwitchTargetHint}"
+                                       FontSize="12" Foreground="{DynamicResource Warning}"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"
+                                       Visibility="{Binding IntervalSummary.HasSwitchTarget, Converter={StaticResource BoolToVisible}}"/>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Style="{StaticResource GhostButton}" Content="暂不保存"
+                                        Padding="14,6" Margin="0,0,8,0"
+                                        Click="IntervalSummaryDismiss_Click"/>
+                                <Button Style="{StaticResource PrimaryButton}" Content="写入日程表"
+                                        Padding="16,6"
+                                        AutomationProperties.AutomationId="IntervalSummaryCommitButton"
+                                        Click="IntervalSummaryCommit_Click"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="20,14">
+                        <StackPanel>
+                            <!-- 专注段 >= 2 时提供统一 / 分段切换 -->
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,14"
+                                        Visibility="{Binding IntervalSummary.HasMultipleSegments, Converter={StaticResource BoolToVisible}}">
+                                <ToggleButton Style="{StaticResource FlagChip}" Content="统一使用同一条日程信息"
+                                              Margin="0,0,8,0"
+                                              IsChecked="{Binding IntervalSummary.UseUnifiedMode, Mode=OneWay}"
+                                              Click="IntervalSummaryUnified_Click"
+                                              AutomationProperties.AutomationId="IntervalUnifiedModeButton"/>
+                                <ToggleButton Style="{StaticResource FlagChip}" Content="分段单独设置"
+                                              IsChecked="{Binding IntervalSummary.IsPerSegmentMode, Mode=OneWay}"
+                                              Click="IntervalSummaryPerSeg_Click"
+                                              AutomationProperties.AutomationId="IntervalPerSegModeButton"/>
+                            </StackPanel>
+
+                            <!-- 统一填表 -->
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                                    Padding="14,12"
+                                    Visibility="{Binding IntervalSummary.UseUnifiedMode, Converter={StaticResource BoolToVisible}}"
+                                    DataContext="{Binding IntervalSummary.UnifiedItem}">
+                                <StackPanel>
+                                    <TextBlock Text="将以下信息应用到全部专注时段（留空标题默认填「专注」）"
+                                               Style="{StaticResource Caption}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="标题" Style="{StaticResource EditorLabel}" Margin="0,0,0,4"/>
+                                    <TextBox Style="{StaticResource SubtleInput}" Height="34" VerticalContentAlignment="Center"
+                                             Background="{DynamicResource Surface2}"
+                                             Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
+                                             Margin="0,0,0,10"
+                                             AutomationProperties.Name="统一专注标题"/>
+                                    <TextBlock Text="备注" Style="{StaticResource EditorLabel}" Margin="0,0,0,4"/>
+                                    <TextBox Style="{StaticResource SubtleInput}" MinHeight="64" MaxHeight="140"
+                                             AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                             Background="{DynamicResource Surface2}"
+                                             Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}"
+                                             Margin="0,0,0,10"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <ToggleButton Style="{StaticResource FlagChip}" Content="紧急" Margin="0,0,6,0"
+                                                      IsChecked="{Binding IsUrgent, Mode=TwoWay}"/>
+                                        <ToggleButton Style="{StaticResource FlagChip}" Content="重要"
+                                                      IsChecked="{Binding IsImportant, Mode=TwoWay}"/>
+                                    </StackPanel>
+                                    <WrapPanel Margin="0,4,0,0">
+                                        <ItemsControl ItemsSource="{Binding TagPicks}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type vm:TagPickVM}">
+                                                    <ToggleButton Style="{StaticResource FlagChip}" Content="{Binding Name}"
+                                                                  Margin="0,0,6,4" IsChecked="{Binding IsSelected, Mode=TwoWay}"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </WrapPanel>
+                                    <TextBlock Text="目标" Style="{StaticResource EditorLabel}" Margin="0,8,0,4"/>
+                                    <ItemsControl ItemsSource="{Binding GoalPicks}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type vm:GoalPickVM}">
+                                                <ToggleButton Style="{StaticResource FlagChip}" Content="{Binding Title}"
+                                                              Margin="0,0,6,4" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                                              Click="IntervalSummaryGoalPick_Click"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 分段单独设置 -->
+                            <ItemsControl ItemsSource="{Binding IntervalSummary.PerSegmentItems}"
+                                          Visibility="{Binding IntervalSummary.IsPerSegmentMode, Converter={StaticResource BoolToVisible}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:IntervalFocusItemVM}">
+                                        <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                                                BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                                                Padding="14,12" Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <DockPanel Margin="0,0,0,8">
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}"
+                                                            Content="复用上条日程信息" Padding="8,3" FontSize="11.5"
+                                                            Visibility="{Binding CanReusePrevious, Converter={StaticResource BoolToVisible}}"
+                                                            Click="IntervalSummaryReusePrev_Click"
+                                                            AutomationProperties.Name="复用上条日程信息"/>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding SegmentLabel}" FontSize="12.5" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextPrimary}"/>
+                                                        <TextBlock Text="{Binding TimeRangeLabel}" FontSize="11.5"
+                                                                   Foreground="{DynamicResource TextTertiary}"
+                                                                   Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                   Typography.NumeralAlignment="Tabular"/>
+                                                        <TextBlock Text="{Binding DurationLabel}" FontSize="11.5"
+                                                                   Foreground="{DynamicResource Accent}"
+                                                                   Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                   Typography.NumeralAlignment="Tabular"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                                <TextBox Style="{StaticResource SubtleInput}" Height="32" VerticalContentAlignment="Center"
+                                                         Background="{DynamicResource Surface2}"
+                                                         Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
+                                                         Margin="0,0,0,8"/>
+                                                <TextBox Style="{StaticResource SubtleInput}" MinHeight="48" MaxHeight="100"
+                                                         AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                                         Background="{DynamicResource Surface2}"
+                                                         Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}"
+                                                         Margin="0,0,0,8"/>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <ToggleButton Style="{StaticResource FlagChip}" Content="紧急" Margin="0,0,6,0"
+                                                                  IsChecked="{Binding IsUrgent, Mode=TwoWay}"/>
+                                                    <ToggleButton Style="{StaticResource FlagChip}" Content="重要" Margin="0,0,10,0"
+                                                                  IsChecked="{Binding IsImportant, Mode=TwoWay}"/>
+                                                    <ItemsControl ItemsSource="{Binding TagPicks}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type vm:TagPickVM}">
+                                                                <ToggleButton Style="{StaticResource FlagChip}" Content="{Binding Name}"
+                                                                              Margin="0,0,6,4" IsChecked="{Binding IsSelected, Mode=TwoWay}"/>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                                <ItemsControl ItemsSource="{Binding GoalPicks}" Margin="0,4,0,0">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate DataType="{x:Type vm:GoalPickVM}">
+                                                            <ToggleButton Style="{StaticResource FlagChip}" Content="{Binding Title}"
+                                                                          Margin="0,0,6,4" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                                                          Click="IntervalSummaryGoalPick_Click"/>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
         </Grid>
 
         <!-- 拖拽幽灵层 -->

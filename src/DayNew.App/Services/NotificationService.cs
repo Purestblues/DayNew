@@ -24,10 +24,14 @@ public sealed class NotificationService : IDisposable
     private readonly Func<IReadOnlyList<TaskVM>> _getSchedules;
     private readonly Func<IReadOnlyList<GoalVM>>? _getGoals;
     private readonly Action _onOpenWindow;
+    private readonly Action<string>? _onOpenTask;
     private readonly Action<string> _onCompleteTask;
     private readonly Action<int>? _onExtendFocus;
     private readonly Action? _onEndLongFocus;
     private readonly Action? _onContinueLongFocus;
+    private readonly Action? _onKeepInterval;
+    private readonly Action? _onSwitchIntervalToSchedule;
+    private readonly Func<DateTime> _nowProvider;
 
     private readonly DispatcherTimer _timer;
     private readonly HashSet<string> _firedKeys = new();
@@ -45,26 +49,38 @@ public sealed class NotificationService : IDisposable
         Action<int>? onExtendFocus = null,
         Func<IReadOnlyList<GoalVM>>? getGoals = null,
         Action? onEndLongFocus = null,
-        Action? onContinueLongFocus = null)
+        Action? onContinueLongFocus = null,
+        Action<string>? onOpenTask = null,
+        Action? onKeepInterval = null,
+        Action? onSwitchIntervalToSchedule = null,
+        Func<DateTime>? nowProvider = null,
+        bool startTimer = true)
     {
         _settings = settings;
         _getSchedules = getSchedules;
         _getGoals = getGoals;
         _onOpenWindow = onOpenWindow;
+        _onOpenTask = onOpenTask;
         _onCompleteTask = onCompleteTask;
         _onExtendFocus = onExtendFocus;
         _onEndLongFocus = onEndLongFocus;
         _onContinueLongFocus = onContinueLongFocus;
-
-        ToastNotificationManagerCompat.OnActivated += OnToastActivated;
-        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        _onKeepInterval = onKeepInterval;
+        _onSwitchIntervalToSchedule = onSwitchIntervalToSchedule;
+        _nowProvider = nowProvider ?? (() => DateTime.Now);
+        _lastScanDate = _nowProvider().Date;
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _timer.Tick += (_, _) => CheckScheduledReminders();
-        _timer.Start();
 
-        // 启动时检查一次今日摘要（稍微延迟，等桌面 Shell 通知中心就绪）
-        ScheduleDigestCheck();
+        if (startTimer)
+        {
+            ToastNotificationManagerCompat.OnActivated += OnToastActivated;
+            SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            _timer.Start();
+            // 启动时检查一次今日摘要（稍微延迟，等桌面 Shell 通知中心就绪）
+            ScheduleDigestCheck();
+        }
     }
 
     public void ScheduleDigestCheck()
@@ -243,53 +259,143 @@ public sealed class NotificationService : IDisposable
             includeCompleteAction: false);
     }
 
-    /// <summary>当日程时间或提醒配置改变时，清理该任务尚未过期的已触发记录；已完成则清理贪睡队列。</summary>
+    public void ShowIntervalPhaseNotification(int round, bool enteringBreak, int nextMinutes)
+    {
+        if (_disposed || !_settings.NotifyEnabled) return;
+
+        var title = enteringBreak
+            ? $"第 {round} 轮专注完成 · 开始休息"
+            : $"休息结束 · 开始第 {round} 轮专注";
+        var body = enteringBreak
+            ? $"已自动切换为 {nextMinutes} 分钟休息，结束后会自动写入「休息」日程。"
+            : $"已自动写入上一轮「休息」日程，进入 {nextMinutes} 分钟专注。";
+
+        ShowToast(
+            title: title,
+            body: body,
+            tag: enteringBreak ? $"int-brk-{round}" : $"int-foc-{round}",
+            taskId: null,
+            includeCompleteAction: false);
+    }
+
+    public void ShowIntervalConflictNotification(TaskVM conflictTask)
+    {
+        if (_disposed || !_settings.NotifyEnabled) return;
+
+        var title = TitleOf(conflictTask);
+        var timeRange = conflictTask.HasTime ? conflictTask.TimeLabel : "当前时段";
+        try
+        {
+            var builder = new ToastContentBuilder()
+                .AddArgument("action", "open")
+                .AddText($"日程时间冲突 · {title}")
+                .AddText($"原定日程（{timeRange}）已开始，请选择继续当前间歇专注还是按原有日程开始。");
+
+            var iconPath = EnsureToastIconPath();
+            if (!string.IsNullOrEmpty(iconPath))
+                builder.AddAppLogoOverride(new Uri(iconPath), ToastGenericAppLogoCrop.Default);
+
+            builder.AddButton(new ToastButton()
+                .SetContent("继续当前专注")
+                .AddArgument("action", "interval_keep")
+                .SetBackgroundActivation());
+
+            builder.AddButton(new ToastButton()
+                .SetContent("按原有日程开始专注")
+                .AddArgument("action", "interval_switch")
+                .SetBackgroundActivation());
+
+            builder.Show(toast =>
+            {
+                toast.Tag = "int-conflict";
+                toast.Group = "daynew";
+            });
+        }
+        catch
+        {
+            // 通知中心异常或系统关闭通知时静默降级
+        }
+    }
+
+    /// <summary>仅供测试注入或内部调试：立即执行一次提醒扫描并返回本次新触发的键。</summary>
+    public IReadOnlyList<string> ScanOnceForTesting(Action<string, string, string?>? onFired = null)
+    {
+        var fired = new List<string>();
+        CheckScheduledReminders(fired, onFired);
+        return fired;
+    }
+
+    /// <summary>当日程时间、状态或提醒配置改变时，清理旧贪睡与失效/未来的已触发键，杜绝幽灵提醒。</summary>
     public void ResetTaskFires(TaskVM task)
     {
         if (_disposed) return;
 
+        _snoozes.RemoveAll(s => s.TaskId == task.Id);
+
         if (task.IsEnded)
         {
-            _snoozes.RemoveAll(s => s.TaskId == task.Id);
+            _firedKeys.RemoveWhere(key => key.StartsWith(task.Id + "|", StringComparison.Ordinal));
+            TryRemoveHistoryForTask(task.Id);
             return;
         }
 
-        var today = DateTime.Today;
-        var now = DateTime.Now.TimeOfDay;
+        var now = _nowProvider();
         var prefix = task.Id + "|";
 
-        var currentTriggers = new HashSet<(string Node, int TargetMinutes)>();
-        if (task.Due?.Date == today && task.HasRemind)
+        var currentKeys = new HashSet<string>(StringComparer.Ordinal);
+        if (task.Due.HasValue && task.HasRemind)
         {
-            if (task.StartTime is { } st && task.EndTime is { } et)
+            foreach (var trigger in RemindRules.GetScheduledTriggers(
+                         task.Remind,
+                         task.Due.Value.Date,
+                         task.StartTime,
+                         task.EndTime,
+                         task.DueTime,
+                         TitleOf(task)))
             {
-                foreach (var trigger in RemindRules.GetTriggers(task.Remind, st, et, TitleOf(task)))
-                    currentTriggers.Add((trigger.Node, (int)trigger.TargetTime.TotalMinutes));
-            }
-            else if (task.DueTime is { } dt)
-            {
-                foreach (var trigger in RemindRules.GetDeadlineTriggers(task.Remind, dt, TitleOf(task)))
-                    currentTriggers.Add(("due-" + trigger.Node, (int)trigger.TargetTime.TotalMinutes));
+                if (trigger.TriggerAt <= now)
+                    currentKeys.Add(BuildFireKey(task.Id, trigger.TriggerAt, trigger.Node));
             }
         }
 
         _firedKeys.RemoveWhere(key =>
         {
             if (!key.StartsWith(prefix, StringComparison.Ordinal)) return false;
-
-            var parts = key.Split('|');
-            if (parts.Length != 4) return true;
-
-            if (!DateTime.TryParseExact(parts[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var keyDate)
-                || keyDate != today)
-                return true;
-
-            if (!int.TryParse(parts[3], out var targetMins)) return true;
-
-            if (TimeSpan.FromMinutes(targetMins) > now) return true;
-
-            return !currentTriggers.Contains((parts[2], targetMins));
+            return !currentKeys.Contains(key);
         });
+    }
+
+    /// <summary>日程被删除时彻底清理其已触发记录、贪睡队列与通知中心历史。</summary>
+    public void RemoveTaskFires(string taskId)
+    {
+        if (_disposed || string.IsNullOrEmpty(taskId)) return;
+        _snoozes.RemoveAll(s => s.TaskId == taskId);
+        _firedKeys.RemoveWhere(key => key.StartsWith(taskId + "|", StringComparison.Ordinal));
+        TryRemoveHistoryForTask(taskId);
+    }
+
+    private static string BuildFireKey(string ownerId, DateTime triggerAt, string node)
+        => $"{ownerId}|{triggerAt:yyyy-MM-dd HH:mm}|{node}";
+
+    private static void TryRemoveHistoryForTask(string taskId)
+    {
+        try
+        {
+            var shortId = taskId.Length > 10 ? taskId[..10] : taskId;
+            foreach (var stage in new[] { "pre7d", "pre3d", "pre1d", "pre15", "pre5", "start", "end" })
+            {
+                var tag = $"{taskId}-{stage}";
+                if (tag.Length > 16) tag = tag[..16];
+                ToastNotificationManagerCompat.History.Remove(tag, "daynew");
+            }
+            var snzTag = $"snz-{shortId}";
+            if (snzTag.Length > 16) snzTag = snzTag[..16];
+            ToastNotificationManagerCompat.History.Remove(snzTag, "daynew");
+        }
+        catch
+        {
+            // 非安装或通知中心不可用时静默忽略
+        }
     }
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
@@ -303,16 +409,28 @@ public sealed class NotificationService : IDisposable
         Application.Current?.Dispatcher.BeginInvoke(ScheduleDigestCheck);
     }
 
-    private void CheckScheduledReminders()
+    private void CheckScheduledReminders(List<string>? firedOut = null, Action<string, string, string?>? onFired = null)
     {
         if (_disposed || !_settings.NotifyEnabled) return;
 
-        var nowDateTime = DateTime.Now;
+        var nowDateTime = _nowProvider();
         var today = nowDateTime.Date;
         if (today != _lastScanDate)
         {
             _lastScanDate = today;
-            _firedKeys.Clear();
+            // 仅清理早于昨天的旧记录，避免跨零点瞬间把刚触发的 pre15/pre5 键误清导致重复提醒
+            var cutoff = today.AddDays(-1);
+            _firedKeys.RemoveWhere(key =>
+            {
+                var parts = key.Split('|');
+                if (parts.Length < 2) return true;
+                return DateTime.TryParseExact(
+                    parts[1],
+                    "yyyy-MM-dd HH:mm",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var firedAt) && firedAt.Date < cutoff;
+            });
         }
 
         var all = _getSchedules();
@@ -327,60 +445,54 @@ public sealed class NotificationService : IDisposable
             var targetTask = all.FirstOrDefault(t => t.Id == entry.TaskId);
             if (targetTask is null || targetTask.IsEnded) continue;
 
-            ShowToast(
+            if (onFired is not null) onFired(entry.Title, entry.Body, targetTask.Id);
+            else ShowToast(
                 title: entry.Title,
                 body: entry.Body,
                 tag: $"snz-{targetTask.Id}",
                 taskId: targetTask.Id,
                 includeCompleteAction: true);
+            firedOut?.Add($"snz|{targetTask.Id}");
         }
 
-        // 2. 扫描今日各日程的相对提醒节点（起止时段或截止时间点）
-        var now = nowDateTime.TimeOfDay;
+        // 2. 扫描近窗口日程的全部提醒节点（支持 pre7d/pre3d/pre1d/pre15/pre5/start/end 与无时刻 DDL 09:00）
+        var minDue = today.AddDays(-1);
+        var maxDue = today.AddDays(8);
         foreach (var task in all)
         {
-            if (task.IsEnded || task.Due?.Date != today || !task.HasRemind) continue;
+            if (task.IsEnded || !task.Due.HasValue || !task.HasRemind) continue;
+            var dueDate = task.Due.Value.Date;
+            if (dueDate < minDue || dueDate > maxDue) continue;
 
-            if (task.HasTime)
+            var primaryBase = task.HasTime
+                ? $"{Fmt(task.StartTime!.Value)} – {Fmt(task.EndTime!.Value)}"
+                : (task.HasDueTime
+                    ? $"{dueDate:M月d日} 截止时间 {Fmt(task.DueTime!.Value)}"
+                    : $"{dueDate:M月d日} 截止日期");
+
+            foreach (var trigger in RemindRules.GetScheduledTriggers(
+                         task.Remind,
+                         dueDate,
+                         task.StartTime,
+                         task.EndTime,
+                         task.DueTime,
+                         TitleOf(task)))
             {
-                var st = task.StartTime!.Value;
-                var et = task.EndTime!.Value;
-                var range = $"{Fmt(st)} – {Fmt(et)}";
-
-                foreach (var trigger in RemindRules.GetTriggers(task.Remind, st, et, TitleOf(task)))
-                {
-                    var primary = trigger.IsEnd ? $"{range} · 记得确认完成" : range;
-                    TryFire(
-                        task,
-                        today,
-                        now,
-                        trigger.TargetTime,
-                        trigger.Node,
-                        trigger.ToastTitle,
-                        BuildBody(task, primary));
-                }
-            }
-            else if (task.HasDueTime)
-            {
-                var dt = task.DueTime!.Value;
-                var deadlineText = $"截止时间 {Fmt(dt)}";
-
-                foreach (var trigger in RemindRules.GetDeadlineTriggers(task.Remind, dt, TitleOf(task)))
-                {
-                    var primary = trigger.IsEnd ? $"{deadlineText} · 记得确认完成" : deadlineText;
-                    TryFire(
-                        task,
-                        today,
-                        now,
-                        trigger.TargetTime,
-                        "due-" + trigger.Node,
-                        trigger.ToastTitle,
-                        BuildBody(task, primary));
-                }
+                var primary = trigger.IsEnd ? $"{primaryBase} · 记得确认完成" : primaryBase;
+                TryFireScheduled(
+                    task,
+                    nowDateTime,
+                    trigger.TriggerAt,
+                    trigger.Node,
+                    trigger.ToastTitle,
+                    BuildBody(task, primary),
+                    firedOut,
+                    onFired);
             }
         }
 
         // 3. 扫描今日设了具体截止时间点的目标与子目标（提前 15 分钟与截止时）
+        var now = nowDateTime.TimeOfDay;
         if (_getGoals is not null)
         {
             foreach (var goal in _getGoals())
@@ -389,7 +501,7 @@ public sealed class NotificationService : IDisposable
 
                 var goalTitle = string.IsNullOrWhiteSpace(goal.Title) ? "未命名目标" : goal.Title.Trim();
                 if (goal.Due?.Date == today && goal.DueTime is { } gdt)
-                    TryFireGoalDeadline("goal-" + goal.Id, today, now, gdt, goalTitle, $"目标截止时间 {Fmt(gdt)}");
+                    TryFireGoalDeadline("goal-" + goal.Id, today, now, gdt, goalTitle, $"目标截止时间 {Fmt(gdt)}", firedOut, onFired);
 
                 foreach (var node in goal.Nodes)
                 {
@@ -400,7 +512,9 @@ public sealed class NotificationService : IDisposable
                         now,
                         ndt,
                         node.DisplayTitle,
-                        $"子目标截止时间 {Fmt(ndt)} · {goalTitle}");
+                        $"子目标截止时间 {Fmt(ndt)} · {goalTitle}",
+                        firedOut,
+                        onFired);
                 }
             }
         }
@@ -412,12 +526,14 @@ public sealed class NotificationService : IDisposable
         TimeSpan now,
         TimeSpan dueTime,
         string title,
-        string body)
+        string body,
+        List<string>? firedOut,
+        Action<string, string, string?>? onFired)
     {
         if (dueTime >= TimeSpan.FromMinutes(15))
-            TryFireGoalStage(keyPrefix, today, now, dueTime - TimeSpan.FromMinutes(15), "pre15", $"15 分钟后截止 · {title}", body);
+            TryFireGoalStage(keyPrefix, today, now, dueTime - TimeSpan.FromMinutes(15), "pre15", $"15 分钟后截止 · {title}", body, firedOut, onFired);
 
-        TryFireGoalStage(keyPrefix, today, now, dueTime, "end", $"已到截止时间 · {title}", body);
+        TryFireGoalStage(keyPrefix, today, now, dueTime, "end", $"已到截止时间 · {title}", body, firedOut, onFired);
     }
 
     private void TryFireGoalStage(
@@ -427,14 +543,18 @@ public sealed class NotificationService : IDisposable
         TimeSpan target,
         string stage,
         string toastTitle,
-        string body)
+        string body,
+        List<string>? firedOut,
+        Action<string, string, string?>? onFired)
     {
         if (now < target || now >= target + TimeSpan.FromMinutes(2)) return;
 
-        var key = $"{keyPrefix}|{today:yyyy-MM-dd}|{stage}|{(int)target.TotalMinutes}";
+        var key = BuildFireKey(keyPrefix, today + target, stage);
         if (!_firedKeys.Add(key)) return;
 
-        ShowToast(
+        firedOut?.Add(key);
+        if (onFired is not null) onFired(toastTitle, body, null);
+        else ShowToast(
             title: toastTitle,
             body: body,
             tag: $"{keyPrefix}-{stage}",
@@ -442,21 +562,24 @@ public sealed class NotificationService : IDisposable
             includeCompleteAction: false);
     }
 
-    private void TryFire(
+    private void TryFireScheduled(
         TaskVM task,
-        DateTime today,
-        TimeSpan now,
-        TimeSpan target,
+        DateTime now,
+        DateTime triggerAt,
         string stage,
         string title,
-        string body)
+        string body,
+        List<string>? firedOut,
+        Action<string, string, string?>? onFired)
     {
-        if (now < target || now >= target + TimeSpan.FromMinutes(2)) return;
+        if (now < triggerAt || now >= triggerAt + TimeSpan.FromMinutes(2)) return;
 
-        var key = $"{task.Id}|{today:yyyy-MM-dd}|{stage}|{(int)target.TotalMinutes}";
+        var key = BuildFireKey(task.Id, triggerAt, stage);
         if (!_firedKeys.Add(key)) return;
 
-        ShowToast(
+        firedOut?.Add(key);
+        if (onFired is not null) onFired(title, body, task.Id);
+        else ShowToast(
             title: title,
             body: body,
             tag: $"{task.Id}-{stage}",
@@ -550,6 +673,18 @@ public sealed class NotificationService : IDisposable
                 return;
             }
 
+            if (action == "interval_keep" && _onKeepInterval is not null)
+            {
+                Application.Current?.Dispatcher.BeginInvoke(_onKeepInterval);
+                return;
+            }
+
+            if (action == "interval_switch" && _onSwitchIntervalToSchedule is not null)
+            {
+                Application.Current?.Dispatcher.BeginInvoke(_onSwitchIntervalToSchedule);
+                return;
+            }
+
             if (action == "snooze"
                 && args.TryGetValue("taskId", out var snoozeTaskId)
                 && !string.IsNullOrEmpty(snoozeTaskId)
@@ -558,6 +693,12 @@ public sealed class NotificationService : IDisposable
                 && mins > 0)
             {
                 Application.Current?.Dispatcher.BeginInvoke(() => SnoozeTask(snoozeTaskId, mins));
+                return;
+            }
+
+            if (args.TryGetValue("taskId", out var openTaskId) && !string.IsNullOrEmpty(openTaskId) && _onOpenTask is not null)
+            {
+                Application.Current?.Dispatcher.BeginInvoke(() => _onOpenTask(openTaskId));
                 return;
             }
 

@@ -109,7 +109,15 @@ public sealed class Batch2BackupTests
             DefaultRemind = "pre5,start",
             FocusSoundEnabled = false,
             AutoCheckUpdateEnabled = true,
-            UpdateMirrorPrefix = ""
+            UpdateMirrorPrefix = "",
+            WorkHoursEnabled = true,
+            WorkHoursSegments =
+            [
+                new DayNew.Core.WorkHourSegment("09:00", "12:00"),
+                new DayNew.Core.WorkHourSegment("13:30", "18:00")
+            ],
+            FocusIntervalWorkMinutes = 50,
+            FocusIntervalBreakMinutes = 10
         };
         var cloud = new CloudSyncBackupDto
         {
@@ -158,6 +166,10 @@ public sealed class Batch2BackupTests
         Assert.True(preview.HasPreferences);
         Assert.False(preview.HasCloudSync);
         Assert.Equal("light", preview.Preferences!.ThemeMode);
+        Assert.True(preview.Preferences.WorkHoursEnabled);
+        Assert.Equal(2, preview.Preferences.WorkHoursSegments!.Count);
+        Assert.Equal("09:00", preview.Preferences.WorkHoursSegments[0].Start);
+        Assert.Equal("13:30", preview.Preferences.WorkHoursSegments[1].Start);
     }
 
     [Fact]
@@ -178,7 +190,13 @@ public sealed class Batch2BackupTests
             DefaultRemind = "pre15,start",
             FocusSoundEnabled = true,
             AutoCheckUpdateEnabled = false,
-            UpdateMirrorPrefix = ""
+            UpdateMirrorPrefix = "",
+            WorkHoursEnabled = false,
+            WorkHoursSegments =
+            [
+                new DayNew.Core.WorkHourSegment("08:30", "11:30"),
+                new DayNew.Core.WorkHourSegment("14:00", "24:00")
+            ]
         };
         var cloud = new CloudSyncBackupDto
         {
@@ -230,6 +248,9 @@ public sealed class Batch2BackupTests
         Assert.True(unlocked.HasPreferences);
         Assert.True(unlocked.HasCloudSync);
         Assert.Equal("dark", unlocked.Preferences!.ThemeMode);
+        Assert.False(unlocked.Preferences.WorkHoursEnabled);
+        Assert.Equal(2, unlocked.Preferences.WorkHoursSegments!.Count);
+        Assert.Equal("24:00", unlocked.Preferences.WorkHoursSegments[1].End);
         Assert.Equal("s3", unlocked.CloudSync!.SyncProvider);
         Assert.Equal("fixture_webdav_password_value", unlocked.CloudSync.WebDavPassword);
         Assert.Equal("fixture_s3_secret_value", unlocked.CloudSync.S3AccessKeySecret);

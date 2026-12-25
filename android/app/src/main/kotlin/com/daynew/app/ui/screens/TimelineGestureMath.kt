@@ -60,4 +60,12 @@ internal object TimelineGestureMath {
 
     fun anchoredScroll(anchorHour: Float, screenOffset: Float, hourHeightPx: Float): Float =
         (anchorHour * hourHeightPx - screenOffset).coerceAtLeast(0f)
+
+    // Asymptotic damping for vertical edge feedback (no bouncy overshoot).
+    fun computeOverscrollOffsetPx(accumulatedUnconsumedPx: Float, maxOffsetPx: Float): Float {
+        if (maxOffsetPx <= 0f || accumulatedUnconsumedPx == 0f) return 0f
+        val absPull = abs(accumulatedUnconsumedPx)
+        val damped = maxOffsetPx * (1f - 1f / (1f + absPull / (maxOffsetPx * 4f)))
+        return if (accumulatedUnconsumedPx > 0f) damped else -damped
+    }
 }

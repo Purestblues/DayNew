@@ -80,6 +80,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -248,6 +249,10 @@ fun DayNewAppScreen(
             onUpdateFocusTitle = viewModel::updateFocusTitle,
             onCompleteFreeFocusToSchedule = viewModel::completeFreeFocusToSchedule,
             onFocusAction = viewModel::focusAction,
+            onUpdateIntervalMinutes = viewModel::setFocusIntervalMinutes,
+            onStartAutoInterval = viewModel::startAutoIntervalFocus,
+            onCommitIntervalSummary = viewModel::commitIntervalSummary,
+            onDismissIntervalSummary = viewModel::dismissIntervalSummary,
             updateState = updateState,
             autoCheckUpdateEnabled = autoCheckUpdateEnabled,
             updateMirrorPrefix = updateMirrorPrefix,
@@ -282,6 +287,11 @@ fun DayNewAppScreen(
             onDismissUpdateBanner = {
                 app?.appUpdateManager?.dismissBanner()
             },
+            onSetWorkHoursEnabled = viewModel::setWorkHoursEnabled,
+            onAddWorkHourSegment = viewModel::addWorkHourSegment,
+            onUpdateWorkHourSegment = viewModel::updateWorkHourSegment,
+            onRemoveWorkHourSegment = viewModel::removeWorkHourSegment,
+            onResetWorkHours = viewModel::resetWorkHoursToDefault,
             modifier = modifier,
         )
     }
@@ -339,6 +349,11 @@ internal fun MainScreenContent(
     onDeleteLocationEditor: () -> Unit = {},
     onToggleTheme: () -> Unit,
     onSelectThemeMode: (Boolean?) -> Unit = {},
+    onSetWorkHoursEnabled: (Boolean) -> Unit = {},
+    onAddWorkHourSegment: () -> Unit = {},
+    onUpdateWorkHourSegment: (Int, String, String) -> Unit = { _, _, _ -> },
+    onRemoveWorkHourSegment: (Int) -> Unit = {},
+    onResetWorkHours: () -> Unit = {},
     onConsumeToast: (Long) -> Unit,
     onSelectSyncProvider: (String) -> Unit = {},
     onTestWebDav: (String, String, String) -> Unit = { _, _, _ -> },
@@ -361,6 +376,10 @@ internal fun MainScreenContent(
     onUpdateFocusTitle: (String) -> Unit = {},
     onCompleteFreeFocusToSchedule: (FocusSession) -> Unit = {},
     onFocusAction: (String, Long, FocusAction) -> Unit = { _, _, _ -> },
+    onUpdateIntervalMinutes: (Int, Int) -> Unit = { _, _ -> },
+    onStartAutoInterval: () -> Unit = {},
+    onCommitIntervalSummary: (List<com.daynew.app.data.DayNewRepository.IntervalFocusPersistEntry>) -> Unit = {},
+    onDismissIntervalSummary: () -> Unit = {},
     updateState: UpdateUiState = UpdateUiState(),
     autoCheckUpdateEnabled: Boolean = true,
     updateMirrorPrefix: String = "",
@@ -613,6 +632,9 @@ internal fun MainScreenContent(
                                 topChromeOffsetPx = { topBarHeightPx * chromeProgress },
                                 topChromeMaxHeightDp = topBarHeightDp,
                                 bottomChromeMaxHeightDp = bottomBarHeightDp,
+                                workHoursEnabled = uiState.workHoursEnabled,
+                                workHoursSegments = uiState.workHoursSegments,
+                                onOpenEditGoal = onOpenEditGoal,
                             )
                         }
                         AppPage.EISENHOWER -> {
@@ -671,6 +693,10 @@ internal fun MainScreenContent(
                             FocusScreen(
                                 state = uiState.focus,
                                 candidates = uiState.focusCandidateCards,
+                                intervalWorkMinutes = uiState.focusIntervalWorkMinutes,
+                                intervalBreakMinutes = uiState.focusIntervalBreakMinutes,
+                                onUpdateIntervalMinutes = onUpdateIntervalMinutes,
+                                onStartAutoInterval = onStartAutoInterval,
                                 onStartFree = onStartFreeFocus,
                                 onStartTask = onStartTaskFocus,
                                 onUpdateFreeTitle = onUpdateFocusTitle,
@@ -703,6 +729,12 @@ internal fun MainScreenContent(
                                 onSaveUpdateMirror = onSaveUpdateMirror,
                                 onCheckUpdate = onCheckUpdate,
                                 onInstallUpdate = onInstallUpdate,
+                                onSetWorkHoursEnabled = onSetWorkHoursEnabled,
+                                onAddWorkHourSegment = onAddWorkHourSegment,
+                                onUpdateWorkHourSegment = onUpdateWorkHourSegment,
+                                onRemoveWorkHourSegment = onRemoveWorkHourSegment,
+                                onResetWorkHours = onResetWorkHours,
+                                onUpdateIntervalMinutes = onUpdateIntervalMinutes,
                             )
                         }
                     }
@@ -1158,6 +1190,16 @@ internal fun MainScreenContent(
         }
     }
 
+    uiState.focus.pendingIntervalSummary?.let { summary ->
+        com.daynew.app.ui.components.IntervalSummarySheet(
+            summary = summary,
+            tags = uiState.activeTags,
+            goals = uiState.activeGoals,
+            onCommit = onCommitIntervalSummary,
+            onDismiss = onDismissIntervalSummary,
+        )
+    }
+
     uiState.editingDraft?.let { draft ->
         ScheduleEditorSheet(
             draft = draft,
@@ -1446,6 +1488,12 @@ private fun SettingsPage(
     onSaveUpdateMirror: (String) -> Unit = {},
     onCheckUpdate: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
+    onSetWorkHoursEnabled: (Boolean) -> Unit = {},
+    onAddWorkHourSegment: () -> Unit = {},
+    onUpdateWorkHourSegment: (Int, String, String) -> Unit = { _, _, _ -> },
+    onRemoveWorkHourSegment: (Int) -> Unit = {},
+    onResetWorkHours: () -> Unit = {},
+    onUpdateIntervalMinutes: (Int, Int) -> Unit = { _, _ -> },
 ) {
     val palette = LocalNordPalette.current
     val haptics = rememberDayNewHaptics()
@@ -1687,6 +1735,111 @@ private fun SettingsPage(
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            WorkHoursSettingsCard(
+                enabled = uiState.workHoursEnabled,
+                segments = uiState.workHoursSegments,
+                errorText = uiState.workHoursError,
+                onToggleEnabled = onSetWorkHoursEnabled,
+                onAdd = onAddWorkHourSegment,
+                onUpdate = onUpdateWorkHourSegment,
+                onRemove = onRemoveWorkHourSegment,
+                onReset = onResetWorkHours,
+            )
+        }
+
+        item {
+            var workText by remember(uiState.focusIntervalWorkMinutes) { mutableStateOf(uiState.focusIntervalWorkMinutes.toString()) }
+            var breakText by remember(uiState.focusIntervalBreakMinutes) { mutableStateOf(uiState.focusIntervalBreakMinutes.toString()) }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = palette.surface2,
+                shadowElevation = 0.dp,
+                border = BorderStroke(1.dp, palette.borderSubtle),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "专注自动间歇节奏",
+                        color = palette.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "课程表模式每轮专注与休息时长（1–240 分钟），可跨端导出备份",
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = workText,
+                            onValueChange = { workText = it.filter(Char::isDigit).take(3) },
+                            label = { Text("专注(分)", fontSize = 11.5.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = breakText,
+                            onValueChange = { breakText = it.filter(Char::isDigit).take(3) },
+                            label = { Text("休息(分)", fontSize = 11.5.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                val w = (workText.toIntOrNull() ?: uiState.focusIntervalWorkMinutes).coerceIn(1, 240)
+                                val b = (breakText.toIntOrNull() ?: uiState.focusIntervalBreakMinutes).coerceIn(1, 240)
+                                workText = w.toString()
+                                breakText = b.toString()
+                                onUpdateIntervalMinutes(w, b)
+                                onShowToast("已保存间歇节奏：$w / $b 分钟")
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent,
+                            ),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("保存", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(45 to 15, 25 to 5, 50 to 10).forEach { (w, b) ->
+                            val selected = uiState.focusIntervalWorkMinutes == w && uiState.focusIntervalBreakMinutes == b
+                            OutlinedButton(
+                                onClick = {
+                                    workText = w.toString()
+                                    breakText = b.toString()
+                                    onUpdateIntervalMinutes(w, b)
+                                    onShowToast("已切换为 $w/$b 分钟")
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (selected) palette.accent else palette.borderSubtle),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    "$w/$b",
+                                    color = if (selected) palette.accent else palette.textSecondary,
+                                    style = TextStyle(fontFeatureSettings = "tnum", fontSize = 12.sp),
+                                )
                             }
                         }
                     }
@@ -1995,6 +2148,10 @@ private fun SettingsPage(
                         "后台省电豁免",
                         if (uiState.batteryOptimizationIgnored) "已豁免（无限制）" else "未豁免（息屏可能延迟）",
                     )
+                    StatusRow(
+                        "未来 8 天已预约提醒",
+                        "${uiState.scheduledReminderCount} 条",
+                    )
                     Text(
                         text = "提醒通知支持「完成」与「延后 10 分钟」快捷按钮；建议在系统省电设置中设为「无限制」。",
                         color = palette.textSecondary,
@@ -2039,8 +2196,15 @@ private fun SettingsPage(
                             if (!uiState.batteryOptimizationIgnored) {
                                 OutlinedButton(
                                     onClick = {
-                                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                        runCatching { context.startActivity(intent) }
+                                        val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                            data = Uri.parse("package:${context.packageName}")
+                                        }
+                                        val opened = runCatching { context.startActivity(directIntent) }.isSuccess
+                                        if (!opened) {
+                                            runCatching {
+                                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                            }
+                                        }
                                         onRefreshPermissions()
                                     },
                                     shape = RoundedCornerShape(8.dp),
@@ -2373,4 +2537,196 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+@Composable
+private fun WorkHoursSettingsCard(
+    enabled: Boolean,
+    segments: List<com.daynew.sync.WorkHourSegmentDto>,
+    errorText: String?,
+    onToggleEnabled: (Boolean) -> Unit,
+    onAdd: () -> Unit,
+    onUpdate: (Int, String, String) -> Unit,
+    onRemove: (Int) -> Unit,
+    onReset: () -> Unit,
+) {
+    val palette = LocalNordPalette.current
+    var editingSlot by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = palette.surface2,
+        shadowElevation = 0.dp,
+        border = BorderStroke(1.dp, palette.borderSubtle),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "时间轴工作时段",
+                        color = palette.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "在时间轴背景略突出显示工作/学习时段，支持导出与跨端同步",
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = {
+                        editingSlot = null
+                        onToggleEnabled(it)
+                    },
+                )
+            }
+
+            if (enabled) {
+                segments.forEachIndexed { idx, seg ->
+                    val startActive = editingSlot == (idx to true)
+                    val endActive = editingSlot == (idx to false)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            com.daynew.app.ui.components.TimeTriggerCard(
+                                label = "开始",
+                                valueText = seg.start,
+                                hasValue = true,
+                                active = startActive,
+                                onClick = { editingSlot = if (startActive) null else (idx to true) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(text = "–", color = palette.textSecondary, fontSize = 14.sp)
+                            com.daynew.app.ui.components.TimeTriggerCard(
+                                label = "结束",
+                                valueText = seg.end,
+                                hasValue = true,
+                                active = endActive,
+                                onClick = { editingSlot = if (endActive) null else (idx to false) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = palette.surface3,
+                                border = BorderStroke(1.dp, palette.borderSubtle),
+                                shadowElevation = 0.dp,
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clickable {
+                                        editingSlot = null
+                                        onRemove(idx)
+                                    },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(text = "删", color = palette.textSecondary, fontSize = 12.sp)
+                                }
+                            }
+                        }
+
+                        if (startActive || endActive) {
+                            val raw = if (startActive) seg.start else seg.end
+                            val fallback = if (startActive) (9 to 0) else (18 to 0)
+                            val (initH, initM) = com.daynew.app.ui.components.parseHourMinute(raw, allow2400 = endActive) ?: fallback
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = palette.surface3,
+                                border = BorderStroke(1.dp, palette.borderSubtle),
+                                shadowElevation = 0.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = if (startActive) "调整开始时间" else "调整结束时间（可选 24:00）",
+                                            color = palette.textPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = "完成",
+                                            color = palette.accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .clickable { editingSlot = null }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                    key(idx, startActive) {
+                                        com.daynew.app.ui.components.TimeWheelPicker(
+                                            initialHour = initH,
+                                            initialMinute = initM,
+                                            allow2400 = endActive,
+                                            onTimeChanged = { h, m ->
+                                                val formatted = com.daynew.app.ui.components.formatHourMinute(h, m, allow2400 = endActive)
+                                                if (startActive) onUpdate(idx, formatted, seg.end)
+                                                else onUpdate(idx, seg.start, formatted)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                errorText?.let { err ->
+                    Text(text = err, color = palette.danger, fontSize = 11.5.sp)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = palette.surface3,
+                        border = BorderStroke(1.dp, palette.borderSubtle),
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clickable(onClick = onAdd),
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                            Text(text = "＋ 添加时段", color = palette.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = palette.surface3,
+                        border = BorderStroke(1.dp, palette.borderSubtle),
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clickable {
+                                editingSlot = null
+                                onReset()
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                            Text(text = "恢复默认", color = palette.textSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

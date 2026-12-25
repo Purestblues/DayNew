@@ -70,9 +70,12 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(FocusAlarm.EXTRA_OPEN_FOCUS, false)) {
             viewModel.selectPage(AppPage.FOCUS)
             val endFree = intent.getBooleanExtra(FocusAlarm.EXTRA_END_FREE_FOCUS, false)
+            val endInterval = intent.getBooleanExtra(FocusAlarm.EXTRA_END_INTERVAL_FOCUS, false)
             intent.removeExtra(FocusAlarm.EXTRA_OPEN_FOCUS)
             intent.removeExtra(FocusAlarm.EXTRA_END_FREE_FOCUS)
-            if (endFree) viewModel.endActiveFreeFocusFromNotification()
+            intent.removeExtra(FocusAlarm.EXTRA_END_INTERVAL_FOCUS)
+            if (endInterval) viewModel.endActiveIntervalFocusFromNotification()
+            else if (endFree) viewModel.endActiveFreeFocusFromNotification()
             return // Focus notifications never route to the schedule editor.
         }
         val laneName = intent.getStringExtra(EXTRA_OPEN_LANE)
@@ -84,10 +87,27 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(EXTRA_OPEN_LANE)
         }
 
+        val openPageName = intent.getStringExtra(EXTRA_OPEN_PAGE)
+        if (!openPageName.isNullOrBlank()) {
+            when (openPageName.lowercase()) {
+                "deadlines" -> viewModel.selectPage(AppPage.DEADLINES)
+                "timeline" -> viewModel.selectPage(AppPage.TIMELINE)
+                "goals" -> viewModel.selectPage(AppPage.GOALS)
+                "overview" -> viewModel.selectPage(AppPage.OVERVIEW)
+            }
+            intent.removeExtra(EXTRA_OPEN_PAGE)
+        }
+
+        val goalId = intent.getStringExtra(EXTRA_GOAL_ID)
+        if (!goalId.isNullOrBlank()) {
+            viewModel.selectPage(AppPage.GOALS)
+            viewModel.openEditGoalSheet(goalId)
+            intent.removeExtra(EXTRA_GOAL_ID)
+        }
+
         val scheduleId = intent.getStringExtra(ReminderNotificationHelper.EXTRA_SCHEDULE_ID)
         if (!scheduleId.isNullOrBlank()) {
-            viewModel.selectTab(BottomTab.OVERVIEW)
-            viewModel.openEditSheet(scheduleId)
+            viewModel.openScheduleFromNotification(scheduleId)
             intent.removeExtra(ReminderNotificationHelper.EXTRA_SCHEDULE_ID)
         }
 
@@ -101,5 +121,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_LANE = "extra_open_lane"
         const val EXTRA_OPEN_CREATE = "extra_open_create"
+        const val EXTRA_OPEN_PAGE = "extra_open_page"
+        const val EXTRA_GOAL_ID = "extra_goal_id"
     }
 }

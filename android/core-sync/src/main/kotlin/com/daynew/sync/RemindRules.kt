@@ -1,5 +1,7 @@
 package com.daynew.sync
 
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.Locale
 
@@ -10,10 +12,21 @@ data class RemindTrigger(
     val isEnd: Boolean,
 )
 
+data class ScheduledRemindTrigger(
+    val node: String,
+    val triggerAt: LocalDateTime,
+    val toastTitle: String,
+    val isEnd: Boolean,
+)
+
 /**
- * 相对提醒规则层（pre15 / pre5 / start / end），与 Windows 端 Core/RemindRules.cs 1:1 对齐。
+ * 相对提醒规则层（pre7d / pre3d / pre1d / pre15 / pre5 / start / end），与 Windows 端 Core/RemindRules.cs 1:1 对齐。
+ * 预留扩展位：「多次提醒」（如 repeatEveryMinutes / repeatCount）后续可作为独立配置项叠加，本期不启用。
  */
 object RemindRules {
+    const val PRE7D = "pre7d"
+    const val PRE3D = "pre3d"
+    const val PRE1D = "pre1d"
     const val PRE15 = "pre15"
     const val PRE5 = "pre5"
     const val START = "start"
@@ -21,7 +34,10 @@ object RemindRules {
     const val NONE = "none"
     const val DEFAULT = "pre5,start"
 
-    private val orderedNodes = listOf(PRE15, PRE5, START, END)
+    val defaultDateOnlyAnchorTime: LocalTime = LocalTime.of(9, 0)
+
+    private val orderedNodes = listOf(PRE7D, PRE3D, PRE1D, PRE15, PRE5, START, END)
+    private val dateOnlyNodes = setOf(PRE7D, PRE3D, PRE1D, END)
 
     fun normalize(raw: String?, legacyFallback: String = DEFAULT): String {
         if (raw.isNullOrBlank()) return ""
@@ -71,18 +87,26 @@ object RemindRules {
         return joinOrdered(active)
     }
 
-    fun formatLabel(remind: String?, isDeadlineOnly: Boolean = false): String {
+    fun formatLabel(
+        remind: String?,
+        isDeadlineOnly: Boolean = false,
+        isDateOnly: Boolean = false,
+    ): String {
         val normalized = normalize(remind)
         if (normalized.isEmpty()) return "不提醒"
 
         val parts = mutableListOf<String>()
         for (node in normalized.split(',')) {
+            if (isDateOnly && node !in dateOnlyNodes) continue
             if (isDeadlineOnly && node == START) continue
             parts += when (node) {
+                PRE7D -> "提前1周"
+                PRE3D -> "提前3天"
+                PRE1D -> "提前1天"
                 PRE15 -> "提前15分"
                 PRE5 -> "提前5分"
                 START -> "开始时"
-                END -> if (isDeadlineOnly) "截止时" else "结束时"
+                END -> if (isDateOnly) "截止日09:00" else if (isDeadlineOnly) "截止时" else "结束时"
                 else -> node
             }
         }
@@ -136,6 +160,70 @@ object RemindRules {
                 END -> result += RemindTrigger(END, dueTime, "已到截止时间 · $taskTitle", true)
             }
         }
+        return result
+    }
+
+    /**
+     * 按精确本地日期时间计算全部提醒触发点（支持长提前量、跨零点 pre15/pre5 与无时刻 DDL 默认 09:00）。
+     */
+    fun getScheduledTriggers(
+        remind: String?,
+        dueDate: LocalDate?,
+        startTime: LocalTime?,
+        endTime: LocalTime?,
+        dueTime: LocalTime?,
+        taskTitle: String,
+    ): List<ScheduledRemindTrigger> {
+        if (dueDate == null) return emptyList()
+        val normalized = normalize(remind)
+        if (normalized.isEmpty()) return emptyList()
+
+        val hasRange = startTime != null && endTime != null
+        val hasDueClock = !hasRange && dueTime != null
+        val result = ArrayList<ScheduledRemindTrigger>(7)
+
+        when {
+            hasRange -> {
+                val startAt = LocalDateTime.of(dueDate, startTime)
+                val endAt = LocalDateTime.of(dueDate, endTime)
+                for (node in normalized.split(',')) {
+                    when (node) {
+                        PRE7D -> result += ScheduledRemindTrigger(PRE7D, startAt.minusDays(7), "7 天后开始 · $taskTitle", false)
+                        PRE3D -> result += ScheduledRemindTrigger(PRE3D, startAt.minusDays(3), "3 天后开始 · $taskTitle", false)
+                        PRE1D -> result += ScheduledRemindTrigger(PRE1D, startAt.minusDays(1), "1 天后开始 · $taskTitle", false)
+                        PRE15 -> result += ScheduledRemindTrigger(PRE15, startAt.minusMinutes(15), "15 分钟后开始 · $taskTitle", false)
+                        PRE5 -> result += ScheduledRemindTrigger(PRE5, startAt.minusMinutes(5), "5 分钟后开始 · $taskTitle", false)
+                        START -> result += ScheduledRemindTrigger(START, startAt, "现在开始 · $taskTitle", false)
+                        END -> result += ScheduledRemindTrigger(END, endAt, "日程已结束 · $taskTitle", true)
+                    }
+                }
+            }
+            hasDueClock -> {
+                val dueAt = LocalDateTime.of(dueDate, dueTime)
+                for (node in normalized.split(',')) {
+                    when (node) {
+                        PRE7D -> result += ScheduledRemindTrigger(PRE7D, dueAt.minusDays(7), "7 天后截止 · $taskTitle", false)
+                        PRE3D -> result += ScheduledRemindTrigger(PRE3D, dueAt.minusDays(3), "3 天后截止 · $taskTitle", false)
+                        PRE1D -> result += ScheduledRemindTrigger(PRE1D, dueAt.minusDays(1), "1 天后截止 · $taskTitle", false)
+                        PRE15 -> result += ScheduledRemindTrigger(PRE15, dueAt.minusMinutes(15), "15 分钟后截止 · $taskTitle", false)
+                        PRE5 -> result += ScheduledRemindTrigger(PRE5, dueAt.minusMinutes(5), "5 分钟后截止 · $taskTitle", false)
+                        END -> result += ScheduledRemindTrigger(END, dueAt, "已到截止时间 · $taskTitle", true)
+                    }
+                }
+            }
+            else -> {
+                val anchor = LocalDateTime.of(dueDate, defaultDateOnlyAnchorTime)
+                for (node in normalized.split(',')) {
+                    when (node) {
+                        PRE7D -> result += ScheduledRemindTrigger(PRE7D, anchor.minusDays(7), "7 天后截止 · $taskTitle", false)
+                        PRE3D -> result += ScheduledRemindTrigger(PRE3D, anchor.minusDays(3), "3 天后截止 · $taskTitle", false)
+                        PRE1D -> result += ScheduledRemindTrigger(PRE1D, anchor.minusDays(1), "1 天后截止 · $taskTitle", false)
+                        END -> result += ScheduledRemindTrigger(END, anchor, "今日截止 · $taskTitle", true)
+                    }
+                }
+            }
+        }
+
         return result
     }
 

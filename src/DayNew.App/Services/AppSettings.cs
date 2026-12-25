@@ -45,8 +45,20 @@ public sealed class AppSettings
     /// <summary>专注计时开始与倒计时结束时播放轻提示音。</summary>
     public bool FocusSoundEnabled { get; set; } = true;
 
+    /// <summary>自动间歇模式（课程表模式）每轮专注分钟数（1–240，默认 45）。</summary>
+    public int FocusIntervalWorkMinutes { get; set; } = 45;
+
+    /// <summary>自动间歇模式（课程表模式）每轮休息分钟数（1–240，默认 15）。</summary>
+    public int FocusIntervalBreakMinutes { get; set; } = 15;
+
     /// <summary>新建日程/快捷卡片时的默认提醒节点组合；空字符串 = 默认不提醒。</summary>
     public string DefaultRemind { get; set; } = RemindRules.Default;
+
+    /// <summary>是否在时间轴略突出显示工作时间段。</summary>
+    public bool WorkHoursEnabled { get; set; } = true;
+
+    /// <summary>工作时间段列表（null = 缺省回落默认三段，空列表 = 用户主动清空）。</summary>
+    public List<WorkHourSegment>? WorkHoursSegments { get; set; } = WorkHoursRules.CreateDefaultSegments();
 
     /// <summary>yyyy-MM-dd；记录「今日待办摘要」已推送的日期，当日不再重复检测。</summary>
     public string LastDigestDate { get; set; } = "";
@@ -139,6 +151,12 @@ public sealed class AppSettings
 
     public void ResetAllShortcuts() => Shortcuts.Clear();
 
+    public void ResetWorkHoursToDefault()
+    {
+        WorkHoursEnabled = true;
+        WorkHoursSegments = WorkHoursRules.CreateDefaultSegments();
+    }
+
     public string GetWebDavPassword() => UnprotectString(WebDavPasswordProtected);
 
     public void SetWebDavPassword(string? plain) => WebDavPasswordProtected = ProtectString(plain);
@@ -209,6 +227,13 @@ public sealed class AppSettings
                 loaded.DefaultRemind = loaded.DefaultRemind is null
                     ? RemindRules.Default
                     : RemindRules.Normalize(loaded.DefaultRemind);
+
+                loaded.WorkHoursSegments = loaded.WorkHoursSegments is null
+                    ? WorkHoursRules.CreateDefaultSegments()
+                    : WorkHoursRules.NormalizeSegments(loaded.WorkHoursSegments);
+
+                loaded.FocusIntervalWorkMinutes = Math.Clamp(loaded.FocusIntervalWorkMinutes <= 0 ? 45 : loaded.FocusIntervalWorkMinutes, 1, 240);
+                loaded.FocusIntervalBreakMinutes = Math.Clamp(loaded.FocusIntervalBreakMinutes <= 0 ? 15 : loaded.FocusIntervalBreakMinutes, 1, 240);
 
                 loaded.ThemeMode = ThemeService.FormatMode(ThemeService.ParseMode(loaded.ThemeMode));
 
