@@ -1,6 +1,7 @@
 package com.daynew.app.data
 
 import android.content.Context
+import com.daynew.app.ui.theme.AppThemePack
 import com.daynew.sync.WorkHourSegmentDto
 import com.daynew.sync.WorkHoursRules
 import kotlinx.serialization.encodeToString
@@ -26,6 +27,20 @@ class UiPreferencesStore(context: Context) {
             null -> MODE_SYSTEM
         }
         prefs.edit().putString(KEY_THEME_MODE, value).apply()
+    }
+
+    fun getThemePackId(): String =
+        prefs.getString(KEY_THEME_PACK, AppThemePack.DEFAULT.id) ?: AppThemePack.DEFAULT.id
+
+    fun setThemePackId(packId: String) {
+        prefs.edit().putString(KEY_THEME_PACK, AppThemePack.fromId(packId).id).apply()
+    }
+
+    fun getLastDualThemePackId(): String =
+        prefs.getString(KEY_LAST_DUAL_THEME_PACK, AppThemePack.DEFAULT.id) ?: AppThemePack.DEFAULT.id
+
+    fun setLastDualThemePackId(packId: String) {
+        prefs.edit().putString(KEY_LAST_DUAL_THEME_PACK, AppThemePack.normalizeDual(packId).id).apply()
     }
 
     fun isAutoCheckUpdateEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_CHECK_UPDATE, true)
@@ -84,6 +99,8 @@ class UiPreferencesStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "daynew_ui_prefs"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_THEME_PACK = "theme_pack"
+        private const val KEY_LAST_DUAL_THEME_PACK = "last_dual_theme_pack"
         private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
         private const val KEY_UPDATE_MIRROR_PREFIX = "update_mirror_prefix"
         private const val KEY_WORK_HOURS_ENABLED = "work_hours_enabled"

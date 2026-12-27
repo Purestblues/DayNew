@@ -31,6 +31,7 @@ import com.daynew.app.R
 import com.daynew.app.data.LaneKind
 import com.daynew.app.data.LaneRules
 import com.daynew.app.share.ShareToDayNewActivity
+import com.daynew.app.ui.theme.AppThemePack
 import com.daynew.sync.isEnded
 import java.time.LocalDateTime
 
@@ -46,6 +47,10 @@ class QuickCaptureGlanceWidget : GlanceAppWidget() {
             }
         }
 
+        val pack = AppThemePack.fromId(app?.uiPreferences?.getThemePackId())
+        val darkOverride = app?.uiPreferences?.getDarkThemeOverride()
+        val colors = NordWidgetColors.forTheme(pack, darkOverride)
+
         val quickCreateIntent = Intent(context, ShareToDayNewActivity::class.java).apply {
             action = ShareToDayNewActivity.ACTION_QUICK_CAPTURE
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -56,7 +61,7 @@ class QuickCaptureGlanceWidget : GlanceAppWidget() {
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .appWidgetBackground()
-                    .background(NordWidgetColors.surface2)
+                    .background(colors.surface2)
                     .cornerRadius(R.dimen.widget_corner_radius)
                     .clickable(actionStartActivity(quickCreateIntent))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -65,14 +70,14 @@ class QuickCaptureGlanceWidget : GlanceAppWidget() {
                 Box(
                     modifier = GlanceModifier
                         .size(32.dp)
-                        .background(NordWidgetColors.accent)
+                        .background(colors.accent)
                         .cornerRadius(11.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = "+",
                         style = TextStyle(
-                            color = NordWidgetColors.onAccent,
+                            color = colors.onAccent,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                         ),
@@ -84,16 +89,16 @@ class QuickCaptureGlanceWidget : GlanceAppWidget() {
                         text = "快速新建日程",
                         maxLines = 1,
                         style = TextStyle(
-                            color = NordWidgetColors.textPrimary,
+                            color = colors.textPrimary,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                         ),
                     )
                     Text(
                         text = if (pendingToday > 0) "今日待办 $pendingToday 项" else "今日已清空",
                         maxLines = 1,
                         style = TextStyle(
-                            color = NordWidgetColors.textSecondary,
+                            color = colors.textSecondary,
                             fontSize = 11.sp,
                         ),
                     )

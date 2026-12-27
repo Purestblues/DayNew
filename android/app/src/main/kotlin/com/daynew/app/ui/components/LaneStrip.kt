@@ -79,7 +79,7 @@ fun LaneStrip(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             color = palette.surface3,
             shadowElevation = 0.dp,
             border = BorderStroke(
@@ -106,9 +106,9 @@ fun LaneStrip(
                                 val raw = pagerPositionProvider!!.invoke()
                                 translationX = raw.coerceIn(0f, (slotCount - 1).toFloat()) * stepPx
                             }
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(palette.surface2)
-                            .border(1.dp, palette.borderStrong, RoundedCornerShape(12.dp)),
+                            .border(1.dp, palette.borderStrong, RoundedCornerShape(10.dp)),
                     )
                 }
 
@@ -156,14 +156,14 @@ fun LaneStrip(
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 44.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .then(
                                     if (useLivePill) {
                                         Modifier
                                     } else {
                                         Modifier
                                             .background(bgColor)
-                                            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                                            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
                                     }
                                 )
                                 .onGloballyPositioned { coords ->
@@ -190,11 +190,11 @@ fun LaneStrip(
                                         color = when {
                                             isHoveredTarget -> palette.accent
                                             isOverdueActive -> palette.danger
-                                            else -> palette.textSecondary
+                                            else -> palette.textTertiary
                                         },
                                         style = TextStyle(
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Medium,
                                             fontFeatureSettings = "tnum",
                                         ),
                                         maxLines = 1,

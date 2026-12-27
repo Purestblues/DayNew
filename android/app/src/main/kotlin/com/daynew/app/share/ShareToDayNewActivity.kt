@@ -19,6 +19,7 @@ import com.daynew.app.data.LaneKind
 import com.daynew.app.data.LaneRules
 import com.daynew.app.data.ScheduleDraft
 import com.daynew.app.ui.components.ScheduleEditorSheet
+import com.daynew.app.ui.theme.AppThemePack
 import com.daynew.app.ui.theme.NordFrostTheme
 import com.daynew.sync.RemindRules
 import java.time.LocalDate
@@ -37,9 +38,10 @@ class ShareToDayNewActivity : ComponentActivity() {
         val sharedText = intent?.getStringExtra(Intent.EXTRA_TEXT)
         val parsed = ShareTextParser.parse(subject, sharedText)
         val themeOverride = app.uiPreferences.getDarkThemeOverride()
+        val themePack = AppThemePack.fromId(app.uiPreferences.getThemePackId())
 
         setContent {
-            val isDark = themeOverride ?: isSystemInDarkTheme()
+            val isDark = themePack.resolveEffectiveDark(themeOverride, isSystemInDarkTheme())
             val view = LocalView.current
             if (!view.isInEditMode) {
                 SideEffect {
@@ -70,7 +72,7 @@ class ShareToDayNewActivity : ComponentActivity() {
                 )
             }
 
-            NordFrostTheme(darkTheme = isDark) {
+            NordFrostTheme(themePack = themePack, darkTheme = isDark) {
                 ScheduleEditorSheet(
                     draft = draft,
                     goals = activeGoals,

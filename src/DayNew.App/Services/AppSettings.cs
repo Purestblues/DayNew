@@ -28,6 +28,12 @@ public sealed class AppSettings
     /// <summary>外观主题模式：system（跟随系统，默认）/ light / dark。</summary>
     public string ThemeMode { get; set; } = "system";
 
+    /// <summary>当前主题包 ID（默认 nord-frost）。</summary>
+    public string ThemePack { get; set; } = ThemeCatalog.DefaultId;
+
+    /// <summary>最近使用的双态主题包 ID（在单态主题下点击顶栏明暗按钮时回退至此）。</summary>
+    public string LastDualThemePack { get; set; } = ThemeCatalog.DefaultId;
+
     public bool NotifyEnabled { get; set; } = true;
 
     public bool AutoCheckUpdateEnabled { get; set; } = true;
@@ -236,6 +242,11 @@ public sealed class AppSettings
                 loaded.FocusIntervalBreakMinutes = Math.Clamp(loaded.FocusIntervalBreakMinutes <= 0 ? 15 : loaded.FocusIntervalBreakMinutes, 1, 240);
 
                 loaded.ThemeMode = ThemeService.FormatMode(ThemeService.ParseMode(loaded.ThemeMode));
+                loaded.ThemePack = ThemeCatalog.NormalizeId(loaded.ThemePack);
+                var loadedPack = ThemeCatalog.FindById(loaded.ThemePack);
+                loaded.LastDualThemePack = loadedPack.IsDual
+                    ? loadedPack.Id
+                    : ThemeCatalog.NormalizeDualId(loaded.LastDualThemePack);
 
                 loaded.UpdateMirrorPrefix ??= "";
 

@@ -600,30 +600,70 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public bool IsThemeSystem => ThemeService.Mode == ThemeModeKind.System;
+    private readonly List<ThemePackItemVM> _dualThemePacks =
+        ThemeCatalog.All.Where(p => p.IsDual).Select(p => new ThemePackItemVM(p)).ToList();
 
-    public bool IsThemeLight => ThemeService.Mode == ThemeModeKind.Light;
+    private readonly List<ThemePackItemVM> _singleThemePacks =
+        ThemeCatalog.All.Where(p => !p.IsDual).Select(p => new ThemePackItemVM(p)).ToList();
 
-    public bool IsThemeDark => ThemeService.Mode == ThemeModeKind.Dark;
+    public IReadOnlyList<ThemePackItemVM> DualThemePacks => _dualThemePacks;
+
+    public IReadOnlyList<ThemePackItemVM> SingleThemePacks => _singleThemePacks;
+
+    public bool CanChangeLightDark => ThemeService.CanChangeLightDark;
+
+    public string ThemeModeHintText => ThemeService.CurrentPack.ModeSupport switch
+    {
+        ThemeModeSupport.LightOnly => "当前主题固定浅色；点击顶栏明暗图标将自动切回双态主题",
+        ThemeModeSupport.DarkOnly => "当前主题固定深色；点击顶栏明暗图标将自动切回双态主题",
+        _ => "跟随 Windows 深浅色实时同步，或手动固定外观"
+    };
+
+    public bool IsThemeSystem => CanChangeLightDark && ThemeService.Mode == ThemeModeKind.System;
+
+    public bool IsThemeLight => CanChangeLightDark && ThemeService.Mode == ThemeModeKind.Light;
+
+    public bool IsThemeDark => CanChangeLightDark && ThemeService.Mode == ThemeModeKind.Dark;
+
+    public void SetThemePack(string packId)
+    {
+        ThemeService.ApplyPack(packId, Settings, save: true);
+        NotifyThemeModeChanged();
+    }
 
     public void SetThemeMode(ThemeModeKind mode)
     {
+        if (!CanChangeLightDark) return;
         ThemeService.ApplyMode(mode, Settings, save: true);
         NotifyThemeModeChanged();
     }
 
     public void ToggleThemeManual()
     {
-        ThemeService.ToggleManual(Settings);
+        var switchedPack = ThemeService.ToggleManualWithNotice(Settings, save: true);
         NotifyThemeModeChanged();
+        if (switchedPack)
+            Notify($"已切回「{ThemeService.CurrentPack.DisplayName}」{(ThemeService.IsDark ? "深色" : "浅色")}");
     }
 
     internal void NotifyThemeModeChanged()
     {
+        SyncThemePackSelection();
         OnPropertyChanged(nameof(IsThemeSystem));
         OnPropertyChanged(nameof(IsThemeLight));
         OnPropertyChanged(nameof(IsThemeDark));
+        OnPropertyChanged(nameof(CanChangeLightDark));
+        OnPropertyChanged(nameof(ThemeModeHintText));
         RefreshTimelineBrushes();
+    }
+
+    private void SyncThemePackSelection()
+    {
+        var currentId = ThemeService.CurrentPack.Id;
+        foreach (var item in _dualThemePacks)
+            item.IsSelected = string.Equals(item.Id, currentId, StringComparison.OrdinalIgnoreCase);
+        foreach (var item in _singleThemePacks)
+            item.IsSelected = string.Equals(item.Id, currentId, StringComparison.OrdinalIgnoreCase);
     }
 
     public bool NotifyEnabled
@@ -2367,7 +2407,7 @@ public sealed class MainViewModel : ObservableObject
 
             if (result.AppliedPreferences)
             {
-                ThemeService.ApplyMode(ThemeService.ParseMode(Settings.ThemeMode), Settings, save: false);
+                ThemeService.ApplyTheme(Settings.ThemePack, ThemeService.ParseMode(Settings.ThemeMode), Settings, save: false);
                 NotifyThemeModeChanged();
                 OnPropertyChanged(nameof(NotifyEnabled));
                 OnPropertyChanged(nameof(DailyDigestEnabled));
@@ -2519,6 +2559,7 @@ public sealed class MainViewModel : ObservableObject
             IntervalSummary.Open(summary, _store.Tags.ToList(), _store.Goals.ToList());
         };
         RebuildShortcutItems();
+        SyncThemePackSelection();
         if (deferUiBuild)
         {
             _uiDirty = true;

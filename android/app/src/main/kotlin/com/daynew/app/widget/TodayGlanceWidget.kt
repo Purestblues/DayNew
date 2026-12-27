@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -24,6 +23,7 @@ import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
+import androidx.glance.unit.ColorProvider as GlanceColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -46,8 +46,8 @@ import com.daynew.app.alarm.ReminderNotificationHelper
 import com.daynew.app.data.LaneKind
 import com.daynew.app.data.LaneRules
 import com.daynew.app.share.ShareToDayNewActivity
-import com.daynew.app.ui.theme.DarkNordPalette
-import com.daynew.app.ui.theme.LightNordPalette
+import com.daynew.app.ui.theme.AppThemePack
+import com.daynew.app.ui.theme.ThemeModeSupport
 import com.daynew.sync.DeadlineRules
 import com.daynew.sync.ScheduleDto
 import com.daynew.sync.StoreDto
@@ -56,17 +56,44 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
+internal data class NordWidgetColorSet(
+    val surface0: GlanceColorProvider,
+    val surface2: GlanceColorProvider,
+    val surface3: GlanceColorProvider,
+    val borderSubtle: GlanceColorProvider,
+    val accent: GlanceColorProvider,
+    val onAccent: GlanceColorProvider,
+    val textPrimary: GlanceColorProvider,
+    val textSecondary: GlanceColorProvider,
+    val danger: GlanceColorProvider,
+    val dangerBg: GlanceColorProvider,
+)
+
 internal object NordWidgetColors {
-    val surface0 = ColorProvider(LightNordPalette.surface0, DarkNordPalette.surface0)
-    val surface2 = ColorProvider(LightNordPalette.surface2, DarkNordPalette.surface2)
-    val surface3 = ColorProvider(LightNordPalette.surface3, DarkNordPalette.surface3)
-    val borderSubtle = ColorProvider(LightNordPalette.borderSubtle, DarkNordPalette.borderSubtle)
-    val accent = ColorProvider(LightNordPalette.accent, DarkNordPalette.accent)
-    val onAccent = ColorProvider(LightNordPalette.onAccent, DarkNordPalette.onAccent)
-    val textPrimary = ColorProvider(LightNordPalette.textPrimary, DarkNordPalette.textPrimary)
-    val textSecondary = ColorProvider(LightNordPalette.textSecondary, DarkNordPalette.textSecondary)
-    val danger = ColorProvider(LightNordPalette.danger, DarkNordPalette.danger)
-    val dangerBg = ColorProvider(Color(0x1EBF616A), Color(0x2ED6747D))
+    fun forTheme(pack: AppThemePack, darkOverride: Boolean?): NordWidgetColorSet {
+        val lightPal = when {
+            !pack.isDual -> pack.paletteFor(pack.modeSupport == ThemeModeSupport.DARK_ONLY)
+            darkOverride != null -> pack.paletteFor(darkOverride)
+            else -> pack.paletteFor(false)
+        }
+        val darkPal = when {
+            !pack.isDual -> pack.paletteFor(pack.modeSupport == ThemeModeSupport.DARK_ONLY)
+            darkOverride != null -> pack.paletteFor(darkOverride)
+            else -> pack.paletteFor(true)
+        }
+        return NordWidgetColorSet(
+            surface0 = ColorProvider(lightPal.surface0, darkPal.surface0),
+            surface2 = ColorProvider(lightPal.surface2, darkPal.surface2),
+            surface3 = ColorProvider(lightPal.surface3, darkPal.surface3),
+            borderSubtle = ColorProvider(lightPal.borderSubtle, darkPal.borderSubtle),
+            accent = ColorProvider(lightPal.accent, darkPal.accent),
+            onAccent = ColorProvider(lightPal.onAccent, darkPal.onAccent),
+            textPrimary = ColorProvider(lightPal.textPrimary, darkPal.textPrimary),
+            textSecondary = ColorProvider(lightPal.textSecondary, darkPal.textSecondary),
+            danger = ColorProvider(lightPal.danger, darkPal.danger),
+            dangerBg = ColorProvider(lightPal.dangerTint, darkPal.dangerTint),
+        )
+    }
 }
 
 internal data class WidgetTaskItem(
@@ -235,9 +262,12 @@ class TodayGlanceWidget : GlanceAppWidget() {
         val app = context.applicationContext as? DayNewApplication
         val now = LocalDateTime.now()
         val projection = TodayWidgetProjector.project(app?.repository?.currentStore(), now)
+        val pack = AppThemePack.fromId(app?.uiPreferences?.getThemePackId())
+        val darkOverride = app?.uiPreferences?.getDarkThemeOverride()
+        val colors = NordWidgetColors.forTheme(pack, darkOverride)
 
         provideContent {
-            TodayWidgetContent(context = context, data = projection)
+            TodayWidgetContent(context = context, data = projection, colors = colors)
         }
     }
 }
@@ -246,6 +276,7 @@ class TodayGlanceWidget : GlanceAppWidget() {
 private fun TodayWidgetContent(
     context: Context,
     data: TodayWidgetProjection,
+    colors: NordWidgetColorSet,
 ) {
     val openTodayIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -271,7 +302,7 @@ private fun TodayWidgetContent(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .appWidgetBackground()
-                .background(NordWidgetColors.surface0)
+                .background(colors.surface0)
                 .cornerRadius(R.dimen.widget_corner_radius)
                 .padding(10.dp),
         ) {
@@ -281,6 +312,7 @@ private fun TodayWidgetContent(
                 overdueCount = data.overdueCount,
                 headerIntent = openTodayIntent,
                 quickCreateIntent = quickCreateIntent,
+                colors = colors,
             )
             Spacer(modifier = GlanceModifier.height(6.dp))
             TodayTaskListPane(
@@ -290,6 +322,7 @@ private fun TodayWidgetContent(
                 openIntent = openTodayIntent,
                 compact = true,
                 idSalt = 0x1000_0000L,
+                colors = colors,
             )
         }
         return
@@ -300,7 +333,7 @@ private fun TodayWidgetContent(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .background(NordWidgetColors.surface0)
+            .background(colors.surface0)
             .cornerRadius(R.dimen.widget_corner_radius)
             .padding(10.dp),
     ) {
@@ -316,6 +349,7 @@ private fun TodayWidgetContent(
                 overdueCount = data.overdueCount,
                 headerIntent = openTodayIntent,
                 quickCreateIntent = null,
+                colors = colors,
             )
             Spacer(modifier = GlanceModifier.height(6.dp))
             TodayTaskListPane(
@@ -325,6 +359,7 @@ private fun TodayWidgetContent(
                 openIntent = openTodayIntent,
                 compact = true,
                 idSalt = 0x1000_0000L,
+                colors = colors,
             )
         }
 
@@ -332,7 +367,7 @@ private fun TodayWidgetContent(
             modifier = GlanceModifier
                 .width(1.dp)
                 .fillMaxHeight()
-                .background(NordWidgetColors.borderSubtle),
+                .background(colors.borderSubtle),
         ) {}
 
         Column(
@@ -347,6 +382,7 @@ private fun TodayWidgetContent(
                 overdueCount = 0,
                 headerIntent = openDeadlinesIntent,
                 quickCreateIntent = quickCreateIntent,
+                colors = colors,
             )
             Spacer(modifier = GlanceModifier.height(6.dp))
             DeadlineListPane(
@@ -355,6 +391,7 @@ private fun TodayWidgetContent(
                 totalCount = data.totalDeadlinePending,
                 openDeadlinesIntent = openDeadlinesIntent,
                 idSalt = 0x2000_0000L,
+                colors = colors,
             )
         }
     }
@@ -367,6 +404,7 @@ private fun PaneHeader(
     overdueCount: Int,
     headerIntent: Intent,
     quickCreateIntent: Intent?,
+    colors: NordWidgetColorSet,
 ) {
     Row(
         modifier = GlanceModifier
@@ -378,16 +416,16 @@ private fun PaneHeader(
             text = title,
             maxLines = 1,
             style = TextStyle(
-                color = NordWidgetColors.textPrimary,
+                color = colors.textPrimary,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
             ),
         )
         Spacer(modifier = GlanceModifier.width(4.dp))
         Text(
             text = "$count",
             style = TextStyle(
-                color = NordWidgetColors.textSecondary,
+                color = colors.textSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             ),
@@ -396,16 +434,16 @@ private fun PaneHeader(
             Spacer(modifier = GlanceModifier.width(4.dp))
             Box(
                 modifier = GlanceModifier
-                    .background(NordWidgetColors.dangerBg)
+                    .background(colors.dangerBg)
                     .cornerRadius(4.dp)
                     .padding(horizontal = 4.dp, vertical = 1.dp),
             ) {
                 Text(
                     text = "逾$overdueCount",
                     style = TextStyle(
-                        color = NordWidgetColors.danger,
+                        color = colors.danger,
                         fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                     ),
                 )
             }
@@ -415,7 +453,7 @@ private fun PaneHeader(
             Box(
                 modifier = GlanceModifier
                     .size(22.dp)
-                    .background(NordWidgetColors.accent)
+                    .background(colors.accent)
                     .cornerRadius(8.dp)
                     .clickable(actionStartActivity(quickCreateIntent)),
                 contentAlignment = Alignment.Center,
@@ -423,7 +461,7 @@ private fun PaneHeader(
                 Text(
                     text = "+",
                     style = TextStyle(
-                        color = NordWidgetColors.onAccent,
+                        color = colors.onAccent,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     ),
@@ -441,12 +479,13 @@ private fun TodayTaskListPane(
     openIntent: Intent,
     compact: Boolean,
     idSalt: Long,
+    colors: NordWidgetColorSet,
 ) {
     if (items.isEmpty()) {
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(NordWidgetColors.surface2)
+                .background(colors.surface2)
                 .cornerRadius(10.dp)
                 .clickable(actionStartActivity(openIntent))
                 .padding(8.dp),
@@ -454,7 +493,7 @@ private fun TodayTaskListPane(
         ) {
             Text(
                 text = "今日已清空",
-                style = TextStyle(color = NordWidgetColors.textSecondary, fontSize = 11.sp),
+                style = TextStyle(color = colors.textSecondary, fontSize = 11.sp),
             )
         }
         return
@@ -463,7 +502,7 @@ private fun TodayTaskListPane(
     LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
         items(items, itemId = { idSalt or (it.dto.id.hashCode().toLong() and 0x0FFF_FFFFL) }) { item ->
             Column(modifier = GlanceModifier.fillMaxWidth()) {
-                TodayWidgetRow(context = context, item = item, compact = compact)
+                TodayWidgetRow(context = context, item = item, compact = compact, colors = colors)
                 Spacer(modifier = GlanceModifier.height(5.dp))
             }
         }
@@ -475,7 +514,7 @@ private fun TodayTaskListPane(
                         .fillMaxWidth()
                         .clickable(actionStartActivity(openIntent))
                         .padding(horizontal = 4.dp, vertical = 2.dp),
-                    style = TextStyle(color = NordWidgetColors.textSecondary, fontSize = 10.sp),
+                    style = TextStyle(color = colors.textSecondary, fontSize = 10.sp),
                 )
             }
         }
@@ -489,12 +528,13 @@ private fun DeadlineListPane(
     totalCount: Int,
     openDeadlinesIntent: Intent,
     idSalt: Long,
+    colors: NordWidgetColorSet,
 ) {
     if (items.isEmpty()) {
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(NordWidgetColors.surface2)
+                .background(colors.surface2)
                 .cornerRadius(10.dp)
                 .clickable(actionStartActivity(openDeadlinesIntent))
                 .padding(8.dp),
@@ -502,7 +542,7 @@ private fun DeadlineListPane(
         ) {
             Text(
                 text = "暂无截止事项",
-                style = TextStyle(color = NordWidgetColors.textSecondary, fontSize = 11.sp),
+                style = TextStyle(color = colors.textSecondary, fontSize = 11.sp),
             )
         }
         return
@@ -523,7 +563,7 @@ private fun DeadlineListPane(
                 Row(
                     modifier = GlanceModifier
                         .fillMaxWidth()
-                        .background(if (item.isOverdue) NordWidgetColors.dangerBg else NordWidgetColors.surface2)
+                        .background(if (item.isOverdue) colors.dangerBg else colors.surface2)
                         .cornerRadius(9.dp)
                         .clickable(actionStartActivity(targetIntent))
                         .padding(horizontal = 7.dp, vertical = 6.dp),
@@ -534,7 +574,7 @@ private fun DeadlineListPane(
                             text = item.title,
                             maxLines = 1,
                             style = TextStyle(
-                                color = NordWidgetColors.textPrimary,
+                                color = colors.textPrimary,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
@@ -543,7 +583,7 @@ private fun DeadlineListPane(
                             text = item.dueLabel,
                             maxLines = 1,
                             style = TextStyle(
-                                color = if (item.isOverdue) NordWidgetColors.danger else NordWidgetColors.textSecondary,
+                                color = if (item.isOverdue) colors.danger else colors.textSecondary,
                                 fontSize = 9.5.sp,
                                 fontWeight = if (item.isOverdue) FontWeight.Bold else FontWeight.Normal,
                             ),
@@ -561,7 +601,7 @@ private fun DeadlineListPane(
                         .fillMaxWidth()
                         .clickable(actionStartActivity(openDeadlinesIntent))
                         .padding(horizontal = 4.dp, vertical = 2.dp),
-                    style = TextStyle(color = NordWidgetColors.textSecondary, fontSize = 10.sp),
+                    style = TextStyle(color = colors.textSecondary, fontSize = 10.sp),
                 )
             }
         }
@@ -573,6 +613,7 @@ private fun TodayWidgetRow(
     context: Context,
     item: WidgetTaskItem,
     compact: Boolean = false,
+    colors: NordWidgetColorSet,
 ) {
     val editIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -583,7 +624,7 @@ private fun TodayWidgetRow(
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
-            .background(NordWidgetColors.surface2)
+            .background(colors.surface2)
             .cornerRadius(9.dp)
             .padding(
                 horizontal = if (compact) 6.dp else 8.dp,
@@ -594,8 +635,8 @@ private fun TodayWidgetRow(
         Box(
             modifier = GlanceModifier
                 .size(if (compact) 18.dp else 20.dp)
-                .background(if (item.isOverdue) NordWidgetColors.dangerBg else NordWidgetColors.surface3)
-                .cornerRadius(5.dp)
+                .background(if (item.isOverdue) colors.dangerBg else colors.surface3)
+                .cornerRadius(9.dp)
                 .clickable(
                     actionRunCallback<ToggleTaskActionCallback>(
                         actionParametersOf(ToggleTaskActionCallback.KEY_SCHEDULE_ID to item.dto.id),
@@ -606,7 +647,7 @@ private fun TodayWidgetRow(
             Text(
                 text = "○",
                 style = TextStyle(
-                    color = if (item.isOverdue) NordWidgetColors.danger else NordWidgetColors.accent,
+                    color = if (item.isOverdue) colors.danger else colors.accent,
                     fontSize = if (compact) 11.sp else 12.sp,
                     fontWeight = FontWeight.Bold,
                 ),
@@ -622,7 +663,7 @@ private fun TodayWidgetRow(
                 text = item.dto.title.ifBlank { "未命名日程" },
                 maxLines = 1,
                 style = TextStyle(
-                    color = NordWidgetColors.textPrimary,
+                    color = colors.textPrimary,
                     fontSize = if (compact) 11.5.sp else 12.5.sp,
                     fontWeight = FontWeight.Medium,
                 ),
@@ -632,7 +673,7 @@ private fun TodayWidgetRow(
                     text = listOfNotNull(if (item.isOverdue) "逾期" else null, item.timeLabel).joinToString(" "),
                     maxLines = 1,
                     style = TextStyle(
-                        color = if (item.isOverdue) NordWidgetColors.danger else NordWidgetColors.textSecondary,
+                        color = if (item.isOverdue) colors.danger else colors.textSecondary,
                         fontSize = 9.5.sp,
                         fontWeight = if (item.isOverdue) FontWeight.Bold else FontWeight.Normal,
                     ),

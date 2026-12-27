@@ -37,8 +37,8 @@
 
         <Style x:Key="TitleEditor" TargetType="TextBox">
             <Setter Property="FontFamily" Value="{StaticResource AppFont}"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
             <Setter Property="SelectionBrush" Value="{DynamicResource SelectionPill}"/>
@@ -64,15 +64,16 @@
             <Setter Property="AutomationProperties.Name" Value="移除标签"/>
         </Style>
 
-        <!-- 日程卡片上的目标胶囊（两层：总目标 + 直属子目标） -->
+        <!-- 日程卡片上的目标微标（清爽单行内联，无厚灰背景框） -->
         <DataTemplate x:Key="CompactGoalChipTemplate" DataType="{x:Type vm:GoalChipVM}">
-            <Border Background="{DynamicResource Surface3}" CornerRadius="4"
-                    Padding="5,1" Margin="0,0,4,3" ToolTip="{Binding ToolTipText}">
+            <Border Background="Transparent" CornerRadius="0"
+                    Padding="0" Margin="0,0,8,0" ToolTip="{Binding ToolTipText}">
                 <StackPanel Orientation="Horizontal">
                     <Ellipse Width="5" Height="5" Fill="{Binding Color}"
                              VerticalAlignment="Center" Margin="0,0,4,0"
                              Visibility="{Binding IsRoot, Converter={StaticResource BoolToVisible}}"/>
-                    <TextBlock Text="{Binding DisplayText}" FontSize="11" FontWeight="Medium"
+                    <TextBlock Text="{Binding DisplayText}" FontSize="11.5" FontWeight="Normal"
+                               MaxWidth="136" TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
@@ -103,7 +104,7 @@
 
                     <ToggleButton Grid.Column="0" Style="{StaticResource CheckDot}"
                                   IsChecked="{Binding Done, Mode=OneWay}"
-                                  VerticalAlignment="Top" Margin="0,2,9,0"
+                                  VerticalAlignment="Top" Margin="0,2,10,0"
                                   Click="Check_Click"/>
 
                     <Grid Grid.Column="1">
@@ -125,31 +126,53 @@
                                      KeyDown="TitleBox_KeyDown"/>
                             <TextBlock x:Name="titleText" Text="{Binding Title}"
                                        Style="{StaticResource CardTitle}"/>
-                            <Grid x:Name="metaRow" Margin="0,1,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border x:Name="failedBadge" Grid.Column="0"
-                                        Background="{DynamicResource DangerTint}"
-                                        CornerRadius="3" Padding="4,0" Margin="0,0,5,0"
-                                        VerticalAlignment="Center"
-                                        Visibility="{Binding Failed, Converter={StaticResource BoolToVisible}}">
-                                    <TextBlock Text="失败" FontSize="10" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource Danger}"
+                            <StackPanel x:Name="metaRow" Margin="0,5,0,0">
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                    <Border x:Name="failedBadge"
+                                            Background="{DynamicResource DangerTint}"
+                                            CornerRadius="5" Padding="5,1" Margin="0,0,5,2"
+                                            VerticalAlignment="Center"
+                                            Visibility="{Binding Failed, Converter={StaticResource BoolToVisible}}">
+                                        <TextBlock Text="失败" FontSize="10.5" FontWeight="Medium"
+                                                   Foreground="{DynamicResource Danger}"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+                                    <Border x:Name="urgentBadge"
+                                            Background="{DynamicResource DangerTint}"
+                                            CornerRadius="5" Padding="5,1" Margin="0,0,5,2"
+                                            VerticalAlignment="Center"
+                                            Visibility="Collapsed">
+                                        <TextBlock Text="紧急" FontSize="10.5" FontWeight="Medium"
+                                                   Foreground="{DynamicResource Danger}"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+                                    <Border x:Name="importantBadge"
+                                            Background="{DynamicResource WarningTint}"
+                                            CornerRadius="5" Padding="5,1" Margin="0,0,5,2"
+                                            VerticalAlignment="Center"
+                                            Visibility="Collapsed">
+                                        <TextBlock Text="重要" FontSize="10.5" FontWeight="Medium"
+                                                   Foreground="{DynamicResource Warning}"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+                                </WrapPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="remindBell" Grid.Column="0" Text="&#xEA8F;"
+                                               FontFamily="{StaticResource IconFont}" FontSize="10.5"
+                                               Foreground="{DynamicResource TextTertiary}"
+                                               VerticalAlignment="Top" Margin="0,2,4,0"
+                                               ToolTip="{Binding RemindTooltip}"
+                                               Visibility="{Binding ShowRemindBell, Converter={StaticResource BoolToVisible}}"/>
+                                    <TextBlock x:Name="metaText" Grid.Column="1" Text="{Binding MetaText}"
+                                               Style="{StaticResource Caption}"
+                                               TextWrapping="Wrap"
                                                VerticalAlignment="Center"/>
-                                </Border>
-                                <TextBlock x:Name="remindBell" Grid.Column="1" Text="&#xEA8F;"
-                                           FontFamily="{StaticResource IconFont}" FontSize="10.5"
-                                           Foreground="{DynamicResource TextTertiary}"
-                                           VerticalAlignment="Center" Margin="0,0,5,0"
-                                           ToolTip="{Binding RemindTooltip}"
-                                           Visibility="{Binding ShowRemindBell, Converter={StaticResource BoolToVisible}}"/>
-                                <TextBlock x:Name="metaText" Grid.Column="2" Text="{Binding MetaText}"
-                                           Style="{StaticResource Caption}"
-                                           VerticalAlignment="Center"/>
-                            </Grid>
+                                </Grid>
+                            </StackPanel>
                             <WrapPanel x:Name="peopleLocRow" Margin="0,2,0,0"
                                        Visibility="{Binding HasPeopleOrLocations, Converter={StaticResource BoolToVisible}}">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,8,0"
@@ -431,23 +454,75 @@
                         </StackPanel>
                     </Grid>
 
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
-                        <Button Style="{StaticResource GhostButton}"
-                                Content="失败" FontSize="11" Padding="6,2" Margin="4,-2,0,0"
-                                Foreground="{DynamicResource Danger}"
-                                ToolTip="标为失败，退出逾期"
-                                Visibility="{Binding DataContext.IsOverduePage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisible}}"
-                                Click="OverdueFail_Click"/>
-                        <TextBlock Text="&#x22EE;&#x22EE;"
-                                   FontSize="9" Margin="6,1,0,0"
-                                   VerticalAlignment="Top"
-                                   Foreground="{DynamicResource TextDisabled}"/>
-                    </StackPanel>
+                    <Button Grid.Column="2" Style="{StaticResource GhostButton}"
+                            Content="失败" FontSize="11" Padding="6,2" Margin="6,-2,0,0"
+                            VerticalAlignment="Top"
+                            Foreground="{DynamicResource Danger}"
+                            ToolTip="标为失败，退出逾期"
+                            Visibility="{Binding DataContext.IsOverduePage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisible}}"
+                            Click="OverdueFail_Click"/>
+                    <Border x:Name="hoverActions" Grid.ColumnSpan="3"
+                            HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="0,-8,-8,0" Padding="2,1"
+                            CornerRadius="6"
+                            Background="{DynamicResource Surface2}"
+                            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
+                            Opacity="0" IsHitTestVisible="False">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource GhostButton}"
+                                    Width="22" Height="22" Padding="0"
+                                    FontFamily="{StaticResource IconFont}" FontSize="9.5"
+                                    Content="&#xE768;" ToolTip="开始专注"
+                                    AutomationProperties.Name="开始专注"
+                                    Click="ExpandFocus_Click"/>
+                            <TextBlock Text="&#x22EE;&#x22EE;"
+                                       FontSize="9" Margin="2,0,2,0"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextDisabled}"/>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </Border>
 
             <DataTemplate.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsUrgent}" Value="True"/>
+                        <Condition Binding="{Binding IsEnded}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="urgentBadge" Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsImportant}" Value="True"/>
+                        <Condition Binding="{Binding IsEnded}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="importantBadge" Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition SourceName="card" Property="IsMouseOver" Value="True"/>
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="hoverActions" Property="IsHitTestVisible" Value="True"/>
+                    <MultiTrigger.EnterActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="hoverActions" Storyboard.TargetProperty="Opacity"
+                                                 To="1" Duration="{StaticResource DurXs}" EasingFunction="{StaticResource EaseOut}"/>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </MultiTrigger.EnterActions>
+                    <MultiTrigger.ExitActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="hoverActions" Storyboard.TargetProperty="Opacity"
+                                                 To="0" Duration="{StaticResource DurXs}" EasingFunction="{StaticResource EaseOut}"/>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </MultiTrigger.ExitActions>
+                </MultiTrigger>
                 <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                    <Setter TargetName="hoverActions" Property="Visibility" Value="Collapsed"/>
                     <Setter TargetName="editor" Property="Visibility" Value="Visible"/>
                     <Setter TargetName="titleBox" Property="Visibility" Value="Visible"/>
                     <Setter TargetName="titleText" Property="Visibility" Value="Collapsed"/>
@@ -496,6 +571,8 @@
                         <Condition Binding="{Binding MetaText}" Value=""/>
                         <Condition Binding="{Binding ShowRemindBell}" Value="False"/>
                         <Condition Binding="{Binding Failed}" Value="False"/>
+                        <Condition Binding="{Binding IsUrgent}" Value="False"/>
+                        <Condition Binding="{Binding IsImportant}" Value="False"/>
                     </MultiDataTrigger.Conditions>
                     <Setter TargetName="metaRow" Property="Visibility" Value="Collapsed"/>
                 </MultiDataTrigger>
@@ -550,8 +627,8 @@
                                             <Border x:Name="presetChip" Tag="preset"
                                                     Background="{DynamicResource Surface2}"
                                                     BorderBrush="{DynamicResource BorderSubtle}"
-                                                    BorderThickness="1" CornerRadius="6"
-                                                    Padding="9,4" Margin="0,0,6,0"
+                                                    BorderThickness="1" CornerRadius="7"
+                                                    Padding="10,4" Margin="0,0,6,0"
                                                     Cursor="Hand" VerticalAlignment="Center"
                                                     RenderTransformOrigin="0.5,0.5"
                                                     ToolTip="按住拖到下方时间轴直接添加">
@@ -560,11 +637,11 @@
                                                              VerticalAlignment="Center" Margin="0,0,5,0"
                                                              Visibility="{Binding HasDot, Converter={StaticResource BoolToVisible}}"/>
                                                     <TextBlock Text="{Binding DisplayTitle}"
-                                                               FontSize="12" FontWeight="SemiBold"
+                                                               FontSize="12" FontWeight="Medium"
                                                                VerticalAlignment="Center"
                                                                Foreground="{DynamicResource TextPrimary}"/>
                                                     <TextBlock Text="{Binding DurationLabel}"
-                                                               FontSize="11" FontWeight="Medium"
+                                                               FontSize="11.5" FontWeight="Normal"
                                                                VerticalAlignment="Center" Margin="5,0,0,0"
                                                                Foreground="{DynamicResource TextTertiary}"
                                                                Typography.NumeralAlignment="Tabular"/>
@@ -787,8 +864,8 @@
                                                                         EditRequested="TimelineCard_EditRequested"
                                                                         Tag="block" ClipToBounds="True"
                                                                         Background="{DynamicResource Surface2}"
-                                                                        BorderBrush="{DynamicResource BorderStrong}"
-                                                                        BorderThickness="1" CornerRadius="4"
+                                                                        BorderBrush="{DynamicResource BorderSubtle}"
+                                                                        BorderThickness="1" CornerRadius="7"
                                                                         Cursor="Hand"
                                                                         RenderTransformOrigin="0.5,0.5"
                                                                         ToolTip="{Binding BlockToolTip}">
@@ -806,12 +883,12 @@
                                                                             <ColumnDefinition Width="*"/>
                                                                         </Grid.ColumnDefinitions>
                                                                         <Border x:Name="blkAccentBar" Grid.Column="0" Width="3"
-                                                                                CornerRadius="3,0,0,3"
+                                                                                CornerRadius="6,0,0,6"
                                                                                 Background="{Binding Task.ThemeAccentBrush}"
                                                                                 Visibility="Collapsed" IsHitTestVisible="False"/>
                                                                         <Border x:Name="blkHover" Grid.ColumnSpan="2"
                                                                                 Background="{DynamicResource HoverOverlay}"
-                                                                                CornerRadius="3" Opacity="0" IsHitTestVisible="False"/>
+                                                                                CornerRadius="6" Opacity="0" IsHitTestVisible="False"/>
                                                                         <Grid x:Name="blkSingleLine" Grid.Column="1" Margin="6,0" VerticalAlignment="Center"
                                                                               Visibility="Collapsed">
                                                                             <Grid.ColumnDefinitions>
@@ -872,13 +949,13 @@
                                                                                            ToolTip="{Binding Task.RemindTooltip}"
                                                                                            Visibility="{Binding Task.ShowRemindBell, Converter={StaticResource BoolToVisible}}"/>
                                                                                 <TextBlock x:Name="blkSingleTime" Text="{Binding TimeText}"
-                                                                                           FontSize="10.5" FontWeight="Medium"
+                                                                                           FontSize="10.5" FontWeight="Normal"
                                                                                            VerticalAlignment="Center"
                                                                                            Foreground="{DynamicResource TextTertiary}"
                                                                                            Typography.NumeralAlignment="Tabular"/>
                                                                             </StackPanel>
                                                                         </Grid>
-                                                                        <StackPanel x:Name="blkContent" Grid.Column="1" Margin="6,4" VerticalAlignment="Top">
+                                                                        <StackPanel x:Name="blkContent" Grid.Column="1" Margin="8,5" VerticalAlignment="Top">
                                                                             <TextBlock x:Name="blkTitle" Text="{Binding Title}"
                                                                                        FontSize="12" FontWeight="SemiBold"
                                                                                        LineHeight="16" LineStackingStrategy="BlockLineHeight"
@@ -889,7 +966,7 @@
                                                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
                                                                                         Margin="0,1,0,0">
                                                                                 <TextBlock x:Name="blkTime" Text="{Binding TimeText}"
-                                                                                           FontSize="10.5" FontWeight="Medium"
+                                                                                           FontSize="10.5" FontWeight="Normal"
                                                                                            LineHeight="14" LineStackingStrategy="BlockLineHeight"
                                                                                            Foreground="{DynamicResource TextTertiary}"
                                                                                            VerticalAlignment="Center"
@@ -2005,11 +2082,11 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:QuadrantVM}">
                                     <Border x:Name="quad" Style="{StaticResource QuadCell}"
-                                            Margin="4" Padding="12,10">
+                                            Margin="5" Padding="14,12">
                                         <Grid>
                                             <Border x:Name="quadDropOverlay" Background="{DynamicResource AccentTint}"
                                                     BorderBrush="{DynamicResource Accent}" BorderThickness="1"
-                                                    CornerRadius="8" Margin="-12,-10" Opacity="0" IsHitTestVisible="False"/>
+                                                    CornerRadius="12" Margin="-14,-12" Opacity="0" IsHitTestVisible="False"/>
                                             <DockPanel>
                                             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                                                 <Grid>
@@ -2040,7 +2117,7 @@
                                                         <DataTemplate DataType="{x:Type vm:TaskVM}">
                                                             <Border x:Name="row" Tag="boardrow"
                                                                     Style="{StaticResource CardBorder}"
-                                                                    Width="228" Margin="0,0,8,8"
+                                                                    Width="236" Margin="0,0,10,10"
                                                                     RenderTransformOrigin="0.5,0.5">
                                                                 <Grid>
                                                                     <Grid.ColumnDefinitions>
@@ -2111,7 +2188,7 @@
                                                 </ItemsControl>
                                                 </ScrollViewer>
 
-                                                <Rectangle VerticalAlignment="Top" Height="48" RadiusX="6" RadiusY="6"
+                                                <Rectangle VerticalAlignment="Top" Height="48" RadiusX="10" RadiusY="10"
                                                            Stroke="{DynamicResource BorderStrong}" StrokeThickness="1"
                                                            StrokeDashArray="3 3" Opacity="0.45"
                                                            IsHitTestVisible="False"
@@ -2661,7 +2738,7 @@
                     <!-- 主计时英雄卡 -->
                     <Border Background="{DynamicResource Surface2}"
                             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                            CornerRadius="8" Padding="24,20">
+                            CornerRadius="12" Padding="24,20">
                         <Grid>
                             <!-- 进行中状态 -->
                             <StackPanel Visibility="{Binding Focus.IsActive, Converter={StaticResource BoolToVisible}}">
@@ -2705,7 +2782,7 @@
                                     </StackPanel>
 
                                     <TextBlock Grid.Column="1" Text="{Binding Focus.TimeText}"
-                                               FontSize="44" FontWeight="SemiBold"
+                                               FontSize="40" FontWeight="SemiBold"
                                                VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextPrimary}"
                                                Typography.NumeralAlignment="Tabular"/>
@@ -2873,7 +2950,7 @@
                         <!-- 左列：今日待专注日程 -->
                         <Border Grid.Column="0" Background="{DynamicResource Surface2}"
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                                CornerRadius="8" Padding="18,16">
+                                CornerRadius="12" Padding="18,16">
                             <StackPanel>
                                 <Grid Margin="0,0,0,12">
                                     <TextBlock Text="今日待专注日程" FontSize="14.5" FontWeight="SemiBold"
@@ -2887,7 +2964,7 @@
                                         <DataTemplate DataType="{x:Type vm:TaskVM}">
                                             <Border Background="{DynamicResource Surface3}"
                                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                                                    CornerRadius="6" Padding="12,9" Margin="0,0,0,8">
+                                                    CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*"/>
@@ -2946,12 +3023,12 @@
                         <!-- 右列：专注设置与悬浮窗 -->
                         <Border Grid.Column="2" Background="{DynamicResource Surface2}"
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                                CornerRadius="8" Padding="18,16" VerticalAlignment="Top">
+                                CornerRadius="12" Padding="18,16" VerticalAlignment="Top">
                             <StackPanel>
                                 <TextBlock Text="专注偏好与迷你窗" FontSize="14.5" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,12"/>
 
-                                <Border Background="{DynamicResource Surface3}" CornerRadius="6" Padding="12,10" Margin="0,0,0,8">
+                                <Border Background="{DynamicResource Surface3}" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -2967,7 +3044,7 @@
                                     </Grid>
                                 </Border>
 
-                                <Border Background="{DynamicResource Surface3}" CornerRadius="6" Padding="12,10" Margin="0,0,0,8">
+                                <Border Background="{DynamicResource Surface3}" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -3519,7 +3596,7 @@
         </ControlTemplate>
 
         <DataTemplate x:Key="ShortcutRowTemplate" DataType="{x:Type vm:ShortcutItemVM}">
-            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                     Padding="12,10" Margin="0,0,0,8">
                 <Grid>
@@ -3639,40 +3716,202 @@
                                   Padding="20,4,20,18">
                         <StackPanel>
                             <StackPanel Visibility="{Binding IsSettingsTabGeneral, Converter={StaticResource BoolToVisible}}">
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,0,14,0">
-                                        <TextBlock Text="外观主题" FontSize="13.5" FontWeight="SemiBold"/>
-                                        <TextBlock Text="跟随 Windows 深浅色实时同步，或手动固定外观"
-                                                   Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <ToggleButton Style="{StaticResource SegmentButton}" Content="跟随系统" Tag="system"
-                                                      AutomationProperties.Name="跟随系统"
-                                                      AutomationProperties.AutomationId="ThemeModeSystem"
-                                                      IsChecked="{Binding IsThemeSystem, Mode=OneWay}"
-                                                      Click="ThemeMode_Click"/>
-                                        <ToggleButton Style="{StaticResource SegmentButton}" Content="浅色" Tag="light"
-                                                      AutomationProperties.Name="浅色"
-                                                      AutomationProperties.AutomationId="ThemeModeLight"
-                                                      IsChecked="{Binding IsThemeLight, Mode=OneWay}"
-                                                      Click="ThemeMode_Click"/>
-                                        <ToggleButton Style="{StaticResource SegmentButton}" Content="深色" Tag="dark"
-                                                      AutomationProperties.Name="深色"
-                                                      AutomationProperties.AutomationId="ThemeModeDark"
-                                                      IsChecked="{Binding IsThemeDark, Mode=OneWay}"
-                                                      Click="ThemeMode_Click"/>
-                                    </StackPanel>
-                                </Grid>
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,14,0">
+                                            <TextBlock Text="外观主题" FontSize="13.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding ThemeModeHintText}"
+                                                       Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <ToggleButton Style="{StaticResource SegmentButton}" Content="跟随系统" Tag="system"
+                                                          AutomationProperties.Name="跟随系统"
+                                                          AutomationProperties.AutomationId="ThemeModeSystem"
+                                                          IsEnabled="{Binding CanChangeLightDark}"
+                                                          IsChecked="{Binding IsThemeSystem, Mode=OneWay}"
+                                                          Click="ThemeMode_Click"/>
+                                            <ToggleButton Style="{StaticResource SegmentButton}" Content="浅色" Tag="light"
+                                                          AutomationProperties.Name="浅色"
+                                                          AutomationProperties.AutomationId="ThemeModeLight"
+                                                          IsEnabled="{Binding CanChangeLightDark}"
+                                                          IsChecked="{Binding IsThemeLight, Mode=OneWay}"
+                                                          Click="ThemeMode_Click"/>
+                                            <ToggleButton Style="{StaticResource SegmentButton}" Content="深色" Tag="dark"
+                                                          AutomationProperties.Name="深色"
+                                                          AutomationProperties.AutomationId="ThemeModeDark"
+                                                          IsEnabled="{Binding CanChangeLightDark}"
+                                                          IsChecked="{Binding IsThemeDark, Mode=OneWay}"
+                                                          Click="ThemeMode_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource BorderSubtle}" Margin="0,12,0,10"/>
+
+                                    <TextBlock Text="双态主题 · 支持深浅切换" FontSize="11.5" FontWeight="Medium"
+                                               Foreground="{DynamicResource TextTertiary}" Margin="3,0,0,6"/>
+                                    <ItemsControl ItemsSource="{Binding DualThemePacks}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Columns="2"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Tag="{Binding Id}" Click="ThemePack_Click"
+                                                        Cursor="Hand" HorizontalContentAlignment="Stretch"
+                                                        Margin="3"
+                                                        AutomationProperties.Name="{Binding DisplayName}"
+                                                        AutomationProperties.AutomationId="{Binding AutomationId}">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="card" Background="{DynamicResource Surface2}"
+                                                                    BorderBrush="{DynamicResource BorderSubtle}"
+                                                                    BorderThickness="1" CornerRadius="8" Padding="8,7">
+                                                                <StackPanel>
+                                                                    <Border Height="34" CornerRadius="6" ClipToBounds="True"
+                                                                            BorderBrush="{Binding LightBorder}" BorderThickness="1">
+                                                                        <Grid>
+                                                                            <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="*"/>
+                                                                                <ColumnDefinition Width="*"/>
+                                                                            </Grid.ColumnDefinitions>
+                                                                            <Border Grid.Column="0" Background="{Binding LightBg}" Padding="6,5">
+                                                                                <Border Background="{Binding LightCard}" CornerRadius="3"
+                                                                                        BorderBrush="{Binding LightBorder}" BorderThickness="1" Padding="4,3">
+                                                                                    <StackPanel>
+                                                                                        <Border Height="4" Width="28" HorizontalAlignment="Left" CornerRadius="2" Background="{Binding LightAccent}"/>
+                                                                                        <Border Height="3" Width="44" HorizontalAlignment="Left" CornerRadius="1.5" Margin="0,3,0,0" Background="{Binding LightText}" Opacity="0.45"/>
+                                                                                    </StackPanel>
+                                                                                </Border>
+                                                                            </Border>
+                                                                            <Border Grid.Column="1" Background="{Binding DarkBg}" Padding="6,5">
+                                                                                <Border Background="{Binding DarkCard}" CornerRadius="3"
+                                                                                        BorderBrush="{Binding DarkBorder}" BorderThickness="1" Padding="4,3">
+                                                                                    <StackPanel>
+                                                                                        <Border Height="4" Width="28" HorizontalAlignment="Left" CornerRadius="2" Background="{Binding DarkAccent}"/>
+                                                                                        <Border Height="3" Width="44" HorizontalAlignment="Left" CornerRadius="1.5" Margin="0,3,0,0" Background="{Binding DarkText}" Opacity="0.5"/>
+                                                                                    </StackPanel>
+                                                                                </Border>
+                                                                            </Border>
+                                                                        </Grid>
+                                                                    </Border>
+                                                                    <Grid Margin="1,6,1,0">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*"/>
+                                                                            <ColumnDefinition Width="Auto"/>
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold"
+                                                                                   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"
+                                                                                   VerticalAlignment="Center"/>
+                                                                        <Border Grid.Column="1" Background="{DynamicResource Surface3}" CornerRadius="4"
+                                                                                Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                                            <TextBlock x:Name="badge" Text="{Binding ModeBadge}" FontSize="10"
+                                                                                       Foreground="{DynamicResource TextTertiary}"/>
+                                                                        </Border>
+                                                                    </Grid>
+                                                                    <TextBlock Text="{Binding Subtitle}" FontSize="10.5"
+                                                                               Foreground="{DynamicResource TextTertiary}"
+                                                                               Margin="1,2,1,0" TextTrimming="CharacterEllipsis"/>
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource BorderStrong}"/>
+                                                                </Trigger>
+                                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                    <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                                                    <Setter TargetName="card" Property="BorderThickness" Value="1.5"/>
+                                                                    <Setter TargetName="card" Property="Background" Value="{DynamicResource AccentTint}"/>
+                                                                    <Setter TargetName="badge" Property="Foreground" Value="{DynamicResource Accent}"/>
+                                                                </DataTrigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock Text="单态主题 · 固定质感" FontSize="11.5" FontWeight="Medium"
+                                               Foreground="{DynamicResource TextTertiary}" Margin="3,10,0,6"/>
+                                    <ItemsControl ItemsSource="{Binding SingleThemePacks}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Columns="3"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Tag="{Binding Id}" Click="ThemePack_Click"
+                                                        Cursor="Hand" HorizontalContentAlignment="Stretch"
+                                                        Margin="3"
+                                                        AutomationProperties.Name="{Binding DisplayName}"
+                                                        AutomationProperties.AutomationId="{Binding AutomationId}">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="card" Background="{DynamicResource Surface2}"
+                                                                    BorderBrush="{DynamicResource BorderSubtle}"
+                                                                    BorderThickness="1" CornerRadius="8" Padding="8,7">
+                                                                <StackPanel>
+                                                                    <Border Height="34" CornerRadius="6" ClipToBounds="True"
+                                                                            Background="{Binding LightBg}"
+                                                                            BorderBrush="{Binding LightBorder}" BorderThickness="1"
+                                                                            Padding="7,5">
+                                                                        <Border Background="{Binding LightCard}" CornerRadius="3"
+                                                                                BorderBrush="{Binding LightBorder}" BorderThickness="1" Padding="5,3">
+                                                                            <StackPanel>
+                                                                                <Border Height="4" Width="34" HorizontalAlignment="Left" CornerRadius="2" Background="{Binding LightAccent}"/>
+                                                                                <Border Height="3" Width="62" HorizontalAlignment="Left" CornerRadius="1.5" Margin="0,3,0,0" Background="{Binding LightText}" Opacity="0.48"/>
+                                                                            </StackPanel>
+                                                                        </Border>
+                                                                    </Border>
+                                                                    <Grid Margin="1,6,1,0">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*"/>
+                                                                            <ColumnDefinition Width="Auto"/>
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold"
+                                                                                   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"
+                                                                                   VerticalAlignment="Center"/>
+                                                                        <Border Grid.Column="1" Background="{DynamicResource Surface3}" CornerRadius="4"
+                                                                                Padding="4,1" Margin="4,0,0,0" VerticalAlignment="Center">
+                                                                            <TextBlock x:Name="badge" Text="{Binding ModeBadge}" FontSize="9.5"
+                                                                                       Foreground="{DynamicResource TextTertiary}"/>
+                                                                        </Border>
+                                                                    </Grid>
+                                                                    <TextBlock Text="{Binding Subtitle}" FontSize="10"
+                                                                               Foreground="{DynamicResource TextTertiary}"
+                                                                               Margin="1,2,1,0" TextTrimming="CharacterEllipsis"/>
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource BorderStrong}"/>
+                                                                </Trigger>
+                                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                    <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                                                    <Setter TargetName="card" Property="BorderThickness" Value="1.5"/>
+                                                                    <Setter TargetName="card" Property="Background" Value="{DynamicResource AccentTint}"/>
+                                                                    <Setter TargetName="badge" Property="Foreground" Value="{DynamicResource Accent}"/>
+                                                                </DataTrigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
                             </Border>
 
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <Grid>
@@ -3693,7 +3932,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <Grid>
@@ -3714,7 +3953,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <StackPanel>
@@ -3751,7 +3990,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <Grid>
@@ -3772,7 +4011,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <StackPanel>
@@ -3857,7 +4096,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <StackPanel>
@@ -3902,7 +4141,7 @@
                             </Border>
 
                             <!-- 时间轴工作时间段自定义卡片（DY-08） -->
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <StackPanel>
@@ -3969,7 +4208,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <Grid>
@@ -3999,7 +4238,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12">
                                 <StackPanel>
@@ -4109,7 +4348,7 @@
                             </StackPanel>
 
                             <StackPanel Visibility="{Binding IsSettingsTabSyncAndAi, Converter={StaticResource BoolToVisible}}">
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <StackPanel>
@@ -4334,7 +4573,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12">
                                 <StackPanel>
@@ -4592,7 +4831,7 @@
                         <StackPanel Margin="0,0,0,16">
 
                             <!-- 新增 / 编辑预设卡片表单 -->
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,14">
                                 <StackPanel>
@@ -5734,7 +5973,7 @@
                     </WrapPanel>
 
                     <!-- 月份切换 -->
-                    <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                    <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                             Padding="8,8" Margin="0,0,0,10">
                         <StackPanel>
@@ -5880,7 +6119,7 @@
                     </Border>
 
                     <StackPanel Margin="20,4,20,18">
-                        <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                        <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                 Padding="14,12" Margin="0,0,0,10">
                             <StackPanel>
@@ -5898,7 +6137,7 @@
                         </Border>
 
                         <!-- 加密备份包解锁区 -->
-                        <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                        <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                 Padding="14,12"
                                 Visibility="{Binding PendingImportRequiresPassword, Converter={StaticResource BoolToVisible}}">
@@ -5922,7 +6161,7 @@
                         </Border>
 
                         <StackPanel Visibility="{Binding PendingImportReadyToApply, Converter={StaticResource BoolToVisible}}">
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <Grid>
@@ -5943,7 +6182,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12">
                                 <Grid>
@@ -5999,14 +6238,14 @@
                 </Border>
 
                 <StackPanel Margin="20,4,20,18">
-                    <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                    <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                             Padding="14,12" Margin="0,0,0,10">
                         <TextBlock Text="导出包（v2 .daynew.zip）默认包含全部日程、目标、标签、人物、地点、预设、完成记录及通用偏好，双端互通；不包含 MCP Token、窗口位置与本机设备 ID。"
                                    Style="{StaticResource Caption}" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                     </Border>
 
-                    <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                    <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                             Padding="14,12" Margin="0,0,0,10">
                         <Grid>
@@ -6027,7 +6266,7 @@
                         </Grid>
                     </Border>
 
-                    <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                    <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                             Padding="14,12"
                             Visibility="{Binding ExportIncludeCloudSync, Converter={StaticResource BoolToVisible}}">
@@ -6369,20 +6608,23 @@
                                         <Grid>
                                             <Border x:Name="laneDropOverlay" Background="{DynamicResource AccentTint}"
                                                     BorderBrush="{DynamicResource Accent}" BorderThickness="1"
-                                                    CornerRadius="8" Opacity="0" IsHitTestVisible="False"/>
+                                                    CornerRadius="12" Margin="-10,-10,-10,-6" Opacity="0" IsHitTestVisible="False"/>
                                             <DockPanel>
-                                            <Border DockPanel.Dock="Top" Padding="4,0,4,8" Margin="0,0,0,10"
-                                                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
+                                            <Border DockPanel.Dock="Top" Padding="4,0,4,10" Margin="0,0,0,8">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*"/>
                                                         <ColumnDefinition Width="Auto"/>
                                                     </Grid.ColumnDefinitions>
                                                     <TextBlock x:Name="laneTitle" Text="{Binding Title}"
-                                                               Style="{StaticResource Eyebrow}"/>
-                                                    <TextBlock Grid.Column="1" Text="{Binding Count}"
-                                                               Style="{StaticResource Eyebrow}"
-                                                               Foreground="{DynamicResource TextTertiary}"/>
+                                                               Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
+                                                    <Border Grid.Column="1" Background="{DynamicResource Surface3}"
+                                                            CornerRadius="9" Padding="7,1" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Count}"
+                                                                   FontSize="11" FontWeight="Medium"
+                                                                   Foreground="{DynamicResource TextTertiary}"
+                                                                   Typography.NumeralAlignment="Tabular"/>
+                                                    </Border>
                                                 </Grid>
                                             </Border>
 
@@ -6394,7 +6636,7 @@
                                                         <ControlTemplate TargetType="ItemsControl">
                                                             <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto"
                                                                           HorizontalScrollBarVisibility="Disabled" Padding="0,0,2,0">
-                                                                <ItemsPresenter Margin="4,0,4,8"/>
+                                                                <ItemsPresenter Margin="0,0,0,8"/>
                                                             </ScrollViewer>
                                                         </ControlTemplate>
                                                     </ItemsControl.Template>
@@ -6405,11 +6647,11 @@
                                                     </ItemsControl.ItemsPanel>
                                                 </ItemsControl>
 
-                                                <Grid VerticalAlignment="Top" Margin="4,0,4,0" IsHitTestVisible="False"
+                                                <Grid VerticalAlignment="Top" Margin="0,0,0,0" IsHitTestVisible="False"
                                                       Visibility="{Binding Count, Converter={StaticResource ZeroToVisible}}">
-                                                    <Rectangle Height="52" RadiusX="8" RadiusY="8"
+                                                    <Rectangle Height="60" RadiusX="10" RadiusY="10"
                                                                Stroke="{DynamicResource BorderStrong}" StrokeThickness="1"
-                                                               StrokeDashArray="3 3" Opacity="0.55"/>
+                                                               StrokeDashArray="3 3" Opacity="0.6"/>
                                                     <TextBlock Text="拖到这里" Style="{StaticResource Caption}"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Grid>
@@ -6419,6 +6661,9 @@
                                     </Border>
 
                                     <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsToday}" Value="True">
+                                            <Setter TargetName="laneTitle" Property="Foreground" Value="{DynamicResource Accent}"/>
+                                        </DataTrigger>
                                         <DataTrigger Binding="{Binding IsOverdue}" Value="True">
                                             <Setter TargetName="laneTitle" Property="Foreground" Value="{DynamicResource Danger}"/>
                                         </DataTrigger>
@@ -6446,26 +6691,29 @@
                         </ItemsControl>
 
                         <!-- 目标列：放目标，不是任务；任务拖到目标卡片上就挂过去了 -->
-                        <Border Grid.Column="4" Style="{StaticResource LaneBorder}" Margin="4,0,4,0">
+                        <Border Grid.Column="4" Style="{StaticResource LaneBorder}" Margin="5,0,5,0">
                             <DockPanel>
-                                <Border DockPanel.Dock="Top" Padding="4,0,4,8" Margin="0,0,0,10"
-                                        BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
+                                <Border DockPanel.Dock="Top" Padding="4,0,4,10" Margin="0,0,0,8">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="目标" Style="{StaticResource Eyebrow}"/>
-                                        <TextBlock Grid.Column="1" Text="{Binding ActiveGoals.Count}"
-                                                   Style="{StaticResource Eyebrow}"
-                                                   Foreground="{DynamicResource TextTertiary}"/>
+                                        <TextBlock Text="目标" Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
+                                        <Border Grid.Column="1" Background="{DynamicResource Surface3}"
+                                                CornerRadius="9" Padding="7,1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding ActiveGoals.Count}"
+                                                       FontSize="11" FontWeight="Medium"
+                                                       Foreground="{DynamicResource TextTertiary}"
+                                                       Typography.NumeralAlignment="Tabular"/>
+                                        </Border>
                                     </Grid>
                                 </Border>
 
                                 <Grid>
                                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                                   HorizontalScrollBarVisibility="Disabled" Padding="0,0,2,0">
-                                        <ItemsControl x:Name="GoalsHost" ItemsSource="{Binding ActiveGoals}" Margin="4,0,4,2">
+                                        <ItemsControl x:Name="GoalsHost" ItemsSource="{Binding ActiveGoals}" Margin="0,0,0,2">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type vm:GoalVM}">
                                                     <Border x:Name="goalCard" Tag="goal" Style="{StaticResource CardBorder}"
@@ -6473,7 +6721,7 @@
                                                         <Grid>
                                                             <Border x:Name="goalDropOverlay" Background="{DynamicResource AccentTint}"
                                                                     BorderBrush="{DynamicResource Accent}" BorderThickness="1"
-                                                                    CornerRadius="8" Margin="-10,-8" Opacity="0" IsHitTestVisible="False"/>
+                                                                    CornerRadius="10" Margin="-14,-12" Opacity="0" IsHitTestVisible="False"/>
                                                             <StackPanel>
                                                             <Grid>
                                                                 <Grid.ColumnDefinitions>
@@ -6481,7 +6729,7 @@
                                                                     <ColumnDefinition Width="*"/>
                                                                     <ColumnDefinition Width="Auto"/>
                                                                 </Grid.ColumnDefinitions>
-                                                                <Ellipse Width="6" Height="6" Fill="{Binding Color}"
+                                                                <Ellipse Width="7" Height="7" Fill="{Binding Color}"
                                                                          VerticalAlignment="Center" Margin="0,0,7,0"/>
                                                                 <TextBlock Grid.Column="1" Text="{Binding Title}"
                                                                            Style="{StaticResource CardTitle}"/>
@@ -6493,9 +6741,9 @@
                                                                            Visibility="{Binding HasSubGoals, Converter={StaticResource BoolToVisible}}"/>
                                                             </Grid>
 
-                                                            <Grid x:Name="bar" Height="3" Margin="0,7,0,0">
+                                                            <Grid x:Name="bar" Height="4" Margin="0,10,0,0">
                                                                 <Border Background="{DynamicResource Surface3}" CornerRadius="2"/>
-                                                                <Border Background="{DynamicResource Accent}" CornerRadius="2"
+                                                                <Border Background="{Binding Color}" CornerRadius="2"
                                                                         HorizontalAlignment="Left">
                                                                     <Border.Width>
                                                                         <MultiBinding Converter="{StaticResource RatioToWidth}">
@@ -6507,7 +6755,7 @@
                                                             </Grid>
 
                                                             <TextBlock Text="{Binding ProgressText}"
-                                                                       Style="{StaticResource Caption}" Margin="0,5,0,0"/>
+                                                                       Style="{StaticResource Caption}" Margin="0,7,0,0"/>
 
                                                             <ItemsControl x:Name="goalTasks" ItemsSource="{Binding Tasks}"
                                                                           Margin="0,7,0,0" Visibility="Collapsed" Opacity="0">
@@ -6682,14 +6930,14 @@
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5"
                   PreviewMouseWheel="TagDetailScroll_PreviewMouseWheel">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
                     </Border.Effect>
                 </Border>
                 <Border Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="12" ClipToBounds="True">
+                        CornerRadius="14" ClipToBounds="True">
                     <ContentControl x:Name="TagDetailBodyHost" IsTabStop="False" Template="{x:Null}"/>
                 </Border>
             </Grid>
@@ -6703,14 +6951,14 @@
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5"
                   KeyDown="Editor_KeyDown">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
                     </Border.Effect>
                 </Border>
                 <Border Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="12" ClipToBounds="True">
+                        CornerRadius="14" ClipToBounds="True">
                     <ContentControl x:Name="EditorBodyHost" IsTabStop="False" Template="{x:Null}"/>
                 </Border>
             </Grid>
@@ -6723,14 +6971,14 @@
             <Grid x:Name="SettingsDialog" Width="540" MaxHeight="640"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
                     </Border.Effect>
                 </Border>
                 <Border Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="12" ClipToBounds="True">
+                        CornerRadius="14" ClipToBounds="True">
                     <ContentControl x:Name="SettingsBodyHost" IsTabStop="False" Template="{x:Null}"/>
                 </Border>
             </Grid>
@@ -6744,14 +6992,14 @@
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5"
                   KeyDown="PresetManager_KeyDown">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
                     </Border.Effect>
                 </Border>
                 <Border Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="12" ClipToBounds="True">
+                        CornerRadius="14" ClipToBounds="True">
                     <ContentControl x:Name="PresetManagerBodyHost" IsTabStop="False" Template="{x:Null}"/>
                 </Border>
             </Grid>
@@ -6764,14 +7012,14 @@
             <Grid x:Name="GoalTreeEditorDialog" Width="940" Height="630"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border x:Name="GoalTreeEditorShadow" Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                <Border x:Name="GoalTreeEditorShadow" Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
                     </Border.Effect>
                 </Border>
                 <Border x:Name="GoalTreeEditorSurface" Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="12" ClipToBounds="True">
+                        CornerRadius="14" ClipToBounds="True">
                     <ContentControl x:Name="GoalTreeEditorBodyHost" IsTabStop="False" Template="{x:Null}"/>
                 </Border>
             </Grid>
@@ -6784,14 +7032,14 @@
             <Grid x:Name="GoalPickerDialog" Width="780" Height="540"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
                     </Border.Effect>
                 </Border>
                 <Border Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="12" ClipToBounds="True">
+                        CornerRadius="14" ClipToBounds="True">
                     <ContentControl x:Name="GoalPickerBodyHost" IsTabStop="False" Template="{x:Null}"/>
                 </Border>
             </Grid>
@@ -6804,14 +7052,14 @@
             <Grid x:Name="DeadlinePickerDialog" Width="312"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
                     </Border.Effect>
                 </Border>
                 <Border Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="12" Padding="16,14">
+                        CornerRadius="14" Padding="16,14">
                     <ContentControl x:Name="DeadlinePickerBodyHost" IsTabStop="False" Template="{x:Null}"/>
                 </Border>
             </Grid>
@@ -6824,14 +7072,14 @@
             <Grid x:Name="ExportDialogDialog" Width="468"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
                     </Border.Effect>
                 </Border>
                 <Border Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="12" ClipToBounds="True">
+                        CornerRadius="14" ClipToBounds="True">
                     <ContentControl x:Name="ExportDialogBodyHost" IsTabStop="False" Template="{x:Null}"/>
                 </Border>
             </Grid>
@@ -6844,14 +7092,14 @@
             <Grid x:Name="ImportConfirmDialog" Width="468"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
                     </Border.Effect>
                 </Border>
                 <Border Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="12" ClipToBounds="True">
+                        CornerRadius="14" ClipToBounds="True">
                     <ContentControl x:Name="ImportConfirmBodyHost" IsTabStop="False" Template="{x:Null}"/>
                 </Border>
             </Grid>
@@ -6865,14 +7113,14 @@
                   Margin="0,72,0,0"
                   VerticalAlignment="Top" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
                     </Border.Effect>
                 </Border>
                 <Border Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="12" ClipToBounds="True">
+                        CornerRadius="14" ClipToBounds="True">
                     <ContentControl x:Name="SearchBodyHost" IsTabStop="False" Template="{x:Null}"/>
                 </Border>
             </Grid>
@@ -6885,14 +7133,14 @@
             <Grid x:Name="FocusDurationDialog" Width="340"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="12" IsHitTestVisible="False">
+                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
                     </Border.Effect>
                 </Border>
                 <Border Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="12" Padding="18,16">
+                        CornerRadius="14" Padding="18,16">
                     <StackPanel>
                     <Grid Margin="0,0,0,6">
                         <TextBlock Text="选择专注方式" FontSize="15" FontWeight="SemiBold"/>
@@ -7127,7 +7375,7 @@
                             </StackPanel>
 
                             <!-- 统一填表 -->
-                            <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                            <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12"
                                     Visibility="{Binding IntervalSummary.UseUnifiedMode, Converter={StaticResource BoolToVisible}}"
@@ -7187,7 +7435,7 @@
                                           Visibility="{Binding IntervalSummary.IsPerSegmentMode, Converter={StaticResource BoolToVisible}}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:IntervalFocusItemVM}">
-                                        <Border Background="{DynamicResource Surface3}" CornerRadius="8"
+                                        <Border Background="{DynamicResource Surface3}" CornerRadius="10"
                                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                                 Padding="14,12" Margin="0,0,0,10">
                                             <StackPanel>

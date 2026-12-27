@@ -956,7 +956,19 @@ public partial class MainWindow : Window
             _vm.SetThemeMode(ThemeService.ParseMode(tag));
     }
 
-    private void ApplyThemeIcon() => ThemeButton.Content = ThemeService.IsDark ? "\uE706" : "\uE708";
+    private void ThemePack_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string packId })
+            _vm.SetThemePack(packId);
+    }
+
+    private void ApplyThemeIcon()
+    {
+        ThemeButton.Content = ThemeService.IsDark ? "\uE706" : "\uE708";
+        ThemeButton.ToolTip = ThemeService.CanChangeLightDark
+            ? (ThemeService.IsDark ? "切换浅色" : "切换深色")
+            : $"切回「{ThemeCatalog.FindById(ThemeService.LastDualPackId).DisplayName}」{(ThemeService.IsDark ? "浅色" : "深色")}";
+    }
 
     private void CenterOnScreen()
     {
@@ -2104,7 +2116,7 @@ public partial class MainWindow : Window
         {
             targetW = 940;
             targetH = 630;
-            GoalTreeEditorSurface.CornerRadius = new CornerRadius(12);
+            GoalTreeEditorSurface.CornerRadius = new CornerRadius(14);
             GoalTreeEditorSurface.BorderThickness = new Thickness(1);
         }
 
@@ -2144,7 +2156,7 @@ public partial class MainWindow : Window
             GoalTreeEditorDialog.VerticalAlignment = VerticalAlignment.Center;
             GoalTreeEditorDialog.Margin = new Thickness(0);
             GoalTreeEditorShadow.Visibility = Visibility.Visible;
-            GoalTreeEditorSurface.CornerRadius = new CornerRadius(12);
+            GoalTreeEditorSurface.CornerRadius = new CornerRadius(14);
             GoalTreeEditorSurface.BorderThickness = new Thickness(1);
         }
     }
@@ -4660,8 +4672,8 @@ public partial class MainWindow : Window
             Background = (Brush)FindResource("Surface2"),
             BorderBrush = (Brush)FindResource("Accent"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 8, 10, 8),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 12, 14, 12),
             Opacity = 0,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new ScaleTransform(0.98, 0.98),
@@ -4863,7 +4875,7 @@ public partial class MainWindow : Window
                 Background = (Brush)FindResource("AccentTint"),
                 BorderBrush = (Brush)FindResource("Accent"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(4),
+                CornerRadius = new CornerRadius(7),
                 Padding = new Thickness(6, 3, 6, 3),
                 IsHitTestVisible = false,
                 Child = new TextBlock
@@ -5113,8 +5125,8 @@ public partial class MainWindow : Window
             Background = (Brush)FindResource("Surface2"),
             BorderBrush = (Brush)FindResource("Accent"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(9, 4, 9, 4),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(10, 4, 10, 4),
             Opacity = 0,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new ScaleTransform(0.98, 0.98),
@@ -5155,8 +5167,8 @@ public partial class MainWindow : Window
                 _presetGhost.BeginAnimation(Canvas.TopProperty, null);
                 _presetGhost.Width = double.NaN;
                 _presetGhost.Height = double.NaN;
-                _presetGhost.CornerRadius = new CornerRadius(6);
-                _presetGhost.Padding = new Thickness(9, 4, 9, 4);
+                _presetGhost.CornerRadius = new CornerRadius(7);
+                _presetGhost.Padding = new Thickness(10, 4, 10, 4);
                 _presetGhost.Background = (Brush)FindResource("Surface2");
                 if (label is not null)
                     label.Text = $"{_pressedPreset.DisplayTitle} · {_pressedPreset.DurationLabel}";
@@ -5176,7 +5188,7 @@ public partial class MainWindow : Window
             _presetGhostInBody = true;
             _presetGhost.Width = MainViewModel.DayWidth - 10;
             _presetGhost.Height = height;
-            _presetGhost.CornerRadius = new CornerRadius(4);
+            _presetGhost.CornerRadius = new CornerRadius(7);
             _presetGhost.Padding = height < 28 ? new Thickness(6, 1, 6, 1) : new Thickness(6, 3, 6, 3);
             _presetGhost.Background = (Brush)FindResource("AccentTint");
         }
@@ -5246,7 +5258,7 @@ public partial class MainWindow : Window
             Background = (Brush)FindResource("Surface2"),
             BorderBrush = (Brush)FindResource("Accent"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(7),
             Padding = height < 28 ? new Thickness(6, 1, 6, 1) : new Thickness(6, 3, 6, 3),
             Opacity = 0,
             RenderTransformOrigin = new Point(0.5, 0.5),
@@ -5377,7 +5389,7 @@ public partial class MainWindow : Window
             Background = (Brush)FindResource("Surface4"),
             BorderBrush = (Brush)FindResource("Accent"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(7),
             Padding = new Thickness(8, 3, 8, 3),
             Effect = Motion.CreateFloatingShadow(10, 3, 0.2),
             IsHitTestVisible = false,

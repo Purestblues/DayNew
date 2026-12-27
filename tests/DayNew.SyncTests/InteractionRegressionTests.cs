@@ -455,7 +455,7 @@ public sealed class InteractionRegressionTests
                     Assert.Equal(38, chrome.CaptionHeight);
                     Assert.Equal(940, dialog.Width);
                     Assert.Equal(630, dialog.Height);
-                    Assert.Equal(new CornerRadius(12), surface.CornerRadius);
+                    Assert.Equal(new CornerRadius(14), surface.CornerRadius);
 
                     // 再次进入全屏后直接关闭：退场中 Goal 保持不白屏，退场完才彻底清理并复位全屏态
                     toggleFs.Invoke(window, new object?[] { window, new RoutedEventArgs() });

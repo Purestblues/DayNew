@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -88,6 +89,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -131,12 +133,15 @@ import com.daynew.app.ui.screens.TagsHubScreen
 import com.daynew.app.ui.screens.TimelineScreen
 import com.daynew.app.update.UpdateStatus
 import com.daynew.app.update.UpdateUiState
+import com.daynew.app.ui.theme.AppThemePack
 import com.daynew.app.ui.theme.LocalNordPalette
+import com.daynew.app.ui.theme.NordFrostPalette
 import com.daynew.app.ui.theme.NordFrostTheme
 import com.daynew.app.ui.theme.NordMotion
 import com.daynew.app.ui.theme.nordClickable
 import com.daynew.app.ui.theme.nordPressScale
 import com.daynew.app.ui.theme.rememberDayNewHaptics
+import com.daynew.app.widget.WidgetUpdater
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.InputStream
@@ -163,7 +168,7 @@ fun DayNewAppScreen(
         mutableStateOf(app?.uiPreferences?.getUpdateMirrorPrefix() ?: "")
     }
     val systemDark = isSystemInDarkTheme()
-    val isDark = uiState.isDarkThemeOverride ?: systemDark
+    val isDark = uiState.themePack.resolveEffectiveDark(uiState.isDarkThemeOverride, systemDark)
     val view = LocalView.current
 
     if (!view.isInEditMode) {
@@ -175,7 +180,7 @@ fun DayNewAppScreen(
         }
     }
 
-    NordFrostTheme(darkTheme = isDark) {
+    NordFrostTheme(themePack = uiState.themePack, darkTheme = isDark) {
         MainScreenContent(
             uiState = uiState,
             isDarkTheme = isDark,
@@ -225,8 +230,18 @@ fun DayNewAppScreen(
             onDismissLocationEditor = viewModel::dismissLocationEditor,
             onSaveLocationEditor = viewModel::saveLocationEditor,
             onDeleteLocationEditor = viewModel::deleteEditingLocation,
-            onToggleTheme = { viewModel.toggleTheme(isDark) },
-            onSelectThemeMode = viewModel::setThemeOverride,
+            onToggleTheme = {
+                viewModel.toggleTheme(isDark)
+                WidgetUpdater.refreshAllAsync(context)
+            },
+            onSelectThemeMode = { mode ->
+                viewModel.setThemeOverride(mode)
+                WidgetUpdater.refreshAllAsync(context)
+            },
+            onSelectThemePack = { pack ->
+                viewModel.selectThemePack(pack)
+                WidgetUpdater.refreshAllAsync(context)
+            },
             onConsumeToast = viewModel::consumeToast,
             onSelectSyncProvider = viewModel::setSyncProvider,
             onTestWebDav = viewModel::testWebDavConnection,
@@ -349,6 +364,7 @@ internal fun MainScreenContent(
     onDeleteLocationEditor: () -> Unit = {},
     onToggleTheme: () -> Unit,
     onSelectThemeMode: (Boolean?) -> Unit = {},
+    onSelectThemePack: (AppThemePack) -> Unit = {},
     onSetWorkHoursEnabled: (Boolean) -> Unit = {},
     onAddWorkHourSegment: () -> Unit = {},
     onUpdateWorkHourSegment: (Int, String, String) -> Unit = { _, _, _ -> },
@@ -711,6 +727,7 @@ internal fun MainScreenContent(
                                 isDarkTheme = isDarkTheme,
                                 onToggleTheme = onToggleTheme,
                                 onSelectThemeMode = onSelectThemeMode,
+                                onSelectThemePack = onSelectThemePack,
                                 onSelectSyncProvider = onSelectSyncProvider,
                                 onTestWebDav = onTestWebDav,
                                 onSaveWebDav = onSaveWebDav,
@@ -890,7 +907,13 @@ internal fun MainScreenContent(
                                 ) {
                                     Icon(
                                         imageVector = if (isDarkTheme) DayNewIcons.Sun else DayNewIcons.Moon,
-                                        contentDescription = if (isDarkTheme) "切换浅色主题" else "切换深色主题",
+                                        contentDescription = if (!uiState.themePack.isDual) {
+                                            "切回${uiState.lastDualThemePack.displayName}${if (isDarkTheme) "浅色" else "深色"}"
+                                        } else if (isDarkTheme) {
+                                            "切换浅色主题"
+                                        } else {
+                                            "切换深色主题"
+                                        },
                                         tint = palette.textSecondary,
                                         modifier = Modifier.size(19.dp),
                                     )
@@ -948,8 +971,9 @@ internal fun MainScreenContent(
                                         BadgedBox(
                                             badge = {
                                                 Badge(
+                                                    modifier = Modifier.offset(x = 6.dp, y = (-3).dp),
                                                     containerColor = palette.danger,
-                                                    contentColor = palette.onAccent,
+                                                    contentColor = Color.White,
                                                 ) {
                                                     Text(
                                                         text = if (overdueCount > 99) "99+" else overdueCount.toString(),
@@ -1465,11 +1489,151 @@ private fun DockMenuRow(
 }
 
 @Composable
+private fun ThemePackSwatchCard(
+    pack: AppThemePack,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalNordPalette.current
+    val light = pack.lightPalette ?: pack.darkPalette!!
+    val dark = pack.darkPalette ?: pack.lightPalette!!
+
+    Surface(
+        modifier = modifier
+            .defaultMinSize(minHeight = 84.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .nordClickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) palette.accentTint else palette.surface3,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) palette.accent else palette.borderSubtle,
+        ),
+        shadowElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (pack.isDual) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(6.dp)),
+                ) {
+                    ThemePreviewHalf(
+                        preview = light,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                    ThemePreviewHalf(
+                        preview = dark,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+            } else {
+                ThemePreviewHalf(
+                    preview = pack.primaryPreviewPalette,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(6.dp)),
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = pack.displayName,
+                        color = palette.textPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = palette.surface2,
+                        border = BorderStroke(0.5.dp, palette.borderSubtle),
+                        shadowElevation = 0.dp,
+                    ) {
+                        Text(
+                            text = pack.modeBadge,
+                            color = if (selected) palette.accent else palette.textTertiary,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = pack.subtitle,
+                    color = palette.textTertiary,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePreviewHalf(
+    preview: NordFrostPalette,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .background(preview.surface0)
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(3.dp))
+                .background(preview.surface2)
+                .padding(horizontal = 5.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(24.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(preview.accent),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.75f)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(preview.textTertiary.copy(alpha = 0.48f)),
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingsPage(
     uiState: DayNewUiState,
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onSelectThemeMode: (Boolean?) -> Unit = {},
+    onSelectThemePack: (AppThemePack) -> Unit = {},
     onSelectSyncProvider: (String) -> Unit,
     onTestWebDav: (String, String, String) -> Unit,
     onSaveWebDav: (String, String, String, Boolean) -> Unit,
@@ -1681,7 +1845,7 @@ private fun SettingsPage(
     ) {
         item {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = palette.surface2,
                 shadowElevation = 0.dp,
                 border = BorderStroke(1.dp, palette.borderSubtle),
@@ -1692,6 +1856,7 @@ private fun SettingsPage(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    val modeEnabled = uiState.themePack.isDual
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "外观主题",
@@ -1700,7 +1865,7 @@ private fun SettingsPage(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "跟随系统深浅色实时同步，或手动固定外观",
+                            text = uiState.themePack.modeHint,
                             color = palette.textSecondary,
                             fontSize = 12.sp,
                         )
@@ -1715,13 +1880,17 @@ private fun SettingsPage(
                             true to "深色",
                         )
                         options.forEach { (modeValue, label) ->
-                            val selected = uiState.isDarkThemeOverride == modeValue
+                            val selected = modeEnabled && uiState.isDarkThemeOverride == modeValue
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
+                                    .alpha(if (modeEnabled) 1f else 0.42f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onSelectThemeMode(modeValue) },
+                                    .clickable(enabled = modeEnabled) {
+                                        haptics.tap()
+                                        onSelectThemeMode(modeValue)
+                                    },
                                 shape = RoundedCornerShape(8.dp),
                                 color = if (selected) palette.accentTint else palette.surface3,
                                 border = BorderStroke(1.dp, if (selected) palette.accent else palette.borderSubtle),
@@ -1730,11 +1899,78 @@ private fun SettingsPage(
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = label,
-                                        color = if (selected) palette.accent else palette.textSecondary,
+                                        color = when {
+                                            !modeEnabled -> palette.textDisabled
+                                            selected -> palette.accent
+                                            else -> palette.textSecondary
+                                        },
                                         fontSize = 13.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 2.dp),
+                        thickness = 1.dp,
+                        color = palette.borderSubtle,
+                    )
+
+                    Text(
+                        text = "双态主题 · 支持深浅切换",
+                        color = palette.textTertiary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    AppThemePack.dualPacks.chunked(2).forEach { rowPacks ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowPacks.forEach { pack ->
+                                ThemePackSwatchCard(
+                                    pack = pack,
+                                    selected = uiState.themePack == pack,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        haptics.tap()
+                                        onSelectThemePack(pack)
+                                    },
+                                )
+                            }
+                            if (rowPacks.size < 2) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "单态主题 · 固定质感",
+                        color = palette.textTertiary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    AppThemePack.singlePacks.chunked(2).forEach { rowPacks ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowPacks.forEach { pack ->
+                                ThemePackSwatchCard(
+                                    pack = pack,
+                                    selected = uiState.themePack == pack,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        haptics.tap()
+                                        onSelectThemePack(pack)
+                                    },
+                                )
+                            }
+                            if (rowPacks.size < 2) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -1759,7 +1995,7 @@ private fun SettingsPage(
             var workText by remember(uiState.focusIntervalWorkMinutes) { mutableStateOf(uiState.focusIntervalWorkMinutes.toString()) }
             var breakText by remember(uiState.focusIntervalBreakMinutes) { mutableStateOf(uiState.focusIntervalBreakMinutes.toString()) }
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = palette.surface2,
                 shadowElevation = 0.dp,
                 border = BorderStroke(1.dp, palette.borderSubtle),
@@ -1849,7 +2085,7 @@ private fun SettingsPage(
 
         item {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = palette.surface2,
                 shadowElevation = 0.dp,
                 border = BorderStroke(1.dp, palette.borderSubtle),
@@ -2119,7 +2355,7 @@ private fun SettingsPage(
 
         item {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = palette.surface2,
                 shadowElevation = 0.dp,
                 border = BorderStroke(1.dp, palette.borderSubtle),
@@ -2267,7 +2503,7 @@ private fun SettingsPage(
 
         item {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = palette.surface2,
                 shadowElevation = 0.dp,
                 border = BorderStroke(1.dp, palette.borderSubtle),
@@ -2342,7 +2578,7 @@ private fun SettingsPage(
         item {
             var mirrorInput by remember(updateMirrorPrefix) { mutableStateOf(updateMirrorPrefix) }
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = palette.surface2,
                 shadowElevation = 0.dp,
                 border = BorderStroke(1.dp, palette.borderSubtle),
@@ -2554,7 +2790,7 @@ private fun WorkHoursSettingsCard(
     var editingSlot by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = palette.surface2,
         shadowElevation = 0.dp,
         border = BorderStroke(1.dp, palette.borderSubtle),

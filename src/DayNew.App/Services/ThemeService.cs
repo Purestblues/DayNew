@@ -12,12 +12,15 @@ public enum ThemeModeKind
 
 public static class ThemeService
 {
-    private const string DarkUri = "pack://application:,,,/DayNew;component/Themes/Dark.xaml";
-    private const string LightUri = "pack://application:,,,/DayNew;component/Themes/Light.xaml";
-
     private static bool _listeningSystemEvents;
 
     public static ThemeModeKind Mode { get; private set; } = ThemeModeKind.System;
+
+    public static ThemePackDefinition CurrentPack { get; private set; } = ThemeCatalog.Default;
+
+    public static string LastDualPackId { get; private set; } = ThemeCatalog.DefaultId;
+
+    public static bool CanChangeLightDark => CurrentPack.IsDual;
 
     public static bool IsDark { get; private set; } = true;
 
@@ -40,58 +43,95 @@ public static class ThemeService
     public static void Initialize(AppSettings settings)
     {
         EnsureSystemListener();
-        ApplyMode(ParseMode(settings.ThemeMode), settings, save: false);
+        LastDualPackId = ThemeCatalog.NormalizeDualId(settings.LastDualThemePack);
+        var pack = ThemeCatalog.FindById(settings.ThemePack);
+        if (pack.IsDual) LastDualPackId = pack.Id;
+        ApplyTheme(pack.Id, ParseMode(settings.ThemeMode), settings, save: false);
     }
 
     public static void ApplyInitial()
     {
         EnsureSystemListener();
-        ApplyMode(ThemeModeKind.System, settings: null, save: false);
+        ApplyTheme(ThemeCatalog.DefaultId, ThemeModeKind.System, settings: null, save: false);
     }
 
-    public static void ApplyMode(ThemeModeKind mode, AppSettings? settings = null, bool save = true)
+    public static void ApplyTheme(string packId, ThemeModeKind mode, AppSettings? settings = null, bool save = true)
     {
+        var pack = ThemeCatalog.FindById(packId);
+        CurrentPack = pack;
         Mode = mode;
+        if (pack.IsDual)
+            LastDualPackId = pack.Id;
+
         if (settings is not null)
         {
-            var formatted = FormatMode(mode);
-            if (!string.Equals(settings.ThemeMode, formatted, StringComparison.OrdinalIgnoreCase))
+            var dirty = false;
+            var formattedMode = FormatMode(mode);
+            if (!string.Equals(settings.ThemeMode, formattedMode, StringComparison.OrdinalIgnoreCase))
             {
-                settings.ThemeMode = formatted;
-                if (save) settings.Save();
+                settings.ThemeMode = formattedMode;
+                dirty = true;
             }
-            else if (save)
+            if (!string.Equals(settings.ThemePack, pack.Id, StringComparison.OrdinalIgnoreCase))
             {
+                settings.ThemePack = pack.Id;
+                dirty = true;
+            }
+            if (!string.Equals(settings.LastDualThemePack, LastDualPackId, StringComparison.OrdinalIgnoreCase))
+            {
+                settings.LastDualThemePack = LastDualPackId;
+                dirty = true;
+            }
+            if (save && dirty)
                 settings.Save();
-            }
+            else if (save)
+                settings.Save();
         }
 
-        var targetDark = mode switch
-        {
-            ThemeModeKind.Light => false,
-            ThemeModeKind.Dark => true,
-            _ => ReadSystemPrefersDark()
-        };
-
-        Apply(targetDark);
+        var targetDark = pack.ResolveDark(mode, ReadSystemPrefersDark());
+        Apply(pack, targetDark);
         ThemeChanged?.Invoke(IsDark);
     }
 
-    public static void Toggle() => ApplyMode(IsDark ? ThemeModeKind.Light : ThemeModeKind.Dark);
+    public static void ApplyPack(string packId, AppSettings? settings = null, bool save = true)
+        => ApplyTheme(packId, Mode, settings, save);
 
-    public static void ToggleManual(AppSettings settings)
-        => ApplyMode(IsDark ? ThemeModeKind.Light : ThemeModeKind.Dark, settings, save: true);
+    public static void ApplyMode(ThemeModeKind mode, AppSettings? settings = null, bool save = true)
+        => ApplyTheme(CurrentPack.Id, mode, settings, save);
+
+    public static void Toggle() => ToggleManualWithNotice(settings: null, save: false);
+
+    public static void ToggleManual(AppSettings settings) => ToggleManualWithNotice(settings, save: true);
+
+    /// <summary>
+    /// 切换明暗；若当前处于单态主题，则自动切回最近使用的双态主题并翻转其明暗状态。
+    /// 返回 true 表示触发了回退至双态主题。
+    /// </summary>
+    public static bool ToggleManualWithNotice(AppSettings? settings = null, bool save = true)
+    {
+        var targetDark = !IsDark;
+        var targetMode = targetDark ? ThemeModeKind.Dark : ThemeModeKind.Light;
+        if (!CurrentPack.IsDual)
+        {
+            var fallbackId = ThemeCatalog.NormalizeDualId(settings?.LastDualThemePack ?? LastDualPackId);
+            ApplyTheme(fallbackId, targetMode, settings, save);
+            return true;
+        }
+
+        ApplyTheme(CurrentPack.Id, targetMode, settings, save);
+        return false;
+    }
 
     public static void HandleSystemThemeChanged()
     {
-        if (Mode != ThemeModeKind.System) return;
+        if (Mode != ThemeModeKind.System || !CurrentPack.IsDual) return;
 
         void ApplyIfChanged()
         {
-            if (Mode != ThemeModeKind.System) return;
+            if (Mode != ThemeModeKind.System || !CurrentPack.IsDual) return;
             var nextDark = ReadSystemPrefersDark();
             if (nextDark == IsDark) return;
-            Apply(nextDark);
+            Apply(CurrentPack, nextDark);
             ThemeChanged?.Invoke(IsDark);
         }
 
@@ -131,17 +171,16 @@ public static class ThemeService
         }
     }
 
-    public static void Apply(bool dark)
+    public static void Apply(bool dark) => Apply(CurrentPack, dark);
+
+    public static void Apply(ThemePackDefinition pack, bool dark)
     {
+        CurrentPack = pack;
         IsDark = dark;
         var app = Application.Current;
         if (app is null) return;
 
-        var dict = new ResourceDictionary
-        {
-            Source = new Uri(dark ? DarkUri : LightUri, UriKind.Absolute)
-        };
-
+        var dict = pack.GetPalette(dark).ToResourceDictionary();
         var merged = app.Resources.MergedDictionaries;
         if (merged.Count > 0) merged[0] = dict;
         else merged.Add(dict);

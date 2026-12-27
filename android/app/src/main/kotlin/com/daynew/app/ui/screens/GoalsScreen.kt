@@ -71,7 +71,7 @@ fun GoalsScreen(
         if (goalProgressList.isEmpty()) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = palette.surface2,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, palette.borderSubtle),
@@ -102,7 +102,7 @@ fun GoalsScreen(
                             placementSpec = tween(180, easing = NordMotion.Standard),
                             fadeOutSpec = tween(140, easing = NordMotion.Leave),
                         )
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .nordClickable(pressedScale = 0.985f) {
                             expandedGoalIds = if (isExpanded) {
                                 expandedGoalIds - item.goal.id
@@ -110,7 +110,7 @@ fun GoalsScreen(
                                 expandedGoalIds + item.goal.id
                             }
                         },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = palette.surface2,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, palette.borderSubtle),
@@ -129,7 +129,7 @@ fun GoalsScreen(
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(CircleShape)
                                     .nordClickable(pressedScale = 0.92f) {
                                         haptics.confirm()
                                         onToggleGoalCompleted(item.goal.id)
@@ -139,12 +139,12 @@ fun GoalsScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(20.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (item.goal.isCompleted) palette.success else Color.Transparent)
+                                        .clip(CircleShape)
+                                        .background(if (item.goal.isCompleted) palette.accent else Color.Transparent)
                                         .border(
-                                            1.5.dp,
-                                            if (item.goal.isCompleted) palette.success else palette.borderStrong,
-                                            RoundedCornerShape(6.dp),
+                                            1.4.dp,
+                                            if (item.goal.isCompleted) palette.accent else palette.borderStrong,
+                                            CircleShape,
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {

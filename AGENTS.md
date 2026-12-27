@@ -52,7 +52,8 @@ src/DayNew.App/
     ResponsiveGridPanel.cs    自适应 Bento 网格面板（支持 ColumnSpan 与列水位线错落排布）
     HlcClock.cs               P2-B 混合逻辑时钟（12位毫秒+4位计数+设备ID，Ordinal 单调可比）
   Services/
-    ThemeService.cs           读系统偏好、明暗切换、换掉 MergedDictionaries[0]
+    ThemeCatalog.cs           7 套内置主题包（4 双态 + 2 仅浅色 + 1 仅深色）完整 28 token 色板定义与冻结画刷字典
+    ThemeService.cs           读系统偏好、多主题与明暗切换（支持单态回退至最近双态主题）、换掉 MergedDictionaries[0]
     DayStore.cs               **全库唯一存储**：Schedules / Goals / Tags 三个集合 + 增删查与墓碑记录
     StorageDto.cs             落盘用的 DTO（含 hlc / del / fieldHlcs 与 DeviceSnapshotDto 同步契约）
     StoreFile.cs              本地 JSON 持久化：原子写、防抖 1s、上一版备份、坏文件隔离、字段基线变更追踪与按 ID 合并
@@ -82,6 +83,7 @@ src/DayNew.App/
     BoardVM.cs                标签页的一行（TagRowVM）+ 四象限的一格（QuadrantVM）
     DeadlineVM.cs             截止日期页的按天分组（DeadlineDayGroupVM）+ 目标条目（DeadlineGoalItemVM）
     LaneVM.cs                 一个档位（Kind + 标题 + 卡片集合）
+    ThemePackItemVM.cs        设置页主题色板预览卡 VM（双栏/单栏微缩画刷与选中态）
     NavItemVM.cs              左侧 dock 的一项目（PageKind + 标题 + 图标 + 说明）
     MainViewModel.cs          档位重建、拖拽落点、目标增删、时间与视图页、页面路由、演示数据
   Views/

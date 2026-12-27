@@ -187,7 +187,7 @@ fun ScheduleEditorSheet(
         containerColor = palette.surface4,
         contentColor = palette.textPrimary,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     ) {
         Column(
             modifier = Modifier

@@ -126,9 +126,9 @@ fun DeadlinesScreen(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .nordClickable(pressedScale = 0.985f) { onOpenGoal(goalItem.goalId) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = palette.surface2,
                         shadowElevation = 0.dp,
                         border = BorderStroke(1.dp, palette.borderSubtle),
@@ -540,7 +540,7 @@ fun EisenhowerScreen(
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = palette.surface3,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, palette.borderSubtle),
@@ -605,7 +605,7 @@ fun EisenhowerScreen(
                 val isCollapsed = bucket.kind in collapsedKinds
 
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = palette.surface2,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, palette.borderSubtle),
@@ -724,7 +724,7 @@ fun TagsHubScreen(
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = palette.surface3,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, palette.borderSubtle),
@@ -873,7 +873,7 @@ private fun TagsList(
                 val isExpanded = group.tag.id in expandedTagIds
 
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = palette.surface2,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, palette.borderSubtle),
@@ -997,7 +997,7 @@ private fun SimpleTaxonomyList(
             items(entries, key = { it.id }) { item ->
                 val isExpanded = item.id in expandedIds
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = palette.surface2,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, palette.borderSubtle),
@@ -1096,9 +1096,9 @@ private fun CreateRowCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .nordClickable(pressedScale = 0.985f, onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = palette.surface2,
         shadowElevation = 0.dp,
         border = BorderStroke(1.dp, palette.borderSubtle),
@@ -1142,7 +1142,7 @@ private fun CreateRowCard(
 private fun EmptyPlaceholder(message: String) {
     val palette = LocalNordPalette.current
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = palette.surface2,
         shadowElevation = 0.dp,
         border = BorderStroke(1.dp, palette.borderSubtle),

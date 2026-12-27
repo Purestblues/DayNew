@@ -111,7 +111,7 @@ fun FocusScreen(
         // 1. 主计时英雄卡（全面对齐 PC 端 FocusPageTemplate）
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(12.dp),
             color = palette.surface2,
             border = BorderStroke(1.dp, palette.borderSubtle),
             shadowElevation = 0.dp,
@@ -211,7 +211,7 @@ fun FocusScreen(
                     // 大号等宽数字时钟
                     Text(
                         text = if (state.overtime && state.isCountdown) "+${state.clockText}" else state.clockText,
-                        style = numbers.copy(fontSize = 46.sp, fontWeight = FontWeight.SemiBold),
+                        style = numbers.copy(fontSize = 44.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.3).sp),
                         color = if (state.overtime) palette.warning else palette.textPrimary,
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     )

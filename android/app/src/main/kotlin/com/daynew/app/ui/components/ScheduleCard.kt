@@ -78,6 +78,7 @@ fun ScheduleCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isDraggingGhost: Boolean = false,
+    onMarkFailed: (() -> Unit)? = null,
 ) {
     val palette = LocalNordPalette.current
     val haptics = rememberDayNewHaptics()
@@ -95,9 +96,9 @@ fun ScheduleCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .nordClickable(pressedScale = 0.985f, onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = containerColor,
         shadowElevation = elevation,
         border = BorderStroke(1.dp, borderColor),
@@ -105,14 +106,19 @@ fun ScheduleCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+                .padding(
+                    start = 4.dp,
+                    end = if (onMarkFailed != null && !isEnded) 8.dp else 16.dp,
+                    top = 10.dp,
+                    bottom = 12.dp,
+                ),
             verticalAlignment = Alignment.Top,
         ) {
-            // 48dp × 48dp 安全触控热区复选框
+            // 48dp × 48dp 安全触控热区圆形复选框
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(CircleShape)
                     .nordClickable(
                         pressedScale = 0.92f,
                         role = Role.Checkbox,
@@ -132,8 +138,8 @@ fun ScheduleCard(
             ) {
                 val checkBg by animateColorAsState(
                     targetValue = when {
-                        card.dto.done -> palette.success
-                        isFailed -> palette.danger.copy(alpha = 0.14f)
+                        card.dto.done -> palette.accent
+                        isFailed -> palette.dangerTint
                         else -> Color.Transparent
                     },
                     animationSpec = tween(durationMillis = 140, easing = NordMotion.Standard),
@@ -141,7 +147,7 @@ fun ScheduleCard(
                 )
                 val checkBorder by animateColorAsState(
                     targetValue = when {
-                        card.dto.done -> palette.success
+                        card.dto.done -> palette.accent
                         isFailed -> palette.danger
                         else -> palette.borderStrong
                     },
@@ -151,9 +157,9 @@ fun ScheduleCard(
                 Box(
                     modifier = Modifier
                         .size(20.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(CircleShape)
                         .background(checkBg)
-                        .border(1.5.dp, checkBorder, RoundedCornerShape(6.dp)),
+                        .border(1.4.dp, checkBorder, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
@@ -195,8 +201,8 @@ fun ScheduleCard(
                     Text(
                         text = card.dto.title,
                         color = if (isEnded) palette.textDisabled else palette.textPrimary,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                        fontSize = 14.5.sp,
+                        lineHeight = 21.sp,
                         fontWeight = FontWeight.SemiBold,
                         textDecoration = if (isEnded) TextDecoration.LineThrough else TextDecoration.None,
                         maxLines = 2,
@@ -208,8 +214,9 @@ fun ScheduleCard(
                     Text(
                         text = card.dto.note,
                         color = if (isEnded) palette.textDisabled else palette.textSecondary,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -222,6 +229,7 @@ fun ScheduleCard(
                     card.remindLabel != null ||
                     card.dto.urgent ||
                     card.dto.important ||
+                    !card.goalTitle.isNullOrBlank() ||
                     card.tags.isNotEmpty() ||
                     card.personNames.isNotEmpty() ||
                     card.locationNames.isNotEmpty()
@@ -301,11 +309,72 @@ fun ScheduleCard(
                                 containerColor = palette.surface3,
                             )
                         }
+                        if (!card.goalTitle.isNullOrBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 20.dp)
+                                    .padding(horizontal = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(parseHexColor(card.goalColorHex, palette.accent)),
+                                )
+                                Text(
+                                    text = card.goalTitle,
+                                    color = palette.textSecondary,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.width(2.dp))
+            if (onMarkFailed != null && !isEnded) {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .nordClickable(
+                            pressedScale = 0.94f,
+                            role = Role.Button,
+                            onClick = {
+                                haptics.reject()
+                                onMarkFailed()
+                            },
+                        )
+                        .semantics {
+                            contentDescription = "标为失败 ${card.dto.title}"
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.dangerTint)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "失败",
+                            color = palette.danger,
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier.width(2.dp))
+            }
         }
     }
 }
@@ -319,7 +388,7 @@ private fun MetaPill(
     Box(
         modifier = Modifier
             .defaultMinSize(minHeight = 20.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(containerColor)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
@@ -328,7 +397,7 @@ private fun MetaPill(
             text = text,
             color = textColor,
             style = TextStyle(
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
                 lineHeight = 14.sp,
                 fontWeight = FontWeight.Medium,
                 fontFeatureSettings = "tnum",
@@ -348,9 +417,9 @@ private fun TagPill(
     Row(
         modifier = Modifier
             .defaultMinSize(minHeight = 20.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(palette.surface3)
-            .border(1.dp, palette.borderSubtle, RoundedCornerShape(4.dp))
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(6.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -364,7 +433,7 @@ private fun TagPill(
         Text(
             text = name,
             color = palette.textSecondary,
-            fontSize = 11.sp,
+            fontSize = 11.5.sp,
             lineHeight = 14.sp,
             maxLines = 1,
         )

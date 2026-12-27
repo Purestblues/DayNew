@@ -377,30 +377,12 @@ fun OverviewDragBoard(
                                             card = card,
                                             onToggleDone = { onToggleDone(card.id) },
                                             onClick = { onCardClick(card.id) },
+                                            onMarkFailed = if (lane == LaneKind.OVERDUE && !card.dto.isEnded) {
+                                                { onMarkFailed(card.id) }
+                                            } else {
+                                                null
+                                            },
                                         )
-                                        if (lane == LaneKind.OVERDUE && !card.dto.isEnded) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .defaultMinSize(minHeight = 40.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(palette.danger.copy(alpha = 0.10f))
-                                                    .border(1.dp, palette.danger.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                                                    .nordClickable(pressedScale = 0.98f) {
-                                                        haptics.reject()
-                                                        onMarkFailed(card.id)
-                                                    }
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    text = "标为失败",
-                                                    color = palette.danger,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                )
-                                            }
-                                        }
                                     }
                                 }
                             }

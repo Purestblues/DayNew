@@ -29,6 +29,8 @@ public sealed class LaneVM : ObservableObject
 
     public bool IsOverdue => Kind == LaneKind.Overdue;
 
+    public bool IsToday => Kind == LaneKind.Today;
+
     public ObservableCollection<TaskVM> Items { get; } = new();
 
     public int Count => Items.Count;

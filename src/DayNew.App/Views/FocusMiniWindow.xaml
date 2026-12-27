@@ -29,14 +29,14 @@
             Background="{DynamicResource Surface4}"
             BorderBrush="{DynamicResource BorderStrong}"
             BorderThickness="1"
-            CornerRadius="16"
+            CornerRadius="14"
             RenderOptions.ClearTypeHint="Enabled"
             Cursor="SizeAll">
         <Border.Effect>
             <DropShadowEffect Color="Black" BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.16"/>
         </Border.Effect>
 
-        <Border CornerRadius="15" ClipToBounds="True">
+        <Border CornerRadius="13" ClipToBounds="True">
             <Grid x:Name="ContentHost">
                 <!-- 收起态：类灵动岛紧凑药丸（未悬停/失焦时展示） -->
                 <Grid x:Name="CompactView" MinWidth="136" MaxWidth="236">
@@ -126,7 +126,7 @@
                                            TextTrimming="CharacterEllipsis"
                                            Foreground="{DynamicResource TextPrimary}"/>
                                 <TextBlock Text="{Binding SubStatusText}"
-                                           FontSize="10.5" FontWeight="Medium"
+                                           FontSize="10.5" FontWeight="Normal"
                                            TextTrimming="CharacterEllipsis"
                                            Foreground="{DynamicResource TextTertiary}"
                                            Typography.NumeralAlignment="Tabular"/>

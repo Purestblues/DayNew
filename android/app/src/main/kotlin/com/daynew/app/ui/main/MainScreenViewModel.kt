@@ -30,6 +30,7 @@ import com.daynew.app.sync.SyncCoordinator
 import com.daynew.app.sync.SyncExecutionResult
 import com.daynew.app.sync.SyncPreferencesStore
 import com.daynew.app.sync.SyncStatusUi
+import com.daynew.app.ui.theme.AppThemePack
 import com.daynew.sync.DeadlineRules
 import com.daynew.sync.GoalDto
 import com.daynew.sync.LocationDto
@@ -251,6 +252,8 @@ data class DayNewUiState(
     val editingLocationDraft: LocationDraft? = null,
     val toast: ToastNotice? = null,
     val isDarkThemeOverride: Boolean? = null,
+    val themePack: AppThemePack = AppThemePack.DEFAULT,
+    val lastDualThemePack: AppThemePack = AppThemePack.DEFAULT,
     val workHoursEnabled: Boolean = true,
     val workHoursSegments: List<com.daynew.sync.WorkHourSegmentDto> = com.daynew.sync.WorkHoursRules.defaultSegments(),
     val workHoursError: String? = null,
@@ -299,6 +302,8 @@ class MainScreenViewModel(
         val locationDraft: LocationDraft? = null,
         val toast: ToastNotice? = null,
         val darkOverride: Boolean? = null,
+        val themePack: AppThemePack = AppThemePack.DEFAULT,
+        val lastDualThemePack: AppThemePack = AppThemePack.DEFAULT,
         val workHoursEnabled: Boolean = true,
         val workHoursSegments: List<com.daynew.sync.WorkHourSegmentDto> = com.daynew.sync.WorkHoursRules.defaultSegments(),
         val workHoursError: String? = null,
@@ -311,11 +316,20 @@ class MainScreenViewModel(
         val pendingEncryptedImport: PendingEncryptedImport? = null,
     )
 
+    private val initialThemePack = AppThemePack.fromId(uiPreferences?.getThemePackId())
+    private val initialLastDualThemePack = if (initialThemePack.isDual) {
+        initialThemePack
+    } else {
+        AppThemePack.normalizeDual(uiPreferences?.getLastDualThemePackId())
+    }
+
     private val controlsFlow = MutableStateFlow(
         UiControls(
             timelineDate = nowProvider().toLocalDate(),
             toast = repository.loadNotice?.let { ToastNotice(++toastSequence, it) },
             darkOverride = uiPreferences?.getDarkThemeOverride(),
+            themePack = initialThemePack,
+            lastDualThemePack = initialLastDualThemePack,
             workHoursEnabled = uiPreferences?.isWorkHoursEnabled() ?: true,
             workHoursSegments = uiPreferences?.getWorkHoursSegments() ?: com.daynew.sync.WorkHoursRules.defaultSegments(),
             focusIntervalWorkMinutes = uiPreferences?.getFocusIntervalWorkMinutes() ?: 45,
@@ -908,14 +922,40 @@ class MainScreenViewModel(
         }
     }
 
+    fun selectThemePack(pack: AppThemePack) {
+        val nextDual = if (pack.isDual) pack else controlsFlow.value.lastDualThemePack
+        uiPreferences?.setThemePackId(pack.id)
+        if (pack.isDual) {
+            uiPreferences?.setLastDualThemePackId(pack.id)
+        }
+        controlsFlow.update { it.copy(themePack = pack, lastDualThemePack = nextDual) }
+    }
+
     fun setThemeOverride(override: Boolean?) {
+        if (!controlsFlow.value.themePack.isDual) return
         uiPreferences?.setDarkThemeOverride(override)
         controlsFlow.update { it.copy(darkOverride = override) }
     }
 
     fun toggleTheme(currentlyDark: Boolean) {
-        val next = !currentlyDark
-        setThemeOverride(next)
+        val currentPack = controlsFlow.value.themePack
+        val nextDark = !currentlyDark
+        if (!currentPack.isDual) {
+            val fallback = controlsFlow.value.lastDualThemePack.takeIf { it.isDual } ?: AppThemePack.DEFAULT
+            uiPreferences?.setThemePackId(fallback.id)
+            uiPreferences?.setLastDualThemePackId(fallback.id)
+            uiPreferences?.setDarkThemeOverride(nextDark)
+            controlsFlow.update {
+                it.copy(
+                    themePack = fallback,
+                    lastDualThemePack = fallback,
+                    darkOverride = nextDark,
+                )
+            }
+            showToast("已切回「${fallback.displayName}」${if (nextDark) "深色" else "浅色"}")
+            return
+        }
+        setThemeOverride(nextDark)
     }
 
     fun consumeToast(id: Long) {
@@ -1270,6 +1310,8 @@ class MainScreenViewModel(
             editingLocationDraft = controls.locationDraft,
             toast = controls.toast,
             isDarkThemeOverride = controls.darkOverride,
+            themePack = controls.themePack,
+            lastDualThemePack = controls.lastDualThemePack,
             workHoursEnabled = controls.workHoursEnabled,
             workHoursSegments = controls.workHoursSegments,
             workHoursError = controls.workHoursError,

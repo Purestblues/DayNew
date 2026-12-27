@@ -17,8 +17,26 @@ object DayNewIcons {
 
     val Overview: ImageVector by lazy {
         vector("Overview") {
-            roundRect(3f, 4f, 7f, 16f)
-            roundRect(14f, 4f, 7f, 10f)
+            path(
+                stroke = StrokeBrush,
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(3.5f, 10.5f)
+                lineTo(12f, 3.5f)
+                lineTo(20.5f, 10.5f)
+                moveTo(5.5f, 9.2f)
+                verticalLineTo(19.2f)
+                quadTo(5.5f, 20f, 6.3f, 20f)
+                horizontalLineTo(17.7f)
+                quadTo(18.5f, 20f, 18.5f, 19.2f)
+                verticalLineTo(9.2f)
+                moveTo(9.5f, 20f)
+                verticalLineTo(14.5f)
+                horizontalLineTo(14.5f)
+                verticalLineTo(20f)
+            }
         }
     }
 
