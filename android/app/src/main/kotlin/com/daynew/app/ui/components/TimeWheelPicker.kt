@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.rememberDayNewHaptics
 import com.daynew.sync.WorkHoursRules
@@ -86,12 +87,12 @@ internal fun TimeTriggerCard(
     Column(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(DayNewShapes.ActionButton)
             .background(if (active) palette.selectionPill else palette.surface3)
             .border(
                 width = 1.dp,
                 color = if (active) palette.accent else palette.borderSubtle,
-                shape = RoundedCornerShape(8.dp),
+                shape = DayNewShapes.ActionButton,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -108,7 +109,7 @@ internal fun TimeTriggerCard(
             color = if (hasValue || active) palette.textPrimary else palette.textSecondary,
             style = TextStyle(
                 fontSize = 15.sp,
-                fontWeight = if (hasValue) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (hasValue) FontWeight.Bold else FontWeight.Medium,
                 fontFeatureSettings = "tnum",
             ),
         )
@@ -219,7 +220,7 @@ internal fun TimeWheelPicker(
             horizontalArrangement = Arrangement.End,
         ) {
             Surface(
-                shape = RoundedCornerShape(6.dp),
+                shape = DayNewShapes.Badge,
                 color = if (keyboardMode) palette.selectionPill else palette.surface3,
                 border = BorderStroke(1.dp, if (keyboardMode) palette.accent else palette.borderSubtle),
                 shadowElevation = 0.dp,
@@ -265,7 +266,7 @@ internal fun TimeWheelPicker(
                     label = { Text(if (allow2400) "时间（00:00–24:00）" else "时间（00:00–23:59）") },
                     placeholder = { Text("09:30") },
                     singleLine = true,
-                    textStyle = TextStyle(fontSize = 15.sp, fontFeatureSettings = "tnum"),
+                    textStyle = com.daynew.app.ui.theme.DayNewTypography.Body.copy(fontSize = 15.sp, fontFeatureSettings = "tnum"),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 keyboardError?.let { err ->
@@ -275,10 +276,10 @@ internal fun TimeWheelPicker(
         } else {
             Row(modifier = Modifier.fillMaxWidth()) {
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(text = "时", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text = "时", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(text = "分", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text = "分", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -292,9 +293,9 @@ internal fun TimeWheelPicker(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(DayNewShapes.Control)
                         .background(palette.surface3)
-                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(10.dp)),
+                        .border(1.dp, palette.borderSubtle, DayNewShapes.Control),
                 )
 
                 Row(modifier = Modifier.fillMaxWidth()) {

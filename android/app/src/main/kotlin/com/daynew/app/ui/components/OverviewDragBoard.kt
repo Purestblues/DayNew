@@ -54,7 +54,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.daynew.app.data.LaneKind
 import com.daynew.app.ui.main.ScheduleCardUi
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
+import com.daynew.app.ui.theme.dayNewDarkTopHighlight
 import com.daynew.app.ui.theme.NordMotion
 import com.daynew.app.ui.theme.nordClickable
 import com.daynew.app.ui.theme.rememberDayNewHaptics
@@ -432,10 +434,15 @@ private fun EmptyLanePlaceholder(lane: LaneKind) {
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.dayNewDarkTopHighlight(
+                cornerRadius = DayNewShapes.PillTrackRadius,
+                enabled = palette.isDark,
+                color = palette.cardTopHighlight,
+            ),
+            shape = DayNewShapes.PillTrack,
             color = palette.surface2,
-            shadowElevation = 0.dp,
-            border = BorderStroke(1.dp, palette.borderSubtle),
+            shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+            border = BorderStroke(1.dp, palette.cardBorderSubtle),
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
@@ -446,7 +453,7 @@ private fun EmptyLanePlaceholder(lane: LaneKind) {
                     text = "「${lane.title}」暂无日程",
                     color = palette.textPrimary,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
                 Text(
                     text = "点右下角 ＋ 新建，或长按其它档位卡片拖到这里",

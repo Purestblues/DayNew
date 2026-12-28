@@ -1,0 +1,18 @@
+DayNew Bundled Font Notice
+==========================
+
+DayNew embeds MiSans (static TTF, subsetted) across both Windows (WPF) and
+Android (Jetpack Compose).
+
+- Family Name (normalized): MiSans DayNew
+- Source: MiSans by Xiaomi / Hanyi Fonts (https://hyperos.mi.com/font/zh/)
+- License: MiSans Font Intellectual Property License Agreement (free for
+  personal and commercial use; redistribution/embedding allowed subject to
+  original terms).
+- Weights bundled:
+  * misans_medium.ttf    (usWeightClass=500, from MiSans-Demibold.ttf / 450)
+  * misans_bold.ttf      (usWeightClass=700, from MiSans-Bold.ttf     / 630)
+  * misans_heavy.ttf     (usWeightClass=800, from MiSans-Heavy.ttf    / 700)
+- Subsetting: GB2312 + General Standard Chinese Characters (8105) + common
+  symbols/punctuation + all DayNew UI characters, preserving OpenType `tnum`
+  (tabular numerals) and horizontal UI layout features.

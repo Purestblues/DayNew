@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.times
 import com.daynew.app.data.LaneKind
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.NordMotion
 import com.daynew.app.ui.theme.nordClickable
@@ -79,7 +80,7 @@ fun LaneStrip(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = DayNewShapes.PillTrack,
             color = palette.surface3,
             shadowElevation = 0.dp,
             border = BorderStroke(
@@ -90,7 +91,7 @@ fun LaneStrip(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(3.dp),
+                    .padding(4.dp),
             ) {
                 val slotCount = LaneKind.entries.size
                 val gap = 3.dp
@@ -103,12 +104,12 @@ fun LaneStrip(
                             .width(slotWidth)
                             .height(44.dp)
                             .graphicsLayer {
-                                val raw = pagerPositionProvider!!.invoke()
+                                val raw = pagerPositionProvider.invoke()
                                 translationX = raw.coerceIn(0f, (slotCount - 1).toFloat()) * stepPx
                             }
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(DayNewShapes.PillThumb)
                             .background(palette.surface2)
-                            .border(1.dp, palette.borderStrong, RoundedCornerShape(10.dp)),
+                            .border(1.dp, palette.cardBorderSubtle, DayNewShapes.PillThumb),
                     )
                 }
 
@@ -156,7 +157,7 @@ fun LaneStrip(
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 44.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(DayNewShapes.PillThumb)
                                 .then(
                                     if (useLivePill) {
                                         Modifier
@@ -181,7 +182,7 @@ fun LaneStrip(
                                     text = lane.title,
                                     color = titleColor,
                                     fontSize = 12.5.sp,
-                                    fontWeight = if (isSelected || isHoveredTarget) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontWeight = if (isSelected || isHoveredTarget) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
                                 )
                                 if (count > 0) {
@@ -214,7 +215,7 @@ fun LaneStrip(
                 text = hint,
                 color = if (hoveredLane != null) palette.accent else palette.textSecondary,
                 fontSize = 11.5.sp,
-                fontWeight = if (hoveredLane != null) FontWeight.Medium else FontWeight.Normal,
+                fontWeight = if (hoveredLane != null) FontWeight.Medium else FontWeight.Medium,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }

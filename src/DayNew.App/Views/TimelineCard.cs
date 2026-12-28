@@ -3,12 +3,19 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using DayNew.Core;
 using DayNew.ViewModels;
 
 namespace DayNew.Views;
 
-public sealed class TimelineCard : Border
+public sealed class TimelineCard : SquircleBorder
 {
+    public TimelineCard()
+    {
+        AdaptiveShortRadius = true;
+        ClipToCorner = true;
+    }
+
     public event EventHandler? EditRequested;
 
     protected override AutomationPeer OnCreateAutomationPeer() => new CardPeer(this);

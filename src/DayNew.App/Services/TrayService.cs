@@ -450,7 +450,7 @@ public sealed class TrayService : IDisposable
             {
                 Text = text,
                 FontSize = 12.5,
-                FontWeight = isSemiBold ? FontWeights.SemiBold : FontWeights.Medium,
+                FontWeight = isSemiBold ? FontWeights.Bold : FontWeights.Medium,
                 VerticalAlignment = VerticalAlignment.Center
             };
             if (Application.Current?.TryFindResource("AppFont") is FontFamily appFont)

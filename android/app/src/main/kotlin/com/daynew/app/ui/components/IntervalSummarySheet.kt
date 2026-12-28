@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.daynew.app.data.DayNewRepository
 import com.daynew.app.focus.FocusIntervalRecord
 import com.daynew.app.focus.FocusIntervalSummary
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.rememberDayNewHaptics
 import com.daynew.sync.GoalDto
@@ -81,13 +82,13 @@ fun IntervalSummarySheet(
             repeat(summary.focusSegments.size) { add(IntervalItemDraft()) }
         }
     }
-    val numbers = TextStyle(fontFeatureSettings = "tnum")
+    val numbers = TextStyle(fontFamily = com.daynew.app.ui.theme.DayNewFontFamily, fontFeatureSettings = "tnum")
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = palette.surface4,
-        shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
+        shape = DayNewShapes.BottomSheet,
     ) {
         Column(
             modifier = Modifier
@@ -101,7 +102,7 @@ fun IntervalSummarySheet(
                 text = "已完成 ${summary.completedRounds} 轮自动间歇",
                 color = palette.textPrimary,
                 fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
             )
             Text(
                 text = "总专注 ${formatDurationCn(summary.totalFocusMs)} · 总休息 ${formatDurationCn(summary.totalBreakMs)} · 已自动写入休息 ${summary.persistedBreakCount} 条",
@@ -179,7 +180,7 @@ fun IntervalSummarySheet(
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 48.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = DayNewShapes.Control,
                     border = BorderStroke(1.dp, palette.borderSubtle),
                 ) {
                     Text("暂不保存", color = palette.textSecondary)
@@ -206,13 +207,13 @@ fun IntervalSummarySheet(
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 48.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = DayNewShapes.Control,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accent,
                         contentColor = palette.onAccent,
                     ),
                 ) {
-                    Text("写入日程表", fontWeight = FontWeight.SemiBold)
+                    Text("写入日程表", fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -236,7 +237,7 @@ private fun IntervalDraftCard(
     val palette = LocalNordPalette.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = DayNewShapes.Control,
         color = palette.surface3,
         border = BorderStroke(1.dp, palette.borderSubtle),
         shadowElevation = 0.dp,
@@ -251,7 +252,7 @@ private fun IntervalDraftCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(header, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(header, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     if (!rangeText.isNullOrBlank()) {
                         Text(
                             rangeText,
@@ -275,7 +276,7 @@ private fun IntervalDraftCard(
                 onValueChange = { onChange(draft.copy(title = it)) },
                 placeholder = { Text("专注标题（留空默认「专注」）", color = palette.textDisabled, fontSize = 12.5.sp) },
                 singleLine = true,
-                shape = RoundedCornerShape(8.dp),
+                shape = DayNewShapes.Control,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = palette.surface2,
                     unfocusedContainerColor = palette.surface2,
@@ -291,7 +292,7 @@ private fun IntervalDraftCard(
                 placeholder = { Text("备注（可选）", color = palette.textDisabled, fontSize = 12.5.sp) },
                 minLines = 2,
                 maxLines = 4,
-                shape = RoundedCornerShape(8.dp),
+                shape = DayNewShapes.Control,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = palette.surface2,
                     unfocusedContainerColor = palette.surface2,

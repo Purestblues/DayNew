@@ -24,20 +24,20 @@
         <core:RatioToWidthConverter x:Key="RatioToWidth"/>
     </Window.Resources>
 
-    <Border x:Name="ShellBorder"
+    <core:SquircleBorder x:Name="ShellBorder"
             Margin="18"
             Background="{DynamicResource Surface4}"
             BorderBrush="{DynamicResource BorderStrong}"
             BorderThickness="1"
-            CornerRadius="14"
+            CornerRadius="18"
+            ClipToCorner="True"
             RenderOptions.ClearTypeHint="Enabled"
             Cursor="SizeAll">
         <Border.Effect>
             <DropShadowEffect Color="Black" BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.16"/>
         </Border.Effect>
 
-        <Border CornerRadius="13" ClipToBounds="True">
-            <Grid x:Name="ContentHost">
+        <Grid x:Name="ContentHost">
                 <!-- 收起态：类灵动岛紧凑药丸（未悬停/失焦时展示） -->
                 <Grid x:Name="CompactView" MinWidth="136" MaxWidth="236">
                     <!-- 收起 · 进行中 -->
@@ -61,13 +61,13 @@
 
                             <TextBlock Grid.Column="1" Text="{Binding DisplayTitle}"
                                        MaxWidth="118"
-                                       FontSize="12" FontWeight="SemiBold"
+                                       FontSize="12" FontWeight="Bold"
                                        VerticalAlignment="Center" Margin="0,0,10,0"
                                        TextTrimming="CharacterEllipsis"
                                        Foreground="{DynamicResource TextPrimary}"/>
 
                             <TextBlock Grid.Column="2" Text="{Binding TimeText}"
-                                       FontSize="13.5" FontWeight="SemiBold"
+                                       FontSize="13.5" FontWeight="ExtraBold"
                                        VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextPrimary}"
                                        Typography.NumeralAlignment="Tabular"/>
@@ -95,7 +95,7 @@
                                 Visibility="{Binding IsIdle, Converter={StaticResource BoolToVisible}}">
                         <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,7,0"
                                  Fill="{DynamicResource TextDisabled}"/>
-                        <TextBlock Text="专注空闲" FontSize="12" FontWeight="SemiBold"
+                        <TextBlock Text="专注空闲" FontSize="12" FontWeight="Bold"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextSecondary}"/>
                         <TextBlock Text="&#xE916;" FontFamily="{StaticResource IconFont}"
@@ -122,18 +122,18 @@
 
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
                                 <TextBlock Text="{Binding DisplayTitle}"
-                                           FontSize="13" FontWeight="SemiBold"
+                                           FontSize="13" FontWeight="Bold"
                                            TextTrimming="CharacterEllipsis"
                                            Foreground="{DynamicResource TextPrimary}"/>
                                 <TextBlock Text="{Binding SubStatusText}"
-                                           FontSize="10.5" FontWeight="Normal"
+                                           FontSize="10.5" FontWeight="Medium"
                                            TextTrimming="CharacterEllipsis"
                                            Foreground="{DynamicResource TextTertiary}"
                                            Typography.NumeralAlignment="Tabular"/>
                             </StackPanel>
 
                             <TextBlock Grid.Column="2" Text="{Binding TimeText}"
-                                       FontSize="18" FontWeight="SemiBold"
+                                       FontSize="18" FontWeight="ExtraBold"
                                        VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextPrimary}"
                                        Typography.NumeralAlignment="Tabular"/>
@@ -211,9 +211,9 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
-                            <TextBlock Text="专注空闲中" FontSize="12.5" FontWeight="SemiBold"
+                            <TextBlock Text="专注空闲中" FontSize="12.5" FontWeight="Bold"
                                        Foreground="{DynamicResource TextPrimary}"/>
-                            <TextBlock Text="可随时开启自由正计时" FontSize="10.5"
+                            <TextBlock Text="可随时开启自由正计时" FontSize="10.5" FontWeight="Medium"
                                        Foreground="{DynamicResource TextTertiary}"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Cursor="Arrow">
@@ -235,8 +235,7 @@
                     </Grid>
                 </Grid>
             </Grid>
-        </Border>
-    </Border>
+    </core:SquircleBorder>
 
     <Window.Style>
         <Style TargetType="Window"/>

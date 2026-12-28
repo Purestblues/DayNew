@@ -228,6 +228,16 @@ src/DayNew.App/
     - `--tray` 静默启动只调用 `WindowInteropHelper.EnsureHandle()` 建出窗口句柄、不调用 `Show()`，这是为了让单实例唤醒（`WmShowMainWindow`）能拉起窗口，不要改成先 `Show` 再 `Hide`。
     - 自启写在当前用户注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`（参数 `--tray`，无需管理员权限），卸载时由 `Program.cs` 里的 Velopack 钩子自动清掉（并清理通知注册）。
     - 托盘悬浮提示（`NotifyIcon.Text`）不得超过 127 字符。
+31. **双端统一内嵌字体规范（MiSans）**：
+    - 双端均内置 3 个由 `scripts/build_fonts.py` 从 `MiSans.zip` 裁剪生成的静态 TTF（单端共 6.03 MB，9,247 字形，涵盖 8105 通用规范汉字 + GB2312 + 标点符号 + UI 文案 + 原生 OpenType `tnum` 等宽数字），极罕见生僻字与 Emoji 自动回落系统字体。
+    - 偏厚三档字重（统一规范家族名为 `MiSans DayNew`，避免 WPF 误匹配）：`Medium (500)`（正文/备注/输入/元信息 ← `MiSans-Demibold` 450）、`Bold (700)`（卡片/分区标题/按钮/标签/导航选中态 ← `MiSans-Bold` 630）、`ExtraBold (800)`（页面大标题/专注倒计时 ← `MiSans-Heavy` 700）。
+    - Windows 字体位于 `src/DayNew.App/Assets/Fonts/misans_*.ttf`（`FONT-NOTICE.txt` 记录来源），`AppFont` 为 `#MiSans DayNew` → 系统字体；`IconFont` 保持不变。Android 字体位于 `android/app/src/main/res/font/misans_*.ttf`，由 `Type.kt` 直接定义原生 Compose `FontFamily`。
+    - 重新构建字体：`python scripts/build_fonts.py`。
+32. **双端统一 Apple 连续曲率（Squircle）与 5 级同心圆角规范**：
+    - 双端共享同一套 Figma/Apple 连续曲率（`smoothing = 0.6`）与 5 级同心圆角阶梯（`R_outer = R_inner + padding`）：弹窗/底部抽屉 `24`（内边距 `10` → 分组卡 `14`）、档位列/四象限大框 `22`（内边距 `8` → 内卡片 `14`）、主卡片 `14`、交互控件（按钮/输入框/导航选中态/分段器/时间选择器项）`10`、微徽章（紧急/重要/失败/逾期/时间强调轻签）`6`；时间轴日程块按高度自适应（`< 34 -> 6`，`< 52 -> 10`，`>= 52 -> 14`）。
+    - **Windows 端实现**：`Core/SquircleGeometry.cs` + `Core/SquircleBorder.cs`（继承 `Border`，保持全部 `as Border` / 拖拽命中逻辑兼容；浅色模式在 `OnRender` 直接画 4 层极低透明度矢量影，绝不对文字卡片使用 `DropShadowEffect` 防止 ClearType 发虚；深色模式通过 `CardTopHighlight` 沿顶边画 1px 微高光）。`Views/TimelineCard.cs` 继承 `SquircleBorder` 并默认开启 `AdaptiveShortRadius` + `ClipToCorner`。7 套主题在 `ThemeCatalog.cs` / `Light.xaml` / `Dark.xaml` 同步维护 `CardBorderSubtle`、`CardTopHighlight`、`CardShadowBase`。
+    - **Android 端实现**：`ui/theme/SquircleShape.kt`（原生 `Shape` / `Outline.Generic` + `DayNewShapes` + `DayNewCardSurface`），浅色微影 `1.5.dp`、深色 `0.dp` + `dayNewDarkTopHighlight`；Glance 桌面小组件受 `RemoteViews` 限制仅对齐圆角数值（`14 / 10 / 6`）。
+    - **卡片清透分层排版**：顶部主行（勾选圆点 + 目标色点 + `Bold` 标题），底部次行仅对「失败 / 逾期 / 紧急 / 重要」保留 `6` 小徽章、对时间段/截止时刻用柔和强调轻签高亮，其余日期/重复/提醒/标签/人物/地点合并为干净灰字（`tnum`）。
 
 ## 常用命令
 

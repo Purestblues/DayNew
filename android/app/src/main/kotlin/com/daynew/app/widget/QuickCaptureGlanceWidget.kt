@@ -71,7 +71,7 @@ class QuickCaptureGlanceWidget : GlanceAppWidget() {
                     modifier = GlanceModifier
                         .size(32.dp)
                         .background(colors.accent)
-                        .cornerRadius(11.dp),
+                        .cornerRadius(10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -91,7 +91,7 @@ class QuickCaptureGlanceWidget : GlanceAppWidget() {
                         style = TextStyle(
                             color = colors.textPrimary,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.Bold,
                         ),
                     )
                     Text(
@@ -100,6 +100,7 @@ class QuickCaptureGlanceWidget : GlanceAppWidget() {
                         style = TextStyle(
                             color = colors.textSecondary,
                             fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
                         ),
                     )
                 }

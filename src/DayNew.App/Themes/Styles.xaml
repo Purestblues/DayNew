@@ -1,8 +1,9 @@
 ﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:core="clr-namespace:DayNew.Core">
 
-    <!-- ============ 字体 ============ -->
-    <FontFamily x:Key="AppFont">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
+    <!-- ============ 字体（内嵌 MiSans 三档：Demibold 500 / Bold 700 / Heavy 800） ============ -->
+    <FontFamily x:Key="AppFont">pack://application:,,,/Assets/Fonts/#MiSans DayNew, Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
     <!-- ============ 动效常量（nord-frost-ui：<=225ms，无回弹） ============ -->
@@ -16,7 +17,7 @@
         <Setter Property="FontFamily" Value="{StaticResource AppFont}"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
         <Setter Property="FontSize" Value="13"/>
-        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="FontWeight" Value="Medium"/>
         <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
         <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
         <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
@@ -24,33 +25,33 @@
 
     <Style x:Key="PageTitleText" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
         <Setter Property="FontSize" Value="20"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="LineHeight" Value="26"/>
+        <Setter Property="FontWeight" Value="ExtraBold"/>
+        <Setter Property="LineHeight" Value="28"/>
     </Style>
 
     <Style x:Key="SectionTitleText" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
         <Setter Property="FontSize" Value="15"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="LineHeight" Value="20.5"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="LineHeight" Value="21"/>
     </Style>
 
     <Style x:Key="Eyebrow" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
         <Setter Property="FontSize" Value="12"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontWeight" Value="Bold"/>
         <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
         <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
     </Style>
 
     <Style x:Key="CardTitle" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
         <Setter Property="FontSize" Value="13.5"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontWeight" Value="Bold"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
-        <Setter Property="LineHeight" Value="19.5"/>
+        <Setter Property="LineHeight" Value="20"/>
     </Style>
 
     <Style x:Key="Caption" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
         <Setter Property="FontSize" Value="11.5"/>
-        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="FontWeight" Value="Medium"/>
         <Setter Property="Foreground" Value="{DynamicResource TextTertiary}"/>
         <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
     </Style>
@@ -69,22 +70,22 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    <core:SquircleBorder x:Name="bd" Background="{TemplateBinding Background}"
                             BorderBrush="Transparent" BorderThickness="1"
-                            CornerRadius="7" RenderTransformOrigin="0.5,0.5">
+                            CornerRadius="10" RenderTransformOrigin="0.5,0.5">
                         <Border.RenderTransform>
                             <ScaleTransform x:Name="bdScale" ScaleX="1" ScaleY="1"/>
                         </Border.RenderTransform>
                         <Grid>
-                            <Border x:Name="hoverLayer" Background="{DynamicResource HoverOverlay}"
-                                    CornerRadius="6" Opacity="0" IsHitTestVisible="False"/>
-                            <Border x:Name="pressedLayer" Background="{DynamicResource PressedOverlay}"
-                                    CornerRadius="6" Opacity="0" IsHitTestVisible="False"/>
+                            <core:SquircleBorder x:Name="hoverLayer" Background="{DynamicResource HoverOverlay}"
+                                    CornerRadius="9" Opacity="0" IsHitTestVisible="False"/>
+                            <core:SquircleBorder x:Name="pressedLayer" Background="{DynamicResource PressedOverlay}"
+                                    CornerRadius="9" Opacity="0" IsHitTestVisible="False"/>
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="Center"/>
                         </Grid>
-                    </Border>
+                    </core:SquircleBorder>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Trigger.EnterActions>
@@ -346,14 +347,15 @@
         </Setter>
     </Style>
 
-    <!-- ============ 卡片外框 ============ -->
-    <Style x:Key="CardBorder" TargetType="Border">
+    <!-- ============ 卡片外框（Apple 连续曲率 R=14 + 柔和矢量影 / 深色微高光） ============ -->
+    <Style x:Key="CardBorder" TargetType="core:SquircleBorder">
         <Setter Property="Background" Value="{DynamicResource Surface2}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderSubtle}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="10"/>
+        <Setter Property="CornerRadius" Value="14"/>
+        <Setter Property="Elevation" Value="1"/>
         <Setter Property="Padding" Value="14,12"/>
-        <Setter Property="Margin" Value="0,0,0,10"/>
+        <Setter Property="Margin" Value="0,0,0,8"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Style.Triggers>
@@ -363,13 +365,13 @@
         </Style.Triggers>
     </Style>
 
-    <!-- ============ 档位列 ============ -->
-    <Style x:Key="LaneBorder" TargetType="Border">
+    <!-- ============ 档位列（同心：R_外 22 = R_内 14 + 内边距 8） ============ -->
+    <Style x:Key="LaneBorder" TargetType="core:SquircleBorder">
         <Setter Property="Background" Value="{DynamicResource SurfaceLane}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="12"/>
-        <Setter Property="Padding" Value="10,10,10,6"/>
+        <Setter Property="CornerRadius" Value="22"/>
+        <Setter Property="Padding" Value="8,10,8,6"/>
         <Setter Property="Margin" Value="5,0"/>
         <Setter Property="AllowDrop" Value="True"/>
     </Style>
@@ -377,7 +379,7 @@
     <Style x:Key="SubtleInput" TargetType="TextBox">
         <Setter Property="FontFamily" Value="{StaticResource AppFont}"/>
         <Setter Property="FontSize" Value="13"/>
-        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="FontWeight" Value="Medium"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
         <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
         <Setter Property="Background" Value="{DynamicResource Surface3}"/>
@@ -386,14 +388,14 @@
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
                     <Grid>
-                        <Border Background="{TemplateBinding Background}"
+                        <core:SquircleBorder Background="{TemplateBinding Background}"
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                                CornerRadius="7" Padding="9,6">
+                                CornerRadius="10" Padding="10,7">
                             <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
                                           VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
                                           HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"/>
-                        </Border>
-                        <Border x:Name="focusRing" CornerRadius="7"
+                        </core:SquircleBorder>
+                        <core:SquircleBorder x:Name="focusRing" CornerRadius="10"
                                 BorderBrush="{DynamicResource Accent}" BorderThickness="1"
                                 Opacity="0" IsHitTestVisible="False"/>
                     </Grid>
@@ -425,7 +427,7 @@
     <Style x:Key="SubtlePasswordBox" TargetType="PasswordBox">
         <Setter Property="FontFamily" Value="{StaticResource AppFont}"/>
         <Setter Property="FontSize" Value="13"/>
-        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="FontWeight" Value="Medium"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
         <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
         <Setter Property="Background" Value="{DynamicResource Surface3}"/>
@@ -434,14 +436,14 @@
             <Setter.Value>
                 <ControlTemplate TargetType="PasswordBox">
                     <Grid>
-                        <Border Background="{TemplateBinding Background}"
+                        <core:SquircleBorder Background="{TemplateBinding Background}"
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                                CornerRadius="7" Padding="9,6">
+                                CornerRadius="10" Padding="10,7">
                             <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
                                           VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
                                           HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"/>
-                        </Border>
-                        <Border x:Name="focusRing" CornerRadius="7"
+                        </core:SquircleBorder>
+                        <core:SquircleBorder x:Name="focusRing" CornerRadius="10"
                                 BorderBrush="{DynamicResource Accent}" BorderThickness="1"
                                 Opacity="0" IsHitTestVisible="False"/>
                     </Grid>
@@ -473,7 +475,7 @@
     <!-- ============ 标签 chip ============ -->
     <Style x:Key="TagChip" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource Surface3}"/>
-        <Setter Property="CornerRadius" Value="5"/>
+        <Setter Property="CornerRadius" Value="6"/>
         <Setter Property="Padding" Value="6,2"/>
         <Setter Property="Margin" Value="0,0,4,4"/>
     </Style>
@@ -505,19 +507,19 @@
                                     <Border x:Name="topDivider" Height="1" Margin="6,16,6,16"
                                             Background="{DynamicResource BorderSubtle}"
                                             Visibility="Collapsed"/>
-                                    <Border x:Name="bd" Background="Transparent" CornerRadius="8" Height="36"
+                                    <core:SquircleBorder x:Name="bd" Background="Transparent" CornerRadius="10" Height="36"
                                             RenderTransformOrigin="0.5,0.5">
                                         <Border.RenderTransform>
                                             <ScaleTransform x:Name="bdScale" ScaleX="1" ScaleY="1"/>
                                         </Border.RenderTransform>
                                         <Grid>
-                                            <Border x:Name="hoverLayer" Background="{DynamicResource HoverOverlay}"
-                                                    CornerRadius="8" Opacity="0" IsHitTestVisible="False"/>
-                                            <Border x:Name="pillLayer" Background="{DynamicResource SelectionPill}"
-                                                    CornerRadius="8" Opacity="0" IsHitTestVisible="False"/>
+                                            <core:SquircleBorder x:Name="hoverLayer" Background="{DynamicResource HoverOverlay}"
+                                                    CornerRadius="10" Opacity="0" IsHitTestVisible="False"/>
+                                            <core:SquircleBorder x:Name="pillLayer" Background="{DynamicResource SelectionPill}"
+                                                    CornerRadius="10" Opacity="0" IsHitTestVisible="False"/>
                                             <ContentPresenter VerticalAlignment="Center" Margin="10,0"/>
                                         </Grid>
-                                    </Border>
+                                    </core:SquircleBorder>
                                 </StackPanel>
                                 <ControlTemplate.Triggers>
                                     <DataTrigger Binding="{Binding HasTopDivider}" Value="True">
@@ -599,11 +601,11 @@
         </Setter>
     </Style>
 
-    <!-- ============ 四象限格子 ============ -->
-    <Style x:Key="QuadCell" TargetType="Border" BasedOn="{StaticResource LaneBorder}">
+    <!-- ============ 四象限格子（同心：R_外 22 = R_内 14 + 内边距 8） ============ -->
+    <Style x:Key="QuadCell" TargetType="core:SquircleBorder" BasedOn="{StaticResource LaneBorder}">
         <Setter Property="Background" Value="{DynamicResource SurfaceLane}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
-        <Setter Property="CornerRadius" Value="12"/>
+        <Setter Property="CornerRadius" Value="22"/>
     </Style>
 
     <!-- ============ 标记 chip（紧急 / 重要） ============ -->
@@ -618,7 +620,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="bd" Background="{DynamicResource Surface3}" CornerRadius="5"
+                    <Border x:Name="bd" Background="{DynamicResource Surface3}" CornerRadius="6"
                             BorderBrush="Transparent" BorderThickness="1"
                             RenderTransformOrigin="0.5,0.5">
                         <Border.RenderTransform>
@@ -626,10 +628,10 @@
                         </Border.RenderTransform>
                         <Grid>
                             <Border x:Name="hoverLayer" Background="{DynamicResource HoverOverlay}"
-                                    CornerRadius="4" Opacity="0" IsHitTestVisible="False"/>
+                                    CornerRadius="5" Opacity="0" IsHitTestVisible="False"/>
                             <Border x:Name="checkedLayer" Background="{DynamicResource AccentTint}"
                                     BorderBrush="{DynamicResource Accent}" BorderThickness="1"
-                                    Margin="-1" CornerRadius="5" Opacity="0" IsHitTestVisible="False"/>
+                                    Margin="-1" CornerRadius="6" Opacity="0" IsHitTestVisible="False"/>
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
@@ -711,7 +713,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="bd" Background="{DynamicResource Surface3}" CornerRadius="4"
+                    <Border x:Name="bd" Background="{DynamicResource Surface3}" CornerRadius="6"
                             BorderBrush="Transparent" BorderThickness="1"
                             RenderTransformOrigin="0.5,0.5">
                         <Border.RenderTransform>
@@ -719,10 +721,10 @@
                         </Border.RenderTransform>
                         <Grid>
                             <Border x:Name="hoverLayer" Background="{DynamicResource HoverOverlay}"
-                                    CornerRadius="3" Opacity="0" IsHitTestVisible="False"/>
+                                    CornerRadius="5" Opacity="0" IsHitTestVisible="False"/>
                             <Border x:Name="checkedLayer" Background="{DynamicResource DangerTint}"
                                     BorderBrush="{DynamicResource Danger}" BorderThickness="1"
-                                    Margin="-1" CornerRadius="4" Opacity="0" IsHitTestVisible="False"/>
+                                    Margin="-1" CornerRadius="6" Opacity="0" IsHitTestVisible="False"/>
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
@@ -753,20 +755,20 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="bd" Background="Transparent" CornerRadius="6"
+                    <core:SquircleBorder x:Name="bd" Background="Transparent" CornerRadius="10"
                             RenderTransformOrigin="0.5,0.5">
                         <Border.RenderTransform>
                             <ScaleTransform x:Name="bdScale" ScaleX="1" ScaleY="1"/>
                         </Border.RenderTransform>
                         <Grid>
-                            <Border x:Name="hoverLayer" Background="{DynamicResource HoverOverlay}"
-                                    CornerRadius="6" Opacity="0" IsHitTestVisible="False"/>
-                            <Border x:Name="checkedLayer" Background="{DynamicResource SelectionPill}"
-                                    CornerRadius="6" Opacity="0" IsHitTestVisible="False"/>
+                            <core:SquircleBorder x:Name="hoverLayer" Background="{DynamicResource HoverOverlay}"
+                                    CornerRadius="10" Opacity="0" IsHitTestVisible="False"/>
+                            <core:SquircleBorder x:Name="checkedLayer" Background="{DynamicResource SelectionPill}"
+                                    CornerRadius="10" Opacity="0" IsHitTestVisible="False"/>
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
-                    </Border>
+                    </core:SquircleBorder>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Trigger.EnterActions>
@@ -810,7 +812,7 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
-                            <Setter Property="FontWeight" Value="SemiBold"/>
+                            <Setter Property="FontWeight" Value="Bold"/>
                             <Setter TargetName="checkedLayer" Property="Opacity" Value="1"/>
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
@@ -850,7 +852,7 @@
 
     <Style x:Key="NavLabel" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
         <Setter Property="FontSize" Value="12.5"/>
-        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="FontWeight" Value="Bold"/>
         <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
@@ -981,7 +983,7 @@
     </Style>
 
     <!-- ============ 卡片网格（标签页 / 目标页 / 四象限） ============ -->
-    <Style x:Key="GridCard" TargetType="Border" BasedOn="{StaticResource CardBorder}">
+    <Style x:Key="GridCard" TargetType="core:SquircleBorder" BasedOn="{StaticResource CardBorder}">
         <Setter Property="Margin" Value="0"/>
         <Setter Property="Padding" Value="14,12"/>
         <Setter Property="Cursor" Value="Arrow"/>
@@ -990,7 +992,7 @@
     <!-- ============ 弹窗 ============ -->
     <Style x:Key="EditorLabel" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
         <Setter Property="FontSize" Value="12"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontWeight" Value="Bold"/>
         <Setter Property="Foreground" Value="{DynamicResource TextTertiary}"/>
         <Setter Property="VerticalAlignment" Value="Top"/>
         <Setter Property="Margin" Value="0,9,0,0"/>
@@ -999,7 +1001,7 @@
     <Style x:Key="PrimaryButton" TargetType="Button">
         <Setter Property="FontFamily" Value="{StaticResource AppFont}"/>
         <Setter Property="FontSize" Value="12.5"/>
-        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="FontWeight" Value="Bold"/>
         <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
         <Setter Property="Background" Value="{DynamicResource Accent}"/>
         <Setter Property="Padding" Value="16,7"/>
@@ -1008,20 +1010,20 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="bd" Background="{TemplateBinding Background}"
-                            CornerRadius="7" RenderTransformOrigin="0.5,0.5">
+                    <core:SquircleBorder x:Name="bd" Background="{TemplateBinding Background}"
+                            CornerRadius="10" RenderTransformOrigin="0.5,0.5">
                         <Border.RenderTransform>
                             <ScaleTransform x:Name="bdScale" ScaleX="1" ScaleY="1"/>
                         </Border.RenderTransform>
                         <Grid>
-                            <Border x:Name="hoverLayer" Background="{DynamicResource AccentHover}"
-                                    CornerRadius="7" Opacity="0" IsHitTestVisible="False"/>
-                            <Border x:Name="pressedLayer" Background="{DynamicResource PressedOverlay}"
-                                    CornerRadius="7" Opacity="0" IsHitTestVisible="False"/>
+                            <core:SquircleBorder x:Name="hoverLayer" Background="{DynamicResource AccentHover}"
+                                    CornerRadius="10" Opacity="0" IsHitTestVisible="False"/>
+                            <core:SquircleBorder x:Name="pressedLayer" Background="{DynamicResource PressedOverlay}"
+                                    CornerRadius="10" Opacity="0" IsHitTestVisible="False"/>
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
-                    </Border>
+                    </core:SquircleBorder>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Trigger.EnterActions>
@@ -1136,18 +1138,18 @@
         <Setter Property="Background" Value="{DynamicResource Surface4}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Padding" Value="5"/>
+        <Setter Property="Padding" Value="4"/>
         <Setter Property="HasDropShadow" Value="True"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
-                    <Border Background="{TemplateBinding Background}"
+                    <core:SquircleBorder Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="10" Padding="{TemplateBinding Padding}"
+                            CornerRadius="14" Padding="{TemplateBinding Padding}"
                             SnapsToDevicePixels="True">
                         <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
-                    </Border>
+                    </core:SquircleBorder>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -1156,7 +1158,7 @@
     <Style TargetType="MenuItem">
         <Setter Property="FontFamily" Value="{StaticResource AppFont}"/>
         <Setter Property="FontSize" Value="12.5"/>
-        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="FontWeight" Value="Medium"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Padding" Value="10,6"/>
@@ -1164,7 +1166,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
-                    <Border x:Name="bd" Background="Transparent" CornerRadius="6" Margin="0,1">
+                    <core:SquircleBorder x:Name="bd" Background="Transparent" CornerRadius="10" Margin="0,1">
                         <Grid Margin="{TemplateBinding Padding}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="18"/>
@@ -1178,7 +1180,7 @@
                                               RecognizesAccessKey="True"
                                               VerticalAlignment="Center"/>
                         </Grid>
-                    </Border>
+                    </core:SquircleBorder>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="checkGlyph" Property="Visibility" Value="Visible"/>
@@ -1218,16 +1220,16 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="bd" Background="{DynamicResource Surface2}"
-                            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                            CornerRadius="10" Padding="{TemplateBinding Padding}"
+                    <core:SquircleBorder x:Name="bd" Background="{DynamicResource Surface2}"
+                            BorderBrush="{DynamicResource CardBorderSubtle}" BorderThickness="1"
+                            CornerRadius="14" Elevation="1" Padding="{TemplateBinding Padding}"
                             RenderTransformOrigin="0.5,0.5">
                         <Border.RenderTransform>
                             <ScaleTransform x:Name="bdScale" ScaleX="1" ScaleY="1"/>
                         </Border.RenderTransform>
                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-                    </Border>
+                    </core:SquircleBorder>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource BorderStrong}"/>

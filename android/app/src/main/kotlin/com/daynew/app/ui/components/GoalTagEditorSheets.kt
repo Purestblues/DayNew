@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.daynew.app.data.GoalDraft
 import com.daynew.app.data.TagDraft
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
 import java.time.LocalDate
 
@@ -79,7 +80,7 @@ fun GoalEditorSheet(
         containerColor = palette.surface4,
         contentColor = palette.textPrimary,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = DayNewShapes.BottomSheet,
     ) {
         Column(
             modifier = Modifier
@@ -98,7 +99,7 @@ fun GoalEditorSheet(
                     text = if (draft.id == null) "新建目标" else "编辑目标",
                     color = palette.textPrimary,
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
                 if (draft.id != null) {
                     IconButton(
@@ -121,6 +122,7 @@ fun GoalEditorSheet(
                 label = { Text("目标名称") },
                 placeholder = { Text("例如：完成 A3 全页面补全") },
                 singleLine = true,
+                shape = DayNewShapes.Field,
                 modifier = Modifier.fillMaxWidth(),
                 colors = editorFieldColors(),
             )
@@ -129,7 +131,7 @@ fun GoalEditorSheet(
                 text = "目标颜色",
                 color = palette.textSecondary,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
             )
             SwatchRow(
                 selectedHex = draft.color,
@@ -142,7 +144,8 @@ fun GoalEditorSheet(
                 label = { Text("截止日期（可选，yyyy-MM-dd 或带 HH:mm）") },
                 placeholder = { Text("2026-12-31 18:00") },
                 singleLine = true,
-                textStyle = TextStyle(fontFeatureSettings = "tnum", fontSize = 14.sp),
+                shape = DayNewShapes.Field,
+                textStyle = com.daynew.app.ui.theme.DayNewTypography.Body.copy(fontFeatureSettings = "tnum", fontSize = 14.sp),
                 modifier = Modifier.fillMaxWidth(),
                 colors = editorFieldColors(),
             )
@@ -179,7 +182,7 @@ fun GoalEditorSheet(
                 val initM = parsedGoalDue.dueTime?.minute ?: 0
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = DayNewShapes.Field,
                     color = palette.surface3,
                     border = BorderStroke(1.dp, palette.borderSubtle),
                     shadowElevation = 0.dp,
@@ -242,7 +245,7 @@ fun TagEditorSheet(
         containerColor = palette.surface4,
         contentColor = palette.textPrimary,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = DayNewShapes.BottomSheet,
     ) {
         Column(
             modifier = Modifier
@@ -261,7 +264,7 @@ fun TagEditorSheet(
                     text = if (draft.id == null) "新建标签" else "编辑标签",
                     color = palette.textPrimary,
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
                 if (draft.id != null) {
                     IconButton(
@@ -284,6 +287,7 @@ fun TagEditorSheet(
                 label = { Text("标签名称") },
                 placeholder = { Text("例如：工作 / 学习 / 家务") },
                 singleLine = true,
+                shape = DayNewShapes.Field,
                 modifier = Modifier.fillMaxWidth(),
                 colors = editorFieldColors(),
             )
@@ -292,7 +296,7 @@ fun TagEditorSheet(
                 text = "标签颜色",
                 color = palette.textSecondary,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
             )
             SwatchRow(
                 selectedHex = draft.color,
@@ -332,7 +336,7 @@ fun SimpleNameEditorSheet(
         containerColor = palette.surface4,
         contentColor = palette.textPrimary,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = DayNewShapes.BottomSheet,
     ) {
         Column(
             modifier = Modifier
@@ -351,7 +355,7 @@ fun SimpleNameEditorSheet(
                     text = title,
                     color = palette.textPrimary,
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
                 if (isEditing) {
                     IconButton(
@@ -374,6 +378,7 @@ fun SimpleNameEditorSheet(
                 label = { Text(label) },
                 placeholder = { Text(placeholder) },
                 singleLine = true,
+                shape = DayNewShapes.Field,
                 modifier = Modifier.fillMaxWidth(),
                 colors = editorFieldColors(),
             )
@@ -434,9 +439,9 @@ private fun QuickChip(label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .defaultMinSize(minHeight = 32.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(DayNewShapes.Chip)
             .background(palette.surface3)
-            .border(1.dp, palette.borderSubtle, RoundedCornerShape(6.dp))
+            .border(1.dp, palette.borderSubtle, DayNewShapes.Chip)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
@@ -467,7 +472,7 @@ private fun SheetActionBar(
             modifier = Modifier
                 .weight(1f)
                 .defaultMinSize(minHeight = 48.dp),
-            shape = RoundedCornerShape(6.dp),
+            shape = DayNewShapes.ActionButton,
             colors = ButtonDefaults.buttonColors(
                 containerColor = palette.surface3,
                 contentColor = palette.textPrimary,
@@ -481,13 +486,13 @@ private fun SheetActionBar(
             modifier = Modifier
                 .weight(1.4f)
                 .defaultMinSize(minHeight = 48.dp),
-            shape = RoundedCornerShape(6.dp),
+            shape = DayNewShapes.ActionButton,
             colors = ButtonDefaults.buttonColors(
                 containerColor = palette.accent,
                 contentColor = palette.onAccent,
             ),
         ) {
-            Text(confirmLabel, fontWeight = FontWeight.SemiBold)
+            Text(confirmLabel, fontWeight = FontWeight.Bold)
         }
     }
 }

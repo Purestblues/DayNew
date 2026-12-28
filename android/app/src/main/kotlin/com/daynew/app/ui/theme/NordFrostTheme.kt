@@ -54,6 +54,9 @@ data class NordFrostPalette(
     val successTint: Color = success.copy(alpha = 0.12f),
     val warningTint: Color = warning.copy(alpha = 0.13f),
     val dangerTint: Color = danger.copy(alpha = 0.12f),
+    val isDark: Boolean = false,
+    val cardBorderSubtle: Color = if (isDark) Color(0x17FFFFFF) else textPrimary.copy(alpha = 0.08f),
+    val cardTopHighlight: Color = if (isDark) Color(0x18FFFFFF) else Color.Transparent,
 )
 
 // 1. nord-frost — 极地霜蓝 (Light)
@@ -85,6 +88,7 @@ val LightNordPalette = NordFrostPalette(
 
 // 1. nord-frost — 极地霜蓝 (Dark)
 val DarkNordPalette = NordFrostPalette(
+    isDark = true,
     surface0 = Color(0xFF161921),
     surface1 = Color(0xFF11141B),
     surfaceLane = Color(0x7A1E232E),
@@ -139,6 +143,7 @@ val LightSageMistPalette = NordFrostPalette(
 
 // 2. sage-mist — 晨雾松青 (Dark)
 val DarkSageMistPalette = NordFrostPalette(
+    isDark = true,
     surface0 = Color(0xFF131B1A),
     surface1 = Color(0xFF0E1514),
     surfaceLane = Color(0x7A1A2524),
@@ -193,6 +198,7 @@ val LightWisteriaPalette = NordFrostPalette(
 
 // 3. wisteria — 柔雾紫藤 (Dark)
 val DarkWisteriaPalette = NordFrostPalette(
+    isDark = true,
     surface0 = Color(0xFF171520),
     surface1 = Color(0xFF12101A),
     surfaceLane = Color(0x7A211E2E),
@@ -247,6 +253,7 @@ val LightMonochromeInkPalette = NordFrostPalette(
 
 // 4. monochrome-ink — 纯墨极简 (Dark)
 val DarkMonochromeInkPalette = NordFrostPalette(
+    isDark = true,
     surface0 = Color(0xFF111214),
     surface1 = Color(0xFF0C0D0F),
     surfaceLane = Color(0x7A1A1B1E),
@@ -328,6 +335,7 @@ val TerracottaPalette = NordFrostPalette(
 
 // 7. obsidian-graphite — 曜石石墨 (DarkOnly)
 val ObsidianGraphitePalette = NordFrostPalette(
+    isDark = true,
     surface0 = Color(0xFF0D0E11),
     surface1 = Color(0xFF0A0B0E),
     surfaceLane = Color(0x7A16181E),
@@ -555,6 +563,7 @@ fun NordFrostTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
+            shapes = DayNewShapes.MaterialShapes,
             content = content,
         )
     }

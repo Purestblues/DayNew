@@ -79,6 +79,7 @@ import com.daynew.app.ui.main.PersonGroupUi
 import com.daynew.app.ui.main.ScheduleCardUi
 import com.daynew.app.ui.main.TagGroupUi
 import com.daynew.app.ui.main.TagPageSection
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.NordMotion
 import com.daynew.app.ui.theme.nordClickable
@@ -114,7 +115,7 @@ fun DeadlinesScreen(
                         color = headerColor,
                         style = TextStyle(
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum",
                         ),
                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
@@ -126,12 +127,12 @@ fun DeadlinesScreen(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(DayNewShapes.Card)
                             .nordClickable(pressedScale = 0.985f) { onOpenGoal(goalItem.goalId) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = DayNewShapes.Card,
                         color = palette.surface2,
-                        shadowElevation = 0.dp,
-                        border = BorderStroke(1.dp, palette.borderSubtle),
+                        shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                        border = BorderStroke(1.dp, palette.cardBorderSubtle),
                     ) {
                         Row(
                             modifier = Modifier
@@ -154,7 +155,7 @@ fun DeadlinesScreen(
                                     text = goalItem.title,
                                     color = palette.textPrimary,
                                     fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -500,9 +501,9 @@ private fun QuickMoveButton(
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = 36.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(DayNewShapes.Control)
             .background(palette.surface3)
-            .border(1.dp, palette.borderSubtle, RoundedCornerShape(10.dp))
+            .border(1.dp, palette.borderSubtle, DayNewShapes.Control)
             .nordClickable(pressedScale = 0.97f, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
@@ -540,7 +541,7 @@ fun EisenhowerScreen(
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = DayNewShapes.Card,
                     color = palette.surface3,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, palette.borderSubtle),
@@ -557,12 +558,12 @@ fun EisenhowerScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(DayNewShapes.Control)
                                     .background(if (selected) palette.surface2 else Color.Transparent)
                                     .border(
                                         width = 1.dp,
                                         color = if (selected) palette.borderStrong else Color.Transparent,
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = DayNewShapes.Control,
                                     )
                                     .clickable {
                                         haptics.tap()
@@ -575,7 +576,7 @@ fun EisenhowerScreen(
                                     text = title,
                                     color = if (selected) palette.textPrimary else palette.textSecondary,
                                     fontSize = 12.5.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -605,10 +606,10 @@ fun EisenhowerScreen(
                 val isCollapsed = bucket.kind in collapsedKinds
 
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = DayNewShapes.Card,
                     color = palette.surface2,
-                    shadowElevation = 0.dp,
-                    border = BorderStroke(1.dp, palette.borderSubtle),
+                    shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                    border = BorderStroke(1.dp, palette.cardBorderSubtle),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -640,7 +641,7 @@ fun EisenhowerScreen(
                                         text = bucket.title,
                                         color = palette.textPrimary,
                                         fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = FontWeight.Bold,
                                     )
                                     Text(
                                         text = bucket.subtitle,
@@ -654,7 +655,7 @@ fun EisenhowerScreen(
                                 color = accent,
                                 style = TextStyle(
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum",
                                 ),
                             )
@@ -724,7 +725,7 @@ fun TagsHubScreen(
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = DayNewShapes.Card,
                     color = palette.surface3,
                     shadowElevation = 0.dp,
                     border = BorderStroke(1.dp, palette.borderSubtle),
@@ -741,12 +742,12 @@ fun TagsHubScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(DayNewShapes.Control)
                                     .background(if (selected) palette.surface2 else Color.Transparent)
                                     .border(
                                         width = 1.dp,
                                         color = if (selected) palette.borderStrong else Color.Transparent,
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = DayNewShapes.Control,
                                     )
                                     .clickable {
                                         haptics.tap()
@@ -759,7 +760,7 @@ fun TagsHubScreen(
                                     text = section.title,
                                     color = if (selected) palette.textPrimary else palette.textSecondary,
                                     fontSize = 12.5.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -873,10 +874,10 @@ private fun TagsList(
                 val isExpanded = group.tag.id in expandedTagIds
 
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = DayNewShapes.Card,
                     color = palette.surface2,
-                    shadowElevation = 0.dp,
-                    border = BorderStroke(1.dp, palette.borderSubtle),
+                    shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                    border = BorderStroke(1.dp, palette.cardBorderSubtle),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -902,7 +903,7 @@ private fun TagsList(
                                 text = group.tag.name,
                                 color = palette.textPrimary,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
@@ -997,10 +998,10 @@ private fun SimpleTaxonomyList(
             items(entries, key = { it.id }) { item ->
                 val isExpanded = item.id in expandedIds
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = DayNewShapes.Card,
                     color = palette.surface2,
-                    shadowElevation = 0.dp,
-                    border = BorderStroke(1.dp, palette.borderSubtle),
+                    shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                    border = BorderStroke(1.dp, palette.cardBorderSubtle),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -1026,7 +1027,7 @@ private fun SimpleTaxonomyList(
                                 text = item.name,
                                 color = palette.textPrimary,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
@@ -1096,12 +1097,12 @@ private fun CreateRowCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(DayNewShapes.Card)
             .nordClickable(pressedScale = 0.985f, onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+        shape = DayNewShapes.Card,
         color = palette.surface2,
-        shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, palette.borderSubtle),
+        shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+        border = BorderStroke(1.dp, palette.cardBorderSubtle),
     ) {
         Row(
             modifier = Modifier
@@ -1125,7 +1126,7 @@ private fun CreateRowCard(
                     text = label,
                     color = palette.accent,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
             }
             Icon(
@@ -1142,10 +1143,10 @@ private fun CreateRowCard(
 private fun EmptyPlaceholder(message: String) {
     val palette = LocalNordPalette.current
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = DayNewShapes.Card,
         color = palette.surface2,
-        shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, palette.borderSubtle),
+        shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+        border = BorderStroke(1.dp, palette.cardBorderSubtle),
     ) {
         Text(
             text = message,

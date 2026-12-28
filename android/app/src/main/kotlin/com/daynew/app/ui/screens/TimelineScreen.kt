@@ -102,6 +102,7 @@ import com.daynew.app.ui.main.TimelineBlockUi
 import com.daynew.app.ui.main.TimelineDeadlineItemUi
 import com.daynew.app.ui.main.TimelineDeadlineMarkerUi
 import com.daynew.app.ui.main.TimelineDeadlineSourceKind
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.NordMotion
 import com.daynew.app.ui.theme.rememberDayNewHaptics
@@ -775,9 +776,9 @@ fun TimelineScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(DayNewShapes.Card)
                                 .background(palette.surface2)
-                                .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
+                                .border(1.dp, palette.borderSubtle, DayNewShapes.Card)
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -791,7 +792,7 @@ fun TimelineScreen(
                                     color = palette.textSecondary,
                                     style = TextStyle(
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum",
                                     ),
                                 )
@@ -801,7 +802,7 @@ fun TimelineScreen(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .clip(DayNewShapes.Badge)
                                         .clickable { expandedAllDayDate = null }
                                         .padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
@@ -858,11 +859,11 @@ fun TimelineScreen(
                         text = "截止日期明细（${marker.items.size}）",
                         color = palette.textPrimary,
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
                     marker.items.forEach { item ->
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = DayNewShapes.Control,
                             color = palette.surface3,
                             border = BorderStroke(1.dp, palette.borderSubtle),
                             shadowElevation = 0.dp,
@@ -1120,7 +1121,7 @@ private fun TimelineTopNavBar(
 
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
+                .clip(DayNewShapes.Control)
                 .clickable(onClick = onToday)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1131,13 +1132,13 @@ private fun TimelineTopNavBar(
                 color = palette.textPrimary,
                 style = TextStyle(
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
                 ),
             )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(DayNewShapes.Badge)
                     .background(if (isAtToday) palette.accentTint else palette.surface3)
                     .padding(horizontal = 7.dp, vertical = 2.dp),
             ) {
@@ -1145,7 +1146,7 @@ private fun TimelineTopNavBar(
                     text = if (isAtToday) "今日今时" else "回到今日今时",
                     color = palette.accent,
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
@@ -1187,7 +1188,7 @@ private fun TimelineMonthCornerBadge(
             color = palette.textSecondary,
             style = TextStyle(
                 fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 fontFeatureSettings = "tnum",
             ),
         )
@@ -1416,7 +1417,7 @@ private fun TimelineDayColumn(
                             )
                         }
                         .clickable { onCardClick(block.card.id) },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = DayNewShapes.timelineBlock(blockHeight.value),
                     color = bgTint,
                     border = BorderStroke(1.dp, borderColor),
                     shadowElevation = 0.dp,
@@ -1451,7 +1452,7 @@ private fun TimelineDayColumn(
                                 },
                                 fontSize = 11.5.sp,
                                 lineHeight = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 textDecoration = if (isEnded) TextDecoration.LineThrough else TextDecoration.None,
                                 maxLines = if (blockHeight >= 44.dp) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1491,7 +1492,7 @@ private fun TimelineDayColumn(
                         .background(palette.danger.copy(alpha = lineAlpha)),
                 )
                 Surface(
-                    shape = RoundedCornerShape(4.dp),
+                    shape = DayNewShapes.Badge,
                     color = palette.surface4.copy(alpha = badgeAlpha),
                     border = BorderStroke(1.dp, palette.danger.copy(alpha = lineAlpha)),
                     shadowElevation = 0.dp,
@@ -1506,7 +1507,7 @@ private fun TimelineDayColumn(
                         color = palette.danger.copy(alpha = badgeAlpha),
                         style = TextStyle(
                             fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum",
                         ),
                         maxLines = 1,
@@ -1533,7 +1534,7 @@ private fun TimelineDayColumn(
                             height = ghostHeight - 2.dp,
                         )
                         .zIndex(3f),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = DayNewShapes.Control,
                     color = ghostAccent.copy(alpha = 0.24f),
                     border = BorderStroke(1.5.dp, ghostAccent),
                     shadowElevation = 0.dp,
@@ -1549,7 +1550,7 @@ private fun TimelineDayColumn(
                             color = palette.textPrimary,
                             fontSize = 11.5.sp,
                             lineHeight = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1559,7 +1560,7 @@ private fun TimelineDayColumn(
                                 color = ghostAccent,
                                 style = TextStyle(
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum",
                                 ),
                                 maxLines = 1,
@@ -1622,7 +1623,7 @@ private fun TimelineDayColumn(
                         text = dow,
                         color = if (isToday) palette.accent else palette.textSecondary,
                         fontSize = 10.5.sp,
-                        fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
                     )
                     if (hasTimedItems) {
                         Box(
@@ -1640,7 +1641,7 @@ private fun TimelineDayColumn(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(DayNewShapes.Control)
                             .background(if (isToday) palette.accent else Color.Transparent)
                             .padding(horizontal = 7.dp, vertical = 1.dp),
                     ) {
@@ -1649,7 +1650,7 @@ private fun TimelineDayColumn(
                             color = if (isToday) palette.onAccent else palette.textPrimary,
                             style = TextStyle(
                                 fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum",
                             ),
                         )
@@ -1657,7 +1658,7 @@ private fun TimelineDayColumn(
                     if (allDayCount > 0) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(DayNewShapes.Badge)
                                 .background(
                                     if (isAllDayExpanded) palette.accent else palette.surface3
                                 )
@@ -1668,7 +1669,7 @@ private fun TimelineDayColumn(
                                 color = if (isAllDayExpanded) palette.onAccent else palette.textSecondary,
                                 style = TextStyle(
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum",
                                 ),
                             )

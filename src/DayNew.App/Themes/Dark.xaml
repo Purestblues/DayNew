@@ -38,4 +38,9 @@
 
     <!-- 弹窗背后的遮罩 -->
     <SolidColorBrush x:Key="Scrim" Color="#9E06080D"/>
+
+    <!-- 柔和 Apple 卡片描边、顶高光与浅色多层矢量影基色 -->
+    <SolidColorBrush x:Key="CardBorderSubtle" Color="#17FFFFFF"/>
+    <SolidColorBrush x:Key="CardTopHighlight" Color="#18FFFFFF"/>
+    <SolidColorBrush x:Key="CardShadowBase" Color="#00000000"/>
 </ResourceDictionary>

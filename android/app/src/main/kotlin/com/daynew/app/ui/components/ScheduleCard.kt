@@ -47,9 +47,11 @@ import androidx.compose.ui.unit.sp
 import com.daynew.app.data.LaneKind
 import com.daynew.app.ui.main.ScheduleCardUi
 import com.daynew.app.ui.main.TagChipUi
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.NordFrostTheme
 import com.daynew.app.ui.theme.NordMotion
+import com.daynew.app.ui.theme.dayNewDarkTopHighlight
 import com.daynew.app.ui.theme.nordClickable
 import com.daynew.app.ui.theme.rememberDayNewHaptics
 import com.daynew.sync.ScheduleDto
@@ -88,17 +90,26 @@ fun ScheduleCard(
         isDraggingGhost -> palette.accent
         card.isOverdue && !isEnded -> palette.danger.copy(alpha = 0.55f)
         isFailed -> palette.danger.copy(alpha = 0.35f)
-        else -> palette.borderSubtle
+        else -> palette.cardBorderSubtle
     }
     val containerColor = if (isDraggingGhost) palette.surface4 else palette.surface2
-    val elevation = if (isDraggingGhost) 6.dp else 0.dp
+    val elevation = when {
+        isDraggingGhost -> 6.dp
+        palette.isDark -> 0.dp
+        else -> 1.5.dp
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .dayNewDarkTopHighlight(
+                cornerRadius = DayNewShapes.CardRadius,
+                enabled = palette.isDark,
+                color = palette.cardTopHighlight,
+            )
+            .clip(DayNewShapes.Card)
             .nordClickable(pressedScale = 0.985f, onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+        shape = DayNewShapes.Card,
         color = containerColor,
         shadowElevation = elevation,
         border = BorderStroke(1.dp, borderColor),
@@ -203,7 +214,7 @@ fun ScheduleCard(
                         color = if (isEnded) palette.textDisabled else palette.textPrimary,
                         fontSize = 14.5.sp,
                         lineHeight = 21.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         textDecoration = if (isEnded) TextDecoration.LineThrough else TextDecoration.None,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -216,7 +227,7 @@ fun ScheduleCard(
                         color = if (isEnded) palette.textDisabled else palette.textSecondary,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -235,103 +246,78 @@ fun ScheduleCard(
                     card.locationNames.isNotEmpty()
 
                 if (hasMeta) {
+                    val secondaryParts = buildList {
+                        card.dueDateLabel?.let { add(it) }
+                        card.repeatLabel?.let { add("↻ $it") }
+                        card.remindLabel?.let { add(it) }
+                        if (card.tags.isNotEmpty()) {
+                            add(card.tags.joinToString(" · ") { it.name })
+                        }
+                        if (card.personNames.isNotEmpty()) {
+                            add(card.personNames.joinToString(" · ") { "@$it" })
+                        }
+                        if (card.locationNames.isNotEmpty()) {
+                            add(card.locationNames.joinToString(" · "))
+                        }
+                        if (!card.goalTitle.isNullOrBlank()) {
+                            add(card.goalTitle)
+                        }
+                    }
                     FlowRow(
-                        modifier = Modifier.padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (isFailed) {
-                            MetaPill(
+                            MetaBadge(
                                 text = "失败",
                                 textColor = palette.danger,
-                                containerColor = palette.danger.copy(alpha = 0.13f),
+                                containerColor = palette.dangerTint,
                             )
                         }
-                        card.dueDateLabel?.let { dateText ->
-                            MetaPill(
-                                text = dateText,
-                                textColor = if (card.isOverdue && !isEnded) palette.danger else palette.textSecondary,
-                                containerColor = if (card.isOverdue && !isEnded) palette.danger.copy(alpha = 0.13f) else palette.surface3,
+                        if (card.isOverdue && !isEnded) {
+                            MetaBadge(
+                                text = "逾期",
+                                textColor = palette.danger,
+                                containerColor = palette.dangerTint,
+                            )
+                        }
+                        if (card.dto.urgent && !isEnded) {
+                            MetaBadge(
+                                text = "紧急",
+                                textColor = palette.danger,
+                                containerColor = palette.dangerTint,
+                            )
+                        }
+                        if (card.dto.important && !isEnded) {
+                            MetaBadge(
+                                text = "重要",
+                                textColor = palette.warning,
+                                containerColor = palette.warningTint,
                             )
                         }
                         card.timeLabel?.let { time ->
-                            MetaPill(
+                            val isOverdueTime = card.isOverdue && !isEnded
+                            MetaBadge(
                                 text = time,
-                                textColor = palette.accent,
-                                containerColor = palette.accentTint,
+                                textColor = if (isOverdueTime) palette.danger else palette.accent,
+                                containerColor = if (isOverdueTime) palette.dangerTint else palette.accentTint,
                             )
                         }
-                        card.repeatLabel?.let { repeat ->
-                            MetaPill(
-                                text = "↻ $repeat",
-                                textColor = palette.textSecondary,
-                                containerColor = palette.surface3,
-                            )
-                        }
-                        card.remindLabel?.let { remind ->
-                            MetaPill(
-                                text = remind,
-                                textColor = palette.textSecondary,
-                                containerColor = palette.surface3,
-                            )
-                        }
-                        if (card.dto.urgent) {
-                            MetaPill(
-                                text = "紧急",
-                                textColor = palette.danger,
-                                containerColor = palette.danger.copy(alpha = 0.13f),
-                            )
-                        }
-                        if (card.dto.important) {
-                            MetaPill(
-                                text = "重要",
-                                textColor = palette.warning,
-                                containerColor = palette.warning.copy(alpha = 0.14f),
-                            )
-                        }
-                        card.tags.forEach { tag ->
-                            TagPill(
-                                name = tag.name,
-                                dotColor = parseHexColor(tag.colorHex, palette.accent),
-                            )
-                        }
-                        card.personNames.forEach { person ->
-                            MetaPill(
-                                text = "@$person",
-                                textColor = palette.textSecondary,
-                                containerColor = palette.surface3,
-                            )
-                        }
-                        card.locationNames.forEach { loc ->
-                            MetaPill(
-                                text = loc,
-                                textColor = palette.textSecondary,
-                                containerColor = palette.surface3,
-                            )
-                        }
-                        if (!card.goalTitle.isNullOrBlank()) {
-                            Row(
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 20.dp)
-                                    .padding(horizontal = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(5.dp)
-                                        .clip(CircleShape)
-                                        .background(parseHexColor(card.goalColorHex, palette.accent)),
-                                )
-                                Text(
-                                    text = card.goalTitle,
-                                    color = palette.textSecondary,
+                        if (secondaryParts.isNotEmpty()) {
+                            Text(
+                                text = secondaryParts.joinToString(" · "),
+                                color = palette.textTertiary,
+                                style = TextStyle(
                                     fontSize = 11.5.sp,
-                                    lineHeight = 15.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -341,7 +327,7 @@ fun ScheduleCard(
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(DayNewShapes.Control)
                         .nordClickable(
                             pressedScale = 0.94f,
                             role = Role.Button,
@@ -357,7 +343,7 @@ fun ScheduleCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(DayNewShapes.Badge)
                             .background(palette.dangerTint)
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center,
@@ -367,7 +353,7 @@ fun ScheduleCard(
                             color = palette.danger,
                             fontSize = 11.5.sp,
                             lineHeight = 14.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
                     }
@@ -380,7 +366,7 @@ fun ScheduleCard(
 }
 
 @Composable
-private fun MetaPill(
+private fun MetaBadge(
     text: String,
     textColor: Color,
     containerColor: Color,
@@ -388,7 +374,7 @@ private fun MetaPill(
     Box(
         modifier = Modifier
             .defaultMinSize(minHeight = 20.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(DayNewShapes.Badge)
             .background(containerColor)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
@@ -397,45 +383,13 @@ private fun MetaPill(
             text = text,
             color = textColor,
             style = TextStyle(
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 lineHeight = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 fontFeatureSettings = "tnum",
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun TagPill(
-    name: String,
-    dotColor: Color,
-) {
-    val palette = LocalNordPalette.current
-    Row(
-        modifier = Modifier
-            .defaultMinSize(minHeight = 20.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(palette.surface3)
-            .border(1.dp, palette.borderSubtle, RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(5.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
-        Text(
-            text = name,
-            color = palette.textSecondary,
-            fontSize = 11.5.sp,
-            lineHeight = 14.sp,
-            maxLines = 1,
         )
     }
 }

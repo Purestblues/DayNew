@@ -514,6 +514,34 @@ public sealed class TaskVM : ObservableObject
 
     public string RemindTooltip => RemindRules.FormatTooltip(_remind, HasTime, HasDueTime, Due.HasValue);
 
+    public bool HasTimeHighlight => HasTime || HasDueTime;
+
+    public string TimeHighlightText
+    {
+        get
+        {
+            if (HasTime && HasDueTime) return $"{TimeLabel} · {DueTimeLabel}";
+            if (HasTime) return TimeLabel;
+            if (HasDueTime) return DueTimeLabel;
+            return "";
+        }
+    }
+
+    public string SecondaryMetaText
+    {
+        get
+        {
+            var parts = new List<string>(3);
+            var date = DateLabel();
+            if (date.Length > 0) parts.Add(date);
+            if (!string.IsNullOrEmpty(Repeat)) parts.Add(Repeat);
+            if (Tags.Count > 0) parts.Add(string.Join(" · ", Tags.Select(t => t.Name)));
+            return string.Join(" · ", parts);
+        }
+    }
+
+    public bool HasSecondaryMeta => !string.IsNullOrEmpty(SecondaryMetaText);
+
     public string MetaText
     {
         get
@@ -608,6 +636,10 @@ public sealed class TaskVM : ObservableObject
     private void RaiseMeta()
     {
         OnPropertyChanged(nameof(MetaText));
+        OnPropertyChanged(nameof(HasTimeHighlight));
+        OnPropertyChanged(nameof(TimeHighlightText));
+        OnPropertyChanged(nameof(SecondaryMetaText));
+        OnPropertyChanged(nameof(HasSecondaryMeta));
         OnPropertyChanged(nameof(HasDueTime));
         OnPropertyChanged(nameof(DueTimeLabel));
         OnPropertyChanged(nameof(IsOverdue));

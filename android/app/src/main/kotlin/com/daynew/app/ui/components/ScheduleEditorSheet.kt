@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.daynew.app.data.LaneKind
 import com.daynew.app.data.ScheduleDraft
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.nordClickable
 import com.daynew.app.ui.theme.rememberDayNewHaptics
@@ -187,7 +188,7 @@ fun ScheduleEditorSheet(
         containerColor = palette.surface4,
         contentColor = palette.textPrimary,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = DayNewShapes.BottomSheet,
     ) {
         Column(
             modifier = Modifier
@@ -212,7 +213,7 @@ fun ScheduleEditorSheet(
                     text = sheetTitle,
                     color = palette.textPrimary,
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
                 if (draft.id != null) {
                     IconButton(
@@ -248,6 +249,7 @@ fun ScheduleEditorSheet(
                     label = { Text("标题") },
                     placeholder = { Text("要做什么？") },
                     singleLine = true,
+                    shape = DayNewShapes.Field,
                     modifier = Modifier.fillMaxWidth(),
                     colors = nordFieldColors(),
                 )
@@ -273,6 +275,7 @@ fun ScheduleEditorSheet(
                     placeholder = { Text("补充说明（可选）") },
                     minLines = 3,
                     maxLines = 6,
+                    shape = DayNewShapes.Field,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 96.dp, max = 180.dp)
@@ -334,7 +337,7 @@ fun ScheduleEditorSheet(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(DayNewShapes.Badge)
                                     .clickable {
                                         editingTimeTarget = null
                                         onUpdateDraft { it.copy(startText = "", endText = "") }
@@ -416,7 +419,7 @@ fun ScheduleEditorSheet(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(DayNewShapes.Badge)
                                     .clickable {
                                         if (editingTimeTarget == TimeFieldTarget.DUE_TIME) editingTimeTarget = null
                                         onUpdateDraft { it.copy(dueTime = null) }
@@ -430,7 +433,7 @@ fun ScheduleEditorSheet(
                         editingTimeTarget?.let { target ->
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = DayNewShapes.ActionButton,
                                 color = palette.surface2,
                                 border = BorderStroke(1.dp, palette.borderSubtle),
                                 shadowElevation = 0.dp,
@@ -454,15 +457,15 @@ fun ScheduleEditorSheet(
                                             },
                                             color = palette.textPrimary,
                                             fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Bold,
                                         )
                                         Text(
                                             text = "完成",
                                             color = palette.accent,
                                             fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Bold,
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
+                                                .clip(DayNewShapes.Badge)
                                                 .clickable { editingTimeTarget = null }
                                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                                         )
@@ -747,7 +750,7 @@ fun ScheduleEditorSheet(
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 48.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = DayNewShapes.ActionButton,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.surface3,
                         contentColor = palette.textPrimary,
@@ -765,13 +768,13 @@ fun ScheduleEditorSheet(
                     modifier = Modifier
                         .weight(1.4f)
                         .defaultMinSize(minHeight = 48.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = DayNewShapes.ActionButton,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accent,
                         contentColor = palette.onAccent,
                     ),
                 ) {
-                    Text(if (draft.id == null) "创建" else "保存", fontWeight = FontWeight.SemiBold)
+                    Text(if (draft.id == null) "创建" else "保存", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -783,12 +786,12 @@ fun ScheduleEditorSheet(
             containerColor = palette.surface4,
             titleContentColor = palette.textPrimary,
             textContentColor = palette.textSecondary,
-            shape = RoundedCornerShape(12.dp),
+            shape = DayNewShapes.Modal,
             title = {
                 Text(
                     text = "放弃未保存的更改？",
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
             },
             text = {
@@ -816,7 +819,7 @@ fun ScheduleEditorSheet(
                         }
                     },
                 ) {
-                    Text("放弃", color = palette.danger, fontWeight = FontWeight.SemiBold)
+                    Text("放弃", color = palette.danger, fontWeight = FontWeight.Bold)
                 }
             },
         )
@@ -830,7 +833,7 @@ private fun SectionLabel(text: String) {
         text = text,
         color = palette.textSecondary,
         fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
     )
 }
 
@@ -850,12 +853,12 @@ private fun SelectChip(
     Row(
         modifier = Modifier
             .defaultMinSize(minHeight = 36.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(DayNewShapes.Chip)
             .background(if (selected) activeTint else palette.surface3)
             .border(
                 width = 1.dp,
                 color = if (selected) activeBorder else palette.borderSubtle,
-                shape = RoundedCornerShape(6.dp),
+                shape = DayNewShapes.Chip,
             )
             .nordClickable(pressedScale = 0.96f, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -874,7 +877,7 @@ private fun SelectChip(
             text = label,
             color = if (selected) activeText else palette.textSecondary,
             fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         )
     }
 }

@@ -38,7 +38,7 @@
         <Style x:Key="TitleEditor" TargetType="TextBox">
             <Setter Property="FontFamily" Value="{StaticResource AppFont}"/>
             <Setter Property="FontSize" Value="13.5"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
             <Setter Property="SelectionBrush" Value="{DynamicResource SelectionPill}"/>
@@ -72,7 +72,7 @@
                     <Ellipse Width="5" Height="5" Fill="{Binding Color}"
                              VerticalAlignment="Center" Margin="0,0,4,0"
                              Visibility="{Binding IsRoot, Converter={StaticResource BoolToVisible}}"/>
-                    <TextBlock Text="{Binding DisplayText}" FontSize="11.5" FontWeight="Normal"
+                    <TextBlock Text="{Binding DisplayText}" FontSize="11.5" FontWeight="Medium"
                                MaxWidth="136" TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
                 </StackPanel>
@@ -81,7 +81,7 @@
 
         <!-- 概览 / 逾期 共用的任务卡片模板 -->
         <DataTemplate x:Key="TaskCardTemplate" DataType="{x:Type vm:TaskVM}">
-            <Border x:Name="card" Tag="card" Style="{StaticResource CardBorder}"
+            <core:SquircleBorder x:Name="card" Tag="card" Style="{StaticResource CardBorder}"
                     RenderTransformOrigin="0.5,0.5">
                 <Border.ContextMenu>
                     <ContextMenu>
@@ -126,52 +126,77 @@
                                      KeyDown="TitleBox_KeyDown"/>
                             <TextBlock x:Name="titleText" Text="{Binding Title}"
                                        Style="{StaticResource CardTitle}"/>
-                            <StackPanel x:Name="metaRow" Margin="0,5,0,0">
-                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,2">
+                            <StackPanel x:Name="metaRow" Margin="0,6,0,0">
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Border x:Name="failedBadge"
                                             Background="{DynamicResource DangerTint}"
-                                            CornerRadius="5" Padding="5,1" Margin="0,0,5,2"
+                                            CornerRadius="6" Padding="6,1.5" Margin="0,0,5,3"
                                             VerticalAlignment="Center"
                                             Visibility="{Binding Failed, Converter={StaticResource BoolToVisible}}">
-                                        <TextBlock Text="失败" FontSize="10.5" FontWeight="Medium"
+                                        <TextBlock Text="失败" FontSize="10.5" FontWeight="Bold"
+                                                   Foreground="{DynamicResource Danger}"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+                                    <Border x:Name="overdueBadge"
+                                            Background="{DynamicResource DangerTint}"
+                                            CornerRadius="6" Padding="6,1.5" Margin="0,0,5,3"
+                                            VerticalAlignment="Center"
+                                            Visibility="{Binding IsOverdue, Converter={StaticResource BoolToVisible}}">
+                                        <TextBlock Text="逾期" FontSize="10.5" FontWeight="Bold"
                                                    Foreground="{DynamicResource Danger}"
                                                    VerticalAlignment="Center"/>
                                     </Border>
                                     <Border x:Name="urgentBadge"
                                             Background="{DynamicResource DangerTint}"
-                                            CornerRadius="5" Padding="5,1" Margin="0,0,5,2"
+                                            CornerRadius="6" Padding="6,1.5" Margin="0,0,5,3"
                                             VerticalAlignment="Center"
                                             Visibility="Collapsed">
-                                        <TextBlock Text="紧急" FontSize="10.5" FontWeight="Medium"
+                                        <TextBlock Text="紧急" FontSize="10.5" FontWeight="Bold"
                                                    Foreground="{DynamicResource Danger}"
                                                    VerticalAlignment="Center"/>
                                     </Border>
                                     <Border x:Name="importantBadge"
                                             Background="{DynamicResource WarningTint}"
-                                            CornerRadius="5" Padding="5,1" Margin="0,0,5,2"
+                                            CornerRadius="6" Padding="6,1.5" Margin="0,0,5,3"
                                             VerticalAlignment="Center"
                                             Visibility="Collapsed">
-                                        <TextBlock Text="重要" FontSize="10.5" FontWeight="Medium"
+                                        <TextBlock Text="重要" FontSize="10.5" FontWeight="Bold"
                                                    Foreground="{DynamicResource Warning}"
                                                    VerticalAlignment="Center"/>
                                     </Border>
-                                </WrapPanel>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="remindBell" Grid.Column="0" Text="&#xEA8F;"
+                                    <Border x:Name="timeHighlightBadge"
+                                            Background="{DynamicResource AccentTint}"
+                                            CornerRadius="6" Padding="6,1.5" Margin="0,0,6,3"
+                                            VerticalAlignment="Center"
+                                            Visibility="{Binding HasTimeHighlight, Converter={StaticResource BoolToVisible}}">
+                                        <TextBlock x:Name="timeHighlightText"
+                                                   Text="{Binding TimeHighlightText}"
+                                                   FontSize="11" FontWeight="Bold"
+                                                   Foreground="{DynamicResource Accent}"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   TextWrapping="Wrap"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,3"
+                                                Visibility="{Binding HasSecondaryMeta, Converter={StaticResource BoolToVisible}}">
+                                        <TextBlock x:Name="remindBell" Text="&#xEA8F;"
+                                                   FontFamily="{StaticResource IconFont}" FontSize="10.5"
+                                                   Foreground="{DynamicResource TextTertiary}"
+                                                   VerticalAlignment="Center" Margin="0,0,4,0"
+                                                   ToolTip="{Binding RemindTooltip}"
+                                                   Visibility="{Binding ShowRemindBell, Converter={StaticResource BoolToVisible}}"/>
+                                        <TextBlock x:Name="metaText" Text="{Binding SecondaryMetaText}"
+                                                   Style="{StaticResource Caption}"
+                                                   TextWrapping="Wrap"
+                                                   VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="standaloneBell" Text="&#xEA8F;"
                                                FontFamily="{StaticResource IconFont}" FontSize="10.5"
                                                Foreground="{DynamicResource TextTertiary}"
-                                               VerticalAlignment="Top" Margin="0,2,4,0"
+                                               VerticalAlignment="Center" Margin="0,0,4,3"
                                                ToolTip="{Binding RemindTooltip}"
-                                               Visibility="{Binding ShowRemindBell, Converter={StaticResource BoolToVisible}}"/>
-                                    <TextBlock x:Name="metaText" Grid.Column="1" Text="{Binding MetaText}"
-                                               Style="{StaticResource Caption}"
-                                               TextWrapping="Wrap"
-                                               VerticalAlignment="Center"/>
-                                </Grid>
+                                               Visibility="Collapsed"/>
+                                </WrapPanel>
                             </StackPanel>
                             <WrapPanel x:Name="peopleLocRow" Margin="0,2,0,0"
                                        Visibility="{Binding HasPeopleOrLocations, Converter={StaticResource BoolToVisible}}">
@@ -217,7 +242,7 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:GoalChipVM}">
-                                            <Border Background="{DynamicResource Surface3}" CornerRadius="4"
+                                            <Border Background="{DynamicResource Surface3}" CornerRadius="6"
                                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                                     Padding="6,2" Margin="0,0,4,4" ToolTip="{Binding ToolTipText}">
                                                 <StackPanel Orientation="Horizontal">
@@ -464,7 +489,7 @@
                     <Border x:Name="hoverActions" Grid.ColumnSpan="3"
                             HorizontalAlignment="Right" VerticalAlignment="Top"
                             Margin="0,-8,-8,0" Padding="2,1"
-                            CornerRadius="6"
+                            CornerRadius="10"
                             Background="{DynamicResource Surface2}"
                             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                             Opacity="0" IsHitTestVisible="False">
@@ -482,7 +507,7 @@
                         </StackPanel>
                     </Border>
                 </Grid>
-            </Border>
+            </core:SquircleBorder>
 
             <DataTemplate.Triggers>
                 <MultiDataTrigger>
@@ -563,14 +588,24 @@
                     <Setter TargetName="titleText" Property="TextDecorations" Value="Strikethrough"/>
                     <Setter TargetName="titleText" Property="Foreground" Value="{DynamicResource TextTertiary}"/>
                 </DataTrigger>
-                <DataTrigger Binding="{Binding MetaText}" Value="">
-                    <Setter TargetName="metaText" Property="Visibility" Value="Collapsed"/>
+                <DataTrigger Binding="{Binding IsOverdue}" Value="True">
+                    <Setter TargetName="card" Property="BorderBrush" Value="{DynamicResource Danger}"/>
+                    <Setter TargetName="timeHighlightBadge" Property="Background" Value="{DynamicResource DangerTint}"/>
+                    <Setter TargetName="timeHighlightText" Property="Foreground" Value="{DynamicResource Danger}"/>
                 </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding ShowRemindBell}" Value="True"/>
+                        <Condition Binding="{Binding HasSecondaryMeta}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="standaloneBell" Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
                         <Condition Binding="{Binding MetaText}" Value=""/>
                         <Condition Binding="{Binding ShowRemindBell}" Value="False"/>
                         <Condition Binding="{Binding Failed}" Value="False"/>
+                        <Condition Binding="{Binding IsOverdue}" Value="False"/>
                         <Condition Binding="{Binding IsUrgent}" Value="False"/>
                         <Condition Binding="{Binding IsImportant}" Value="False"/>
                     </MultiDataTrigger.Conditions>
@@ -605,7 +640,7 @@
                                         HorizontalAlignment="Left" VerticalAlignment="Center"
                                         Padding="9,4" Click="Today_Click"/>
                                 <TextBlock Text="{Binding TimelineVisibleMonthText}"
-                                           FontSize="12.5" FontWeight="SemiBold"
+                                           FontSize="12.5" FontWeight="Bold"
                                            Foreground="{DynamicResource TextSecondary}"
                                            Typography.NumeralAlignment="Tabular"
                                            VerticalAlignment="Center"
@@ -627,7 +662,7 @@
                                             <Border x:Name="presetChip" Tag="preset"
                                                     Background="{DynamicResource Surface2}"
                                                     BorderBrush="{DynamicResource BorderSubtle}"
-                                                    BorderThickness="1" CornerRadius="7"
+                                                    BorderThickness="1" CornerRadius="10"
                                                     Padding="10,4" Margin="0,0,6,0"
                                                     Cursor="Hand" VerticalAlignment="Center"
                                                     RenderTransformOrigin="0.5,0.5"
@@ -641,7 +676,7 @@
                                                                VerticalAlignment="Center"
                                                                Foreground="{DynamicResource TextPrimary}"/>
                                                     <TextBlock Text="{Binding DurationLabel}"
-                                                               FontSize="11.5" FontWeight="Normal"
+                                                               FontSize="11.5" FontWeight="Medium"
                                                                VerticalAlignment="Center" Margin="5,0,0,0"
                                                                Foreground="{DynamicResource TextTertiary}"
                                                                Typography.NumeralAlignment="Tabular"/>
@@ -774,7 +809,7 @@
                                             <DataTemplate.Triggers>
                                                 <DataTrigger Binding="{Binding IsHour}" Value="True">
                                                     <Setter TargetName="tickText" Property="FontSize" Value="12.5"/>
-                                                    <Setter TargetName="tickText" Property="FontWeight" Value="SemiBold"/>
+                                                    <Setter TargetName="tickText" Property="FontWeight" Value="Bold"/>
                                                     <Setter TargetName="tickText" Property="Foreground" Value="{DynamicResource TextSecondary}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsCoveredByNow}" Value="True">
@@ -788,10 +823,10 @@
                                 <!-- 当前分钟徽标（跟随红线高度） -->
                                 <Canvas IsHitTestVisible="False">
                                     <Border Canvas.Top="{Binding NowBadgeTop}" Canvas.Right="6"
-                                            Height="18" Padding="5,0" CornerRadius="4"
+                                            Height="18" Padding="5,0" CornerRadius="6"
                                             Background="{DynamicResource Danger}">
                                         <TextBlock Text="{Binding NowTimeText}"
-                                                   FontSize="11" FontWeight="SemiBold"
+                                                   FontSize="11" FontWeight="Bold"
                                                    VerticalAlignment="Center"
                                                    Foreground="{DynamicResource OnAccent}"
                                                    Typography.NumeralAlignment="Tabular"/>
@@ -862,10 +897,10 @@
                                                             <DataTemplate DataType="{x:Type vm:TimelineBlockVM}">
                                                                 <views:TimelineCard x:Name="blk" Width="{Binding Width}" Height="{Binding Height}"
                                                                         EditRequested="TimelineCard_EditRequested"
-                                                                        Tag="block" ClipToBounds="True"
+                                                                        Tag="block" ClipToCorner="True" AdaptiveShortRadius="True"
                                                                         Background="{DynamicResource Surface2}"
-                                                                        BorderBrush="{DynamicResource BorderSubtle}"
-                                                                        BorderThickness="1" CornerRadius="7"
+                                                                        BorderBrush="{DynamicResource CardBorderSubtle}"
+                                                                        BorderThickness="1" CornerRadius="14"
                                                                         Cursor="Hand"
                                                                         RenderTransformOrigin="0.5,0.5"
                                                                         ToolTip="{Binding BlockToolTip}">
@@ -897,7 +932,7 @@
                                                                                 <ColumnDefinition Width="Auto"/>
                                                                             </Grid.ColumnDefinitions>
                                                                             <TextBlock x:Name="blkSingleTitle" Text="{Binding Title}"
-                                                                                       FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                                                       FontSize="11.5" FontWeight="Bold" TextTrimming="CharacterEllipsis"
                                                                                        VerticalAlignment="Center"
                                                                                        Foreground="{DynamicResource TextPrimary}"/>
                                                                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
@@ -949,7 +984,7 @@
                                                                                            ToolTip="{Binding Task.RemindTooltip}"
                                                                                            Visibility="{Binding Task.ShowRemindBell, Converter={StaticResource BoolToVisible}}"/>
                                                                                 <TextBlock x:Name="blkSingleTime" Text="{Binding TimeText}"
-                                                                                           FontSize="10.5" FontWeight="Normal"
+                                                                                           FontSize="10.5" FontWeight="Medium"
                                                                                            VerticalAlignment="Center"
                                                                                            Foreground="{DynamicResource TextTertiary}"
                                                                                            Typography.NumeralAlignment="Tabular"/>
@@ -957,7 +992,7 @@
                                                                         </Grid>
                                                                         <StackPanel x:Name="blkContent" Grid.Column="1" Margin="8,5" VerticalAlignment="Top">
                                                                             <TextBlock x:Name="blkTitle" Text="{Binding Title}"
-                                                                                       FontSize="12" FontWeight="SemiBold"
+                                                                                       FontSize="12" FontWeight="Bold"
                                                                                        LineHeight="16" LineStackingStrategy="BlockLineHeight"
                                                                                        TextTrimming="CharacterEllipsis"
                                                                                        TextWrapping="NoWrap"
@@ -966,7 +1001,7 @@
                                                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
                                                                                         Margin="0,1,0,0">
                                                                                 <TextBlock x:Name="blkTime" Text="{Binding TimeText}"
-                                                                                           FontSize="10.5" FontWeight="Normal"
+                                                                                           FontSize="10.5" FontWeight="Medium"
                                                                                            LineHeight="14" LineStackingStrategy="BlockLineHeight"
                                                                                            Foreground="{DynamicResource TextTertiary}"
                                                                                            VerticalAlignment="Center"
@@ -1184,11 +1219,11 @@
                                                                                         Background="{DynamicResource Surface4}"
                                                                                         BorderBrush="{DynamicResource Danger}"
                                                                                         BorderThickness="1"
-                                                                                        CornerRadius="4"
+                                                                                        CornerRadius="6"
                                                                                         Padding="{TemplateBinding Padding}">
                                                                                     <TextBlock Text="{Binding BadgeText}"
                                                                                                FontSize="10"
-                                                                                               FontWeight="SemiBold"
+                                                                                               FontWeight="Bold"
                                                                                                Foreground="{DynamicResource Danger}"
                                                                                                Typography.NumeralAlignment="Tabular"
                                                                                                VerticalAlignment="Center"/>
@@ -1281,7 +1316,7 @@
                                         </ItemsControl.ItemContainerStyle>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="{x:Type vm:GoalVM}">
-                                                <Border x:Name="goalPageCard" Tag="goalpagecard"
+                                                <core:SquircleBorder x:Name="goalPageCard" Tag="goalpagecard"
                                                         Style="{StaticResource GridCard}"
                                                         Height="{Binding CardHeight}"
                                                         MaxWidth="{Binding CardMaxWidth}"
@@ -1311,7 +1346,7 @@
                                                                          ToolTip="点击名称可重命名"
                                                                          Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"/>
                                                                 <Border x:Name="subGoalBadge" Visibility="Collapsed"
-                                                                        Background="{DynamicResource Surface3}" CornerRadius="4"
+                                                                        Background="{DynamicResource Surface3}" CornerRadius="6"
                                                                         Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
                                                                     <TextBlock Text="{Binding Nodes.Count, StringFormat={}{0} 个子目标}"
                                                                                FontSize="10.5" FontWeight="Medium"
@@ -1379,7 +1414,7 @@
                                                             </Grid>
 
                                                             <Border x:Name="goalCanvasViewport" Grid.Row="1" Tag="goalcanvas"
-                                                                    Margin="0,6,0,0" CornerRadius="8"
+                                                                    Margin="0,6,0,0" CornerRadius="10"
                                                                     Background="{DynamicResource Surface3}"
                                                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                                                     ClipToBounds="True" Cursor="Hand"
@@ -1449,7 +1484,7 @@
                                                                                                 <RowDefinition Height="Auto"/>
                                                                                             </Grid.RowDefinitions>
                                                                                             <Border x:Name="nodeTint" Grid.RowSpan="2"
-                                                                                                    CornerRadius="5" Margin="-8,-5"
+                                                                                                    CornerRadius="6" Margin="-8,-5"
                                                                                                     Background="Transparent" IsHitTestVisible="False"/>
                                                                                             <Grid Grid.Row="0">
                                                                                                 <Grid.ColumnDefinitions>
@@ -1464,10 +1499,10 @@
                                                                                                            Foreground="{DynamicResource Success}"
                                                                                                            VerticalAlignment="Center" Margin="0,0,5,0" Visibility="Collapsed"/>
                                                                                                 <TextBlock x:Name="nodeTitle" Grid.Column="1" Text="{Binding DisplayTitle}"
-                                                                                                           FontSize="12" FontWeight="SemiBold"
+                                                                                                           FontSize="12" FontWeight="Bold"
                                                                                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                                                                                            Foreground="{DynamicResource TextPrimary}"/>
-                                                                                                <Border Grid.Column="2" Background="{DynamicResource Surface3}" CornerRadius="4"
+                                                                                                <Border Grid.Column="2" Background="{DynamicResource Surface3}" CornerRadius="6"
                                                                                                         Padding="4,1" Margin="4,0,0,0" VerticalAlignment="Center"
                                                                                                         Visibility="{Binding HasTasks, Converter={StaticResource BoolToVisible}}">
                                                                                                     <TextBlock Text="{Binding TaskBadgeText}" FontSize="10" FontWeight="Medium"
@@ -1533,7 +1568,7 @@
                                                                                         <Border HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                                                 Background="{DynamicResource Surface4}"
                                                                                                 BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                                                                                                CornerRadius="8" Padding="6,1.5">
+                                                                                                CornerRadius="10" Padding="6,1.5">
                                                                                             <TextBlock Text="{Binding Label}" FontSize="10.5" FontWeight="Medium"
                                                                                                        MaxWidth="130" TextTrimming="CharacterEllipsis"
                                                                                                        Foreground="{DynamicResource TextSecondary}"/>
@@ -1548,7 +1583,7 @@
                                                                     <Canvas>
                                                                         <Border x:Name="goalHoverPopover" Tag="goalhoverpopover"
                                                                                 Canvas.Left="{Binding HoverAnchorX}" Canvas.Top="{Binding HoverAnchorY}"
-                                                                                Width="228" Padding="10,8" CornerRadius="8"
+                                                                                Width="228" Padding="10,8" CornerRadius="10"
                                                                                 Background="{DynamicResource Surface4}"
                                                                                 BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
                                                                                 Visibility="{Binding HasHoveredNode, Converter={StaticResource BoolToVisible}}"
@@ -1559,7 +1594,7 @@
                                                                             </Border.Effect>
                                                                             <StackPanel>
                                                                                 <TextBlock Text="{Binding HoveredNode.DisplayTitle}"
-                                                                                           FontSize="12.5" FontWeight="SemiBold"
+                                                                                           FontSize="12.5" FontWeight="Bold"
                                                                                            TextTrimming="CharacterEllipsis"
                                                                                            Foreground="{DynamicResource TextPrimary}"/>
                                                                                 <TextBlock Text="{Binding HoveredNode.HoverStatusText}"
@@ -1589,7 +1624,7 @@
 
                                                                     <!-- 缩放与操作提示 -->
                                                                     <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                                                            Margin="0,0,8,6" Padding="7,2" CornerRadius="4"
+                                                                            Margin="0,0,8,6" Padding="7,2" CornerRadius="6"
                                                                             Background="{DynamicResource Surface4}"
                                                                             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                                                             Opacity="0.88" IsHitTestVisible="False">
@@ -1637,7 +1672,7 @@
                                                             </StackPanel>
                                                         </Grid>
                                                     </Grid>
-                                                </Border>
+                                                </core:SquircleBorder>
                                                 <DataTemplate.Triggers>
                                                     <DataTrigger Binding="{Binding HasDue}" Value="False">
                                                         <Setter TargetName="goalCardDueLabel" Property="Text" Value="设截止日"/>
@@ -1680,7 +1715,7 @@
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type vm:GoalVM}">
-                                                    <Border Style="{StaticResource GridCard}" Height="116" Opacity="0.82"
+                                                    <core:SquircleBorder Style="{StaticResource GridCard}" Height="116" Opacity="0.82"
                                                             AutomationProperties.Name="{Binding Title}">
                                                         <Grid>
                                                             <Grid.RowDefinitions>
@@ -1723,7 +1758,7 @@
                                                                         Tag="{Binding}" Click="DeleteGoal_Click"/>
                                                             </StackPanel>
                                                         </Grid>
-                                                    </Border>
+                                                    </core:SquircleBorder>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
@@ -1796,7 +1831,7 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="{x:Type vm:TagRowVM}">
-                                                <Border x:Name="tagCard" Tag="tagcard"
+                                                <core:SquircleBorder x:Name="tagCard" Tag="tagcard"
                                                         Style="{StaticResource GridCard}"
                                                         Height="80" Padding="14,11" Cursor="Hand"
                                                         RenderTransformOrigin="0.5,0.5"
@@ -1863,7 +1898,7 @@
                                                                     Click="DeleteTagRow_Click"/>
                                                         </Grid>
                                                     </Grid>
-                                                </Border>
+                                                </core:SquircleBorder>
                                                 <DataTemplate.Triggers>
                                                     <Trigger SourceName="tagCard" Property="IsMouseOver" Value="True">
                                                         <Setter TargetName="deleteBtn" Property="Opacity" Value="1"/>
@@ -1884,7 +1919,7 @@
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type vm:PersonRowVM}">
-                                                    <Border x:Name="personCard" Tag="personcard"
+                                                    <core:SquircleBorder x:Name="personCard" Tag="personcard"
                                                             Style="{StaticResource GridCard}"
                                                             Height="80" Padding="14,11" Cursor="Hand"
                                                             RenderTransformOrigin="0.5,0.5"
@@ -1943,7 +1978,7 @@
                                                                         Click="DeletePersonRow_Click"/>
                                                             </Grid>
                                                         </Grid>
-                                                    </Border>
+                                                    </core:SquircleBorder>
                                                     <DataTemplate.Triggers>
                                                         <Trigger SourceName="personCard" Property="IsMouseOver" Value="True">
                                                             <Setter TargetName="deleteBtn" Property="Opacity" Value="1"/>
@@ -1957,7 +1992,7 @@
                                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                                 IsHitTestVisible="False"
                                                 Visibility="{Binding PersonRows.Count, Converter={StaticResource ZeroToVisible}}">
-                                        <TextBlock Text="还没有人物" FontSize="15" FontWeight="SemiBold"
+                                        <TextBlock Text="还没有人物" FontSize="15" FontWeight="Bold"
                                                    HorizontalAlignment="Center"
                                                    Foreground="{DynamicResource TextSecondary}"/>
                                         <TextBlock Text="在上方输入框直接新建，或在日程弹窗中关联人物"
@@ -1976,7 +2011,7 @@
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type vm:LocationRowVM}">
-                                                    <Border x:Name="locationCard" Tag="locationcard"
+                                                    <core:SquircleBorder x:Name="locationCard" Tag="locationcard"
                                                             Style="{StaticResource GridCard}"
                                                             Height="80" Padding="14,11" Cursor="Hand"
                                                             RenderTransformOrigin="0.5,0.5"
@@ -2035,7 +2070,7 @@
                                                                         Click="DeleteLocationRow_Click"/>
                                                             </Grid>
                                                         </Grid>
-                                                    </Border>
+                                                    </core:SquircleBorder>
                                                     <DataTemplate.Triggers>
                                                         <Trigger SourceName="locationCard" Property="IsMouseOver" Value="True">
                                                             <Setter TargetName="deleteBtn" Property="Opacity" Value="1"/>
@@ -2049,7 +2084,7 @@
                                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                                 IsHitTestVisible="False"
                                                 Visibility="{Binding LocationRows.Count, Converter={StaticResource ZeroToVisible}}">
-                                        <TextBlock Text="还没有地点" FontSize="15" FontWeight="SemiBold"
+                                        <TextBlock Text="还没有地点" FontSize="15" FontWeight="Bold"
                                                    HorizontalAlignment="Center"
                                                    Foreground="{DynamicResource TextSecondary}"/>
                                         <TextBlock Text="在上方输入框直接新建，或在日程弹窗中关联地点"
@@ -2081,12 +2116,12 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:QuadrantVM}">
-                                    <Border x:Name="quad" Style="{StaticResource QuadCell}"
+                                    <core:SquircleBorder x:Name="quad" Style="{StaticResource QuadCell}"
                                             Margin="5" Padding="14,12">
                                         <Grid>
-                                            <Border x:Name="quadDropOverlay" Background="{DynamicResource AccentTint}"
+                                            <core:SquircleBorder x:Name="quadDropOverlay" Background="{DynamicResource AccentTint}"
                                                     BorderBrush="{DynamicResource Accent}" BorderThickness="1"
-                                                    CornerRadius="12" Margin="-14,-12" Opacity="0" IsHitTestVisible="False"/>
+                                                    CornerRadius="22" Margin="-14,-12" Opacity="0" IsHitTestVisible="False"/>
                                             <DockPanel>
                                             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                                                 <Grid>
@@ -2115,7 +2150,7 @@
                                                     </ItemsControl.ItemsPanel>
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate DataType="{x:Type vm:TaskVM}">
-                                                            <Border x:Name="row" Tag="boardrow"
+                                                            <core:SquircleBorder x:Name="row" Tag="boardrow"
                                                                     Style="{StaticResource CardBorder}"
                                                                     Width="236" Margin="0,0,10,10"
                                                                     RenderTransformOrigin="0.5,0.5">
@@ -2177,7 +2212,7 @@
                                                                         </ItemsControl>
                                                                     </StackPanel>
                                                                 </Grid>
-                                                            </Border>
+                                                            </core:SquircleBorder>
                                                             <DataTemplate.Triggers>
                                                                 <DataTrigger Binding="{Binding Done}" Value="True">
                                                                     <Setter TargetName="row" Property="Opacity" Value="0.5"/>
@@ -2196,7 +2231,7 @@
                                             </Grid>
                                             </DockPanel>
                                         </Grid>
-                                    </Border>
+                                    </core:SquircleBorder>
                                     <DataTemplate.Triggers>
                                         <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
                                             <DataTrigger.EnterActions>
@@ -2232,7 +2267,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="截止日期" FontSize="16" FontWeight="SemiBold"
+                                        <TextBlock Text="截止日期" FontSize="16" FontWeight="ExtraBold"
                                                    VerticalAlignment="Center"/>
                                         <TextBlock Text="{Binding DeadlineCount}" Style="{StaticResource Eyebrow}"
                                                    Foreground="{DynamicResource TextTertiary}"
@@ -2250,7 +2285,7 @@
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}"
                                                    FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                        <TextBlock Text="新建" FontSize="12.5" FontWeight="SemiBold"
+                                        <TextBlock Text="新建" FontSize="12.5" FontWeight="Bold"
                                                    VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
@@ -2265,7 +2300,7 @@
                                                 <StackPanel Margin="0,0,0,18">
                                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                                         <TextBlock x:Name="groupHeader" Text="{Binding HeaderText}"
-                                                                   FontSize="13.5" FontWeight="SemiBold"
+                                                                   FontSize="13.5" FontWeight="Bold"
                                                                    Foreground="{DynamicResource TextPrimary}"
                                                                    VerticalAlignment="Center"/>
                                                         <TextBlock Text="{Binding TotalCount}" Style="{StaticResource Eyebrow}"
@@ -2298,7 +2333,7 @@
                                                                         <Ellipse Width="7" Height="7" Fill="{Binding Color}"
                                                                                  VerticalAlignment="Center" Margin="0,0,8,0"/>
                                                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                                                                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Bold"
                                                                                        Foreground="{DynamicResource TextPrimary}"
                                                                                        TextTrimming="CharacterEllipsis"/>
                                                                             <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
@@ -2313,7 +2348,7 @@
                                                                             </StackPanel>
                                                                         </StackPanel>
                                                                         <Border Grid.Column="2" Background="{DynamicResource Surface3}"
-                                                                                CornerRadius="4" Padding="6,2" Margin="8,0,0,0"
+                                                                                CornerRadius="6" Padding="6,2" Margin="8,0,0,0"
                                                                                 VerticalAlignment="Center"
                                                                                 Visibility="{Binding HasProgress, Converter={StaticResource BoolToVisible}}">
                                                                             <TextBlock Text="{Binding ProgressText}" FontSize="11" FontWeight="Medium"
@@ -2361,7 +2396,7 @@
                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                             IsHitTestVisible="False"
                                             Visibility="{Binding DeadlineCount, Converter={StaticResource ZeroToVisible}}">
-                                    <TextBlock Text="没有待办截止事项" FontSize="15" FontWeight="SemiBold"
+                                    <TextBlock Text="没有待办截止事项" FontSize="15" FontWeight="Bold"
                                                HorizontalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondary}"/>
                                     <TextBlock Text="只设截止日不占时段的日程，以及设了截止日的目标会收在这里"
@@ -2381,7 +2416,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="未来事项" FontSize="16" FontWeight="SemiBold"
+                                        <TextBlock Text="未来事项" FontSize="16" FontWeight="ExtraBold"
                                                    VerticalAlignment="Center"/>
                                         <TextBlock Text="{Binding FutureTaskCount}" Style="{StaticResource Eyebrow}"
                                                    Foreground="{DynamicResource TextTertiary}"
@@ -2399,7 +2434,7 @@
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}"
                                                    FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                        <TextBlock Text="新建" FontSize="12.5" FontWeight="SemiBold"
+                                        <TextBlock Text="新建" FontSize="12.5" FontWeight="Bold"
                                                    VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
@@ -2420,7 +2455,7 @@
                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                             IsHitTestVisible="False"
                                             Visibility="{Binding FutureTaskCount, Converter={StaticResource ZeroToVisible}}">
-                                    <TextBlock Text="还没有未来事项" FontSize="15" FontWeight="SemiBold"
+                                    <TextBlock Text="还没有未来事项" FontSize="15" FontWeight="Bold"
                                                HorizontalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondary}"/>
                                     <TextBlock Text="把暂时没定日期的想法收在这里，不会稀释「之后」档位"
@@ -2435,7 +2470,7 @@
             <DockPanel>
                             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="逾期" FontSize="16" FontWeight="SemiBold"
+                                    <TextBlock Text="逾期" FontSize="16" FontWeight="ExtraBold"
                                                Foreground="{DynamicResource Danger}" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding OverdueLane.Count}" Style="{StaticResource Eyebrow}"
                                                Foreground="{DynamicResource TextTertiary}"
@@ -2460,7 +2495,7 @@
                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                             IsHitTestVisible="False"
                                             Visibility="{Binding OverdueLane.Count, Converter={StaticResource ZeroToVisible}}">
-                                    <TextBlock Text="没有逾期的日程" FontSize="15" FontWeight="SemiBold"
+                                    <TextBlock Text="没有逾期的日程" FontSize="15" FontWeight="Bold"
                                                HorizontalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondary}"/>
                                     <TextBlock Text="所有日程都在掌控之中" Style="{StaticResource Caption}"
@@ -2485,7 +2520,7 @@
                                            Foreground="{DynamicResource TextSecondary}"
                                            VerticalAlignment="Center" Margin="0,1,8,0"
                                            Visibility="{Binding DetailHasIcon, Converter={StaticResource BoolToVisible}}"/>
-                                <TextBlock Text="{Binding DetailTitle}" FontSize="16" FontWeight="SemiBold"
+                                <TextBlock Text="{Binding DetailTitle}" FontSize="16" FontWeight="ExtraBold"
                                            VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding TagDetailTotalText}" Style="{StaticResource Caption}"
                                            VerticalAlignment="Center" Margin="10,2,0,0"/>
@@ -2580,7 +2615,7 @@
                                                         </ItemsControl.ItemsPanel>
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate DataType="{x:Type vm:TaskVM}">
-                                                                <Border x:Name="tagTaskCard" Tag="tagtaskcard"
+                                                                <core:SquircleBorder x:Name="tagTaskCard" Tag="tagtaskcard"
                                                                         Style="{StaticResource CardBorder}"
                                                                         RenderTransformOrigin="0.5,0.5"
                                                                         ToolTip="双击编辑日程">
@@ -2608,7 +2643,7 @@
                                                                         <StackPanel Grid.Column="1">
                                                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
                                                                                 <TextBlock x:Name="tagTaskTime" Text="{Binding TimeLabel}"
-                                                                                           FontSize="11" FontWeight="SemiBold"
+                                                                                           FontSize="11" FontWeight="Bold"
                                                                                            Foreground="{DynamicResource Accent}"
                                                                                            VerticalAlignment="Center"
                                                                                            Typography.NumeralAlignment="Tabular"/>
@@ -2678,7 +2713,7 @@
                                                                                        Visibility="{Binding Note, Converter={StaticResource EmptyToCollapsed}}"/>
                                                                         </StackPanel>
                                                                     </Grid>
-                                                                </Border>
+                                                                </core:SquircleBorder>
                                                                 <DataTemplate.Triggers>
                                                                     <DataTrigger Binding="{Binding HasTime}" Value="False">
                                                                         <Setter TargetName="tagTaskTime" Property="Text" Value="未设时刻"/>
@@ -2719,7 +2754,7 @@
                     <!-- 顶部标题 -->
                     <Grid Margin="0,0,0,14">
                         <StackPanel>
-                            <TextBlock Text="专注" FontSize="20" FontWeight="SemiBold"
+                            <TextBlock Text="专注" FontSize="20" FontWeight="ExtraBold"
                                        Foreground="{DynamicResource TextPrimary}"/>
                             <TextBlock Text="今日时段日程到点自动开始倒计时；不定时长的工作可随时开启自由正计时"
                                        Style="{StaticResource Caption}" Margin="0,3,0,0"/>
@@ -2738,7 +2773,7 @@
                     <!-- 主计时英雄卡 -->
                     <Border Background="{DynamicResource Surface2}"
                             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                            CornerRadius="12" Padding="24,20">
+                            CornerRadius="14" Padding="24,20">
                         <Grid>
                             <!-- 进行中状态 -->
                             <StackPanel Visibility="{Binding Focus.IsActive, Converter={StaticResource BoolToVisible}}">
@@ -2750,12 +2785,12 @@
 
                                     <StackPanel VerticalAlignment="Center" Margin="0,0,20,0">
                                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                            <Border Background="{DynamicResource Surface3}" CornerRadius="4"
+                                            <Border Background="{DynamicResource Surface3}" CornerRadius="6"
                                                     Padding="8,3" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal">
                                                     <Ellipse x:Name="heroDot" Width="7" Height="7" Fill="{DynamicResource Accent}"
                                                              VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                    <TextBlock Text="{Binding Focus.ModeLabel}" FontSize="11.5" FontWeight="SemiBold"
+                                                    <TextBlock Text="{Binding Focus.ModeLabel}" FontSize="11.5" FontWeight="Bold"
                                                                Foreground="{DynamicResource TextSecondary}"/>
                                                 </StackPanel>
                                             </Border>
@@ -2764,14 +2799,14 @@
                                         </StackPanel>
 
                                         <TextBlock Text="{Binding Focus.DisplayTitle}"
-                                                   FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                   FontSize="20" FontWeight="ExtraBold" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource TextPrimary}"
                                                    Visibility="{Binding Focus.IsFreeMode, Converter={StaticResource BoolToVisible}, ConverterParameter=invert}"/>
 
                                         <Grid Visibility="{Binding Focus.IsFreeMode, Converter={StaticResource BoolToVisible}}"
                                               MaxWidth="460" HorizontalAlignment="Left">
                                             <TextBox Style="{StaticResource SubtleInput}" Height="36" Width="420"
-                                                     FontSize="15" FontWeight="SemiBold" VerticalContentAlignment="Center"
+                                                     FontSize="15" FontWeight="Bold" VerticalContentAlignment="Center"
                                                      Text="{Binding Focus.FreeDraftTitle, UpdateSourceTrigger=PropertyChanged}"
                                                      AutomationProperties.Name="自由专注事项名称"/>
                                             <TextBlock Text="输入正在做的事（可选，结束时将自动带入日程卡片）"
@@ -2782,7 +2817,7 @@
                                     </StackPanel>
 
                                     <TextBlock Grid.Column="1" Text="{Binding Focus.TimeText}"
-                                               FontSize="40" FontWeight="SemiBold"
+                                               FontSize="40" FontWeight="ExtraBold"
                                                VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextPrimary}"
                                                Typography.NumeralAlignment="Tabular"/>
@@ -2812,7 +2847,7 @@
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="{Binding Focus.PauseButtonIcon}" FontFamily="{StaticResource IconFont}"
                                                        FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                            <TextBlock Text="{Binding Focus.PauseButtonText}" FontSize="12.5" FontWeight="SemiBold"
+                                            <TextBlock Text="{Binding Focus.PauseButtonText}" FontSize="12.5" FontWeight="Bold"
                                                        VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
@@ -2839,13 +2874,13 @@
                                 <!-- 自动间歇模式日程冲突提醒横幅 -->
                                 <Border Background="{DynamicResource WarningTint}"
                                         BorderBrush="{DynamicResource Warning}" BorderThickness="1"
-                                        CornerRadius="8" Padding="12,9" Margin="0,12,0,0"
+                                        CornerRadius="10" Padding="12,9" Margin="0,12,0,0"
                                         Visibility="{Binding Focus.HasIntervalConflict, Converter={StaticResource BoolToVisible}}">
                                     <DockPanel>
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
                                             <Button Style="{StaticResource GhostButton}" Padding="10,5" Margin="0,0,6,0"
                                                     Background="{DynamicResource Surface2}"
-                                                    Content="继续当前专注" FontSize="12" FontWeight="SemiBold"
+                                                    Content="继续当前专注" FontSize="12" FontWeight="Bold"
                                                     Click="FocusIntervalKeep_Click"
                                                     AutomationProperties.AutomationId="FocusIntervalKeepButton"/>
                                             <Button Style="{StaticResource PrimaryButton}" Padding="10,5"
@@ -2854,7 +2889,7 @@
                                                     AutomationProperties.AutomationId="FocusIntervalSwitchButton"/>
                                         </StackPanel>
                                         <TextBlock Text="{Binding Focus.IntervalConflictText}"
-                                                   FontSize="12.5" FontWeight="SemiBold"
+                                                   FontSize="12.5" FontWeight="Bold"
                                                    Foreground="{DynamicResource Warning}"
                                                    VerticalAlignment="Center" TextWrapping="Wrap"/>
                                     </DockPanel>
@@ -2863,13 +2898,13 @@
                                 <!-- 超长专注 5 小时关怀提醒横幅 -->
                                 <Border Background="{DynamicResource WarningTint}"
                                         BorderBrush="{DynamicResource Warning}" BorderThickness="1"
-                                        CornerRadius="8" Padding="12,9" Margin="0,12,0,0"
+                                        CornerRadius="10" Padding="12,9" Margin="0,12,0,0"
                                         Visibility="{Binding Focus.IsLongFocusPromptVisible, Converter={StaticResource BoolToVisible}}">
                                     <DockPanel>
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
                                             <Button Style="{StaticResource GhostButton}" Padding="10,5" Margin="0,0,6,0"
                                                     Background="{DynamicResource Surface2}"
-                                                    Content="还在专注" FontSize="12" FontWeight="SemiBold"
+                                                    Content="还在专注" FontSize="12" FontWeight="Bold"
                                                     Click="FocusLongContinue_Click"
                                                     AutomationProperties.AutomationId="FocusLongContinueButton"/>
                                             <Button Style="{StaticResource PrimaryButton}" Padding="10,5"
@@ -2878,7 +2913,7 @@
                                                     AutomationProperties.AutomationId="FocusLongEndButton"/>
                                         </StackPanel>
                                         <TextBlock Text="{Binding Focus.LongFocusPromptText}"
-                                                   FontSize="12.5" FontWeight="SemiBold"
+                                                   FontSize="12.5" FontWeight="Bold"
                                                    Foreground="{DynamicResource Warning}"
                                                    VerticalAlignment="Center" TextWrapping="Wrap"/>
                                     </DockPanel>
@@ -2894,8 +2929,8 @@
 
                                 <StackPanel Margin="0,0,20,0">
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <Border Background="{DynamicResource Surface3}" CornerRadius="4" Padding="8,2">
-                                            <TextBlock Text="自由专注 · 正计时" FontSize="11.5" FontWeight="SemiBold"
+                                        <Border Background="{DynamicResource Surface3}" CornerRadius="6" Padding="8,2">
+                                            <TextBlock Text="自由专注 · 正计时" FontSize="11.5" FontWeight="Bold"
                                                        Foreground="{DynamicResource Accent}"/>
                                         </Border>
                                         <TextBlock Text="当前时段暂无进行中的日程" Style="{StaticResource Caption}"
@@ -2918,7 +2953,7 @@
                                 </StackPanel>
 
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
-                                    <TextBlock Text="00:00" FontSize="36" FontWeight="SemiBold"
+                                    <TextBlock Text="00:00" FontSize="36" FontWeight="ExtraBold"
                                                HorizontalAlignment="Right" Margin="0,0,0,10"
                                                Foreground="{DynamicResource TextTertiary}"
                                                Typography.NumeralAlignment="Tabular"/>
@@ -2950,10 +2985,10 @@
                         <!-- 左列：今日待专注日程 -->
                         <Border Grid.Column="0" Background="{DynamicResource Surface2}"
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                                CornerRadius="12" Padding="18,16">
+                                CornerRadius="14" Padding="18,16">
                             <StackPanel>
                                 <Grid Margin="0,0,0,12">
-                                    <TextBlock Text="今日待专注日程" FontSize="14.5" FontWeight="SemiBold"
+                                    <TextBlock Text="今日待专注日程" FontSize="14.5" FontWeight="Bold"
                                                Foreground="{DynamicResource TextPrimary}"/>
                                     <TextBlock Text="{Binding FocusCandidateTasks.Count, StringFormat={}{0} 项}"
                                                Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -2976,7 +3011,7 @@
                                                             <Ellipse Width="6" Height="6" Fill="{Binding PrimaryGoalColor}"
                                                                      VerticalAlignment="Center" Margin="0,0,6,0"
                                                                      Visibility="{Binding HasGoal, Converter={StaticResource BoolToVisible}}"/>
-                                                            <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold"
+                                                            <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="Bold"
                                                                        TextTrimming="CharacterEllipsis"
                                                                        Foreground="{DynamicResource TextPrimary}"/>
                                                         </StackPanel>
@@ -3023,9 +3058,9 @@
                         <!-- 右列：专注设置与悬浮窗 -->
                         <Border Grid.Column="2" Background="{DynamicResource Surface2}"
                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                                CornerRadius="12" Padding="18,16" VerticalAlignment="Top">
+                                CornerRadius="14" Padding="18,16" VerticalAlignment="Top">
                             <StackPanel>
-                                <TextBlock Text="专注偏好与迷你窗" FontSize="14.5" FontWeight="SemiBold"
+                                <TextBlock Text="专注偏好与迷你窗" FontSize="14.5" FontWeight="Bold"
                                            Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,12"/>
 
                                 <Border Background="{DynamicResource Surface3}" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
@@ -3035,7 +3070,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,10,0">
-                                            <TextBlock Text="开始时自动弹出迷你窗" FontSize="12.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="开始时自动弹出迷你窗" FontSize="12.5" FontWeight="Bold"/>
                                             <TextBlock Text="任意专注启动或到点跟随时自动显示桌面胶囊"
                                                        Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
@@ -3051,7 +3086,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,10,0">
-                                            <TextBlock Text="关闭主窗后保留迷你窗" FontSize="12.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="关闭主窗后保留迷你窗" FontSize="12.5" FontWeight="Bold"/>
                                             <TextBlock Text="主窗口缩到托盘时，胶囊仍留在桌面置顶"
                                                        Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
@@ -3067,7 +3102,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,10,0">
-                                            <TextBlock Text="开始 / 结束提示音" FontSize="12.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="开始 / 结束提示音" FontSize="12.5" FontWeight="Bold"/>
                                             <TextBlock Text="专注开启与倒计时结束时播放柔和提示音"
                                                        Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
@@ -3117,7 +3152,7 @@
             <DockPanel>
                     <!-- 顶部：标题 + 关闭 -->
                     <Grid DockPanel.Dock="Top" Margin="20,16,14,10">
-                        <TextBlock Text="{Binding Editor.Header}" FontSize="16" FontWeight="SemiBold"
+                        <TextBlock Text="{Binding Editor.Header}" FontSize="16" FontWeight="Bold"
                                    VerticalAlignment="Center"/>
                         <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
                                 FontFamily="{StaticResource IconFont}" FontSize="11"
@@ -3171,7 +3206,7 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="名称" Style="{StaticResource EditorLabel}"/>
                                 <TextBox x:Name="EditorTitle" Grid.Column="1" Style="{StaticResource SubtleInput}"
-                                         Height="34" VerticalContentAlignment="Center" FontSize="13.5" FontWeight="SemiBold"
+                                         Height="34" VerticalContentAlignment="Center" FontSize="13.5" FontWeight="Bold"
                                          Text="{Binding Editor.Title, UpdateSourceTrigger=PropertyChanged}"/>
                             </Grid>
 
@@ -3445,7 +3480,7 @@
                                                         <Border Background="{DynamicResource Surface2}" CornerRadius="3"
                                                                 Padding="4,0" Margin="5,0,0,0" VerticalAlignment="Center"
                                                                 Visibility="{Binding HasBadge, Converter={StaticResource BoolToVisible}}">
-                                                            <TextBlock Text="{Binding BadgeText}" FontSize="10.5" FontWeight="SemiBold"
+                                                            <TextBlock Text="{Binding BadgeText}" FontSize="10.5" FontWeight="Bold"
                                                                        Foreground="{DynamicResource Accent}"
                                                                        Typography.NumeralAlignment="Tabular"/>
                                                         </Border>
@@ -3606,7 +3641,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Bold"
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="statusLabel" Text="{Binding StatusText}"
                                        FontSize="11" FontWeight="Medium"
@@ -3621,7 +3656,7 @@
                         <Button x:Name="recordBtn" Style="{StaticResource GhostButton}"
                                 Background="{DynamicResource Surface2}"
                                 BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                                Padding="10,5" MinWidth="112" FontSize="12" FontWeight="SemiBold"
+                                Padding="10,5" MinWidth="112" FontSize="12" FontWeight="Bold"
                                 Content="{Binding DisplayGesture}"
                                 ToolTip="点击后按下新组合键；Esc 取消，Backspace/Delete 禁用"
                                 Tag="{Binding Id}"
@@ -3666,7 +3701,7 @@
             <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="20,16,14,10">
                         <Grid Margin="0,0,0,12">
-                            <TextBlock Text="设置" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Text="设置" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
                             <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
                                     FontFamily="{StaticResource IconFont}" FontSize="11"
                                     HorizontalAlignment="Right" ToolTip="关闭（Esc）"
@@ -3726,7 +3761,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,14,0">
-                                            <TextBlock Text="外观主题" FontSize="13.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="外观主题" FontSize="13.5" FontWeight="Bold"/>
                                             <TextBlock Text="{Binding ThemeModeHintText}"
                                                        Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
@@ -3773,7 +3808,7 @@
                                                         <ControlTemplate TargetType="Button">
                                                             <Border x:Name="card" Background="{DynamicResource Surface2}"
                                                                     BorderBrush="{DynamicResource BorderSubtle}"
-                                                                    BorderThickness="1" CornerRadius="8" Padding="8,7">
+                                                                    BorderThickness="1" CornerRadius="10" Padding="8,7">
                                                                 <StackPanel>
                                                                     <Border Height="34" CornerRadius="6" ClipToBounds="True"
                                                                             BorderBrush="{Binding LightBorder}" BorderThickness="1">
@@ -3807,10 +3842,10 @@
                                                                             <ColumnDefinition Width="*"/>
                                                                             <ColumnDefinition Width="Auto"/>
                                                                         </Grid.ColumnDefinitions>
-                                                                        <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold"
+                                                                        <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="Bold"
                                                                                    Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"
                                                                                    VerticalAlignment="Center"/>
-                                                                        <Border Grid.Column="1" Background="{DynamicResource Surface3}" CornerRadius="4"
+                                                                        <Border Grid.Column="1" Background="{DynamicResource Surface3}" CornerRadius="6"
                                                                                 Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
                                                                             <TextBlock x:Name="badge" Text="{Binding ModeBadge}" FontSize="10"
                                                                                        Foreground="{DynamicResource TextTertiary}"/>
@@ -3858,7 +3893,7 @@
                                                         <ControlTemplate TargetType="Button">
                                                             <Border x:Name="card" Background="{DynamicResource Surface2}"
                                                                     BorderBrush="{DynamicResource BorderSubtle}"
-                                                                    BorderThickness="1" CornerRadius="8" Padding="8,7">
+                                                                    BorderThickness="1" CornerRadius="10" Padding="8,7">
                                                                 <StackPanel>
                                                                     <Border Height="34" CornerRadius="6" ClipToBounds="True"
                                                                             Background="{Binding LightBg}"
@@ -3877,10 +3912,10 @@
                                                                             <ColumnDefinition Width="*"/>
                                                                             <ColumnDefinition Width="Auto"/>
                                                                         </Grid.ColumnDefinitions>
-                                                                        <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold"
+                                                                        <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="Bold"
                                                                                    Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"
                                                                                    VerticalAlignment="Center"/>
-                                                                        <Border Grid.Column="1" Background="{DynamicResource Surface3}" CornerRadius="4"
+                                                                        <Border Grid.Column="1" Background="{DynamicResource Surface3}" CornerRadius="6"
                                                                                 Padding="4,1" Margin="4,0,0,0" VerticalAlignment="Center">
                                                                             <TextBlock x:Name="badge" Text="{Binding ModeBadge}" FontSize="9.5"
                                                                                        Foreground="{DynamicResource TextTertiary}"/>
@@ -3920,7 +3955,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,14,0">
-                                        <TextBlock Text="开机静默自启" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="开机静默自启" FontSize="13.5" FontWeight="Bold"/>
                                         <TextBlock Text="登录 Windows 时自动启动并隐藏到系统托盘"
                                                    Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
@@ -3941,7 +3976,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,14,0">
-                                        <TextBlock Text="关闭窗口时最小化到托盘" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="关闭窗口时最小化到托盘" FontSize="13.5" FontWeight="Bold"/>
                                         <TextBlock Text="点右上角关闭后常驻后台，从托盘右键可彻底退出"
                                                    Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
@@ -3963,7 +3998,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,14,0">
-                                            <TextBlock Text="系统通知推送" FontSize="13.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="系统通知推送" FontSize="13.5" FontWeight="Bold"/>
                                             <TextBlock Text="按日程配置的节点推送 Windows 通知，支持在通知上直接标为完成或延后 5/10 分钟"
                                                        Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
@@ -3999,7 +4034,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,14,0">
-                                        <TextBlock Text="每日待办摘要" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="每日待办摘要" FontSize="13.5" FontWeight="Bold"/>
                                         <TextBlock Text="启动或从睡眠唤醒时推送一次今日待办与逾期统计（当日不重复打扰）"
                                                    Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
@@ -4015,7 +4050,7 @@
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <StackPanel>
-                                    <TextBlock Text="专注计时" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <TextBlock Text="专注计时" FontSize="13.5" FontWeight="Bold" Margin="0,0,0,8"/>
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -4100,7 +4135,7 @@
                                     BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
                                     Padding="14,12" Margin="0,0,0,10">
                                 <StackPanel>
-                                    <TextBlock Text="新建日程默认提醒" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock Text="新建日程默认提醒" FontSize="13.5" FontWeight="Bold"/>
                                     <TextBlock Text="在时间轴拖出日程或新增快捷卡片时默认勾选的提醒节点"
                                                Style="{StaticResource Caption}" Margin="0,3,0,10" TextWrapping="Wrap"/>
                                     <WrapPanel>
@@ -4151,7 +4186,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,14,0">
-                                            <TextBlock Text="时间轴工作时段" FontSize="13.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="时间轴工作时段" FontSize="13.5" FontWeight="Bold"/>
                                             <TextBlock Text="在时间轴背景略突出显示常用工作/学习时段，支持导出与跨端同步"
                                                        Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
@@ -4217,7 +4252,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="数据备份与迁移" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="数据备份与迁移" FontSize="13.5" FontWeight="Bold"/>
                                         <TextBlock Text="一键导出全部日程、目标、标签、预设与完成记录（.daynew.zip）；导入前会自动备份当前数据"
                                                    Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
@@ -4249,7 +4284,7 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,12,0">
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="应用更新" FontSize="13.5" FontWeight="SemiBold"/>
+                                                <TextBlock Text="应用更新" FontSize="13.5" FontWeight="Bold"/>
                                                 <TextBlock Text="{Binding AppVersion}" Style="{StaticResource Caption}"
                                                            VerticalAlignment="Center" Margin="8,0,0,0"/>
                                             </StackPanel>
@@ -4353,7 +4388,7 @@
                                     Padding="14,12" Margin="0,0,0,10">
                                 <StackPanel>
                                     <Grid>
-                                        <TextBlock Text="云端多端同步与备份" FontSize="13.5" FontWeight="SemiBold"
+                                        <TextBlock Text="云端多端同步与备份" FontSize="13.5" FontWeight="Bold"
                                                    VerticalAlignment="Center"/>
                                         <TextBlock Text="{Binding WebDavStatusText}" Style="{StaticResource Caption}"
                                                    HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -4512,7 +4547,7 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Margin="0,0,12,0">
-                                                <TextBlock Text="路径风格（Path-Style）" FontSize="12.5" FontWeight="SemiBold"/>
+                                                <TextBlock Text="路径风格（Path-Style）" FontSize="12.5" FontWeight="Bold"/>
                                                 <TextBlock Text="阿里云 OSS 保持关闭；仅自建 MinIO 等需开启"
                                                            Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                             </StackPanel>
@@ -4530,7 +4565,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,12,0">
-                                            <TextBlock Text="开启多设备自动同步" FontSize="12.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="开启多设备自动同步" FontSize="12.5" FontWeight="Bold"/>
                                             <TextBlock Text="每台设备独立写入 .json.gz 快照，启动与变动时自动 HLC 字段级合并"
                                                        Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
@@ -4584,7 +4619,7 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,12,0">
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="AI 与 MCP 接口" FontSize="13.5" FontWeight="SemiBold"
+                                                <TextBlock Text="AI 与 MCP 接口" FontSize="13.5" FontWeight="Bold"
                                                            VerticalAlignment="Center"/>
                                                 <TextBlock Text="{Binding McpStatusText}" Style="{StaticResource Caption}"
                                                            Margin="10,0,0,0" VerticalAlignment="Center"
@@ -4738,7 +4773,7 @@
                         <ItemsControl ItemsSource="{Binding SearchResults}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:SearchItemVM}">
-                                    <Border x:Name="searchRow" CornerRadius="8" Padding="12,9" Margin="0,1"
+                                    <Border x:Name="searchRow" CornerRadius="10" Padding="12,9" Margin="0,1"
                                             Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
                                             Cursor="Hand" MouseLeftButtonUp="SearchItem_Click">
                                         <Grid>
@@ -4749,9 +4784,9 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <Border x:Name="kindBadgeBox" Grid.Column="0" Background="{DynamicResource Surface3}"
-                                                    CornerRadius="4" Padding="6,2" VerticalAlignment="Center"
+                                                    CornerRadius="6" Padding="6,2" VerticalAlignment="Center"
                                                     Margin="0,0,10,0">
-                                                <TextBlock x:Name="kindBadgeText" Text="{Binding KindBadge}" FontSize="11" FontWeight="SemiBold"
+                                                <TextBlock x:Name="kindBadgeText" Text="{Binding KindBadge}" FontSize="11" FontWeight="Bold"
                                                            Foreground="{DynamicResource TextSecondary}"/>
                                             </Border>
                                             <Ellipse Grid.Column="1" Width="7" Height="7"
@@ -4760,7 +4795,7 @@
                                                      Visibility="{Binding HasAccent, Converter={StaticResource BoolToVisible}}"/>
                                             <StackPanel Grid.Column="2" VerticalAlignment="Center">
                                                 <TextBlock x:Name="rowTitle" Text="{Binding Title}"
-                                                           FontSize="13.5" FontWeight="SemiBold"
+                                                           FontSize="13.5" FontWeight="Bold"
                                                            Foreground="{DynamicResource TextPrimary}"
                                                            TextTrimming="CharacterEllipsis"/>
                                                 <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Caption}"
@@ -4805,7 +4840,7 @@
         <ControlTemplate x:Key="PresetManagerBodyTemplate" TargetType="ContentControl">
             <DockPanel>
                     <Grid DockPanel.Dock="Top" Margin="20,16,14,10">
-                        <TextBlock Text="管理快捷日程卡片" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock Text="管理快捷日程卡片" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
                         <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
                                 FontFamily="{StaticResource IconFont}" FontSize="11"
                                 HorizontalAlignment="Right" ToolTip="关闭（Esc）"
@@ -4837,7 +4872,7 @@
                                 <StackPanel>
                                     <Grid Margin="0,0,0,10">
                                         <TextBlock Text="{Binding PresetManager.FormHeader}"
-                                                   FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                   FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center"/>
                                         <Button Style="{StaticResource GhostButton}" Content="取消编辑"
                                                 Padding="8,3" FontSize="11.5" HorizontalAlignment="Right"
                                                 Visibility="{Binding PresetManager.IsEditing, Converter={StaticResource BoolToVisible}}"
@@ -4852,7 +4887,7 @@
                                         <TextBlock Text="名称" Style="{StaticResource EditorLabel}"/>
                                         <TextBox x:Name="PresetTitleBox" Grid.Column="1" Style="{StaticResource SubtleInput}"
                                                  Height="32" VerticalContentAlignment="Center"
-                                                 FontSize="13" FontWeight="SemiBold"
+                                                 FontSize="13" FontWeight="Bold"
                                                  AutomationProperties.Name="快捷卡片名称"
                                                  AutomationProperties.AutomationId="PresetTitleBox"
                                                  Text="{Binding PresetManager.Title, UpdateSourceTrigger=PropertyChanged}"/>
@@ -5044,7 +5079,7 @@
                                                                 <Border Background="{DynamicResource Surface2}" CornerRadius="3"
                                                                         Padding="4,0" Margin="4,0,0,0" VerticalAlignment="Center"
                                                                         Visibility="{Binding HasBadge, Converter={StaticResource BoolToVisible}}">
-                                                                    <TextBlock Text="{Binding BadgeText}" FontSize="10" FontWeight="SemiBold"
+                                                                    <TextBlock Text="{Binding BadgeText}" FontSize="10" FontWeight="Bold"
                                                                                Foreground="{DynamicResource Accent}"
                                                                                Typography.NumeralAlignment="Tabular"/>
                                                                 </Border>
@@ -5145,7 +5180,7 @@
                                     <DataTemplate DataType="{x:Type vm:SchedulePresetVM}">
                                         <Border Background="{DynamicResource Surface3}"
                                                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                                                CornerRadius="8" Padding="12,9" Margin="0,0,0,8">
+                                                CornerRadius="10" Padding="12,9" Margin="0,0,0,8">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
@@ -5158,7 +5193,7 @@
                                                                  VerticalAlignment="Center" Margin="0,0,6,0"
                                                                  Visibility="{Binding HasDot, Converter={StaticResource BoolToVisible}}"/>
                                                         <TextBlock Text="{Binding DisplayTitle}"
-                                                                   FontSize="13.5" FontWeight="SemiBold"/>
+                                                                   FontSize="13.5" FontWeight="Bold"/>
                                                     </StackPanel>
                                                     <Grid Margin="0,3,0,0">
                                                         <Grid.ColumnDefinitions>
@@ -5212,7 +5247,7 @@
                                 <Ellipse Width="9" Height="9" Fill="{Binding GoalTreeEditor.Goal.Color}"
                                          VerticalAlignment="Center" Margin="0,1,9,0"/>
                                 <TextBlock Text="{Binding GoalTreeEditor.HeaderTitle}"
-                                           FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                           FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                                         WindowChrome.IsHitTestVisibleInChrome="True">
@@ -5252,11 +5287,11 @@
                                                VerticalAlignment="Center" Margin="0,0,6,0"/>
                                     <TextBox x:Name="TreeEditorNodeTitleBox" Style="{StaticResource SubtleInput}"
                                              Width="148" Height="30" VerticalContentAlignment="Center"
-                                             FontSize="12.5" FontWeight="SemiBold"
+                                             FontSize="12.5" FontWeight="Bold"
                                              IsEnabled="{Binding GoalTreeEditor.CanEditSelected}"
                                              Text="{Binding GoalTreeEditor.SelectedNodeTitle, UpdateSourceTrigger=PropertyChanged}"/>
                                     <Border Background="{DynamicResource Surface2}" BorderBrush="{DynamicResource BorderSubtle}"
-                                            BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="6,0,0,0" VerticalAlignment="Center">
+                                            BorderThickness="1" CornerRadius="6" Padding="6,2" Margin="6,0,0,0" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding GoalTreeEditor.SelectedKindHint}"
                                                    FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextTertiary}"/>
                                     </Border>
@@ -5294,7 +5329,7 @@
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding GoalTreeEditor.SelectedNodeHasDue}" Value="True">
                                                                 <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
-                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                <Setter Property="FontWeight" Value="Bold"/>
                                                             </DataTrigger>
                                                             <DataTrigger Binding="{Binding GoalTreeEditor.SelectedNodeDueIsOverdue}" Value="True">
                                                                 <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
@@ -5502,7 +5537,7 @@
                                                         </Grid.RowDefinitions>
 
                                                         <Border x:Name="editorNodeTint" Grid.RowSpan="2"
-                                                                CornerRadius="5" Margin="-8,-5"
+                                                                CornerRadius="6" Margin="-8,-5"
                                                                 Background="Transparent" IsHitTestVisible="False"/>
 
                                                         <Grid Grid.Row="0">
@@ -5513,16 +5548,16 @@
                                                             <Ellipse x:Name="edRootDot" Width="6" Height="6" Fill="{Binding Owner.Color}"
                                                                      VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"/>
                                                             <TextBlock x:Name="edNodeTitle" Grid.Column="1" Text="{Binding DisplayTitle}"
-                                                                       FontSize="12" FontWeight="SemiBold"
+                                                                       FontSize="12" FontWeight="Bold"
                                                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                                                        Foreground="{DynamicResource TextPrimary}"/>
                                                             <Border x:Name="edInlineTitleWrap" Grid.Column="1"
                                                                     Background="{DynamicResource Surface3}"
                                                                     BorderBrush="{DynamicResource Accent}" BorderThickness="1"
-                                                                    CornerRadius="4" Padding="5,2" Visibility="Collapsed">
+                                                                    CornerRadius="6" Padding="5,2" Visibility="Collapsed">
                                                                 <TextBox x:Name="edInlineTitleBox"
                                                                          Style="{StaticResource TitleEditor}"
-                                                                         FontSize="12" FontWeight="SemiBold"
+                                                                         FontSize="12" FontWeight="Bold"
                                                                          VerticalAlignment="Center"
                                                                          Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
                                                                          KeyDown="TreeEditorInlineBox_KeyDown"
@@ -5715,7 +5750,7 @@
                                 <Border x:Name="TreeEditorConnectMenu"
                                         Canvas.Left="{Binding GoalTreeEditor.ConnectMenuX}"
                                         Canvas.Top="{Binding GoalTreeEditor.ConnectMenuY}"
-                                        Width="196" Padding="8" CornerRadius="8"
+                                        Width="196" Padding="8" CornerRadius="10"
                                         Background="{DynamicResource Surface4}"
                                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1">
                                     <Border.Effect>
@@ -5779,7 +5814,7 @@
                                 <Ellipse Width="9" Height="9" Fill="{Binding GoalPicker.Goal.Color}"
                                          VerticalAlignment="Center" Margin="0,1,9,0"/>
                                 <TextBlock Text="{Binding GoalPicker.HeaderTitle}"
-                                           FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                           FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                             <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
                                     FontFamily="{StaticResource IconFont}" FontSize="11"
@@ -5886,7 +5921,7 @@
                                                     <RowDefinition Height="Auto"/>
                                                 </Grid.RowDefinitions>
                                                 <Border x:Name="pickerNodeTint" Grid.RowSpan="2"
-                                                        CornerRadius="5" Margin="-8,-5"
+                                                        CornerRadius="6" Margin="-8,-5"
                                                         Background="Transparent" IsHitTestVisible="False"/>
                                                 <Grid Grid.Row="0">
                                                     <Grid.ColumnDefinitions>
@@ -5897,7 +5932,7 @@
                                                     <Ellipse x:Name="pkRootDot" Width="6" Height="6" Fill="{Binding Owner.Color}"
                                                              VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"/>
                                                     <TextBlock Grid.Column="1" Text="{Binding DisplayTitle}"
-                                                               FontSize="12" FontWeight="SemiBold"
+                                                               FontSize="12" FontWeight="Bold"
                                                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                                                Foreground="{DynamicResource TextPrimary}"/>
                                                     <TextBlock x:Name="pkTick" Grid.Column="2" Text="&#xE73E;"
@@ -5947,7 +5982,7 @@
                     <!-- 标题 -->
                     <Grid Margin="0,0,0,10">
                         <TextBlock Text="{Binding DeadlinePicker.TargetTitle}"
-                                   FontSize="14.5" FontWeight="SemiBold"
+                                   FontSize="14.5" FontWeight="Bold"
                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,28,0"/>
                         <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
                                 FontFamily="{StaticResource IconFont}" FontSize="10.5"
@@ -5983,7 +6018,7 @@
                                         Padding="7,4" HorizontalAlignment="Left"
                                         Click="DeadlinePrevMonth_Click"/>
                                 <TextBlock Text="{Binding DeadlinePicker.MonthTitle}"
-                                           FontSize="13" FontWeight="SemiBold"
+                                           FontSize="13" FontWeight="Bold"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"
                                            Typography.NumeralAlignment="Tabular"/>
                                 <Button Style="{StaticResource GhostButton}" Content="&#xE76C;"
@@ -6013,7 +6048,7 @@
                                         <Button Style="{StaticResource GhostButton}"
                                                 Padding="0" Height="30" Margin="1"
                                                 Tag="{Binding}" Click="DeadlineDay_Click">
-                                            <Border x:Name="dayCellBg" Width="30" Height="26" CornerRadius="5"
+                                            <Border x:Name="dayCellBg" Width="30" Height="26" CornerRadius="6"
                                                     Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
                                                 <TextBlock x:Name="dayCellText" Text="{Binding DayText}"
                                                            FontSize="12" FontWeight="Medium"
@@ -6029,13 +6064,13 @@
                                             <DataTrigger Binding="{Binding IsToday}" Value="True">
                                                 <Setter TargetName="dayCellBg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                                 <Setter TargetName="dayCellText" Property="Foreground" Value="{DynamicResource Accent}"/>
-                                                <Setter TargetName="dayCellText" Property="FontWeight" Value="SemiBold"/>
+                                                <Setter TargetName="dayCellText" Property="FontWeight" Value="Bold"/>
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                                 <Setter TargetName="dayCellBg" Property="Background" Value="{DynamicResource Accent}"/>
                                                 <Setter TargetName="dayCellBg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                                 <Setter TargetName="dayCellText" Property="Foreground" Value="{DynamicResource OnAccent}"/>
-                                                <Setter TargetName="dayCellText" Property="FontWeight" Value="SemiBold"/>
+                                                <Setter TargetName="dayCellText" Property="FontWeight" Value="Bold"/>
                                             </DataTrigger>
                                         </DataTemplate.Triggers>
                                     </DataTemplate>
@@ -6100,7 +6135,7 @@
         <ControlTemplate x:Key="ImportConfirmBodyTemplate" TargetType="ContentControl">
             <DockPanel>
                     <Grid DockPanel.Dock="Top" Margin="20,16,14,10">
-                        <TextBlock Text="导入数据" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock Text="导入数据" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
                         <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
                                 FontFamily="{StaticResource IconFont}" FontSize="11"
                                 HorizontalAlignment="Right" ToolTip="关闭（Esc）"
@@ -6126,7 +6161,7 @@
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                     <TextBlock Text="&#xE8E5;" FontFamily="{StaticResource IconFont}" FontSize="13"
                                                Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                                    <TextBlock Text="{Binding PendingImportFileName}" FontSize="13.5" FontWeight="SemiBold"
+                                    <TextBlock Text="{Binding PendingImportFileName}" FontSize="13.5" FontWeight="Bold"
                                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <TextBlock Text="{Binding PendingImportSummary}" Style="{StaticResource Caption}"
@@ -6142,7 +6177,7 @@
                                 Padding="14,12"
                                 Visibility="{Binding PendingImportRequiresPassword, Converter={StaticResource BoolToVisible}}">
                             <StackPanel>
-                                <TextBlock Text="解密密码" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <TextBlock Text="解密密码" FontSize="13" FontWeight="Bold" Margin="0,0,0,6"/>
                                 <PasswordBox x:Name="ImportPasswordBox" Style="{StaticResource SubtlePasswordBox}"
                                              Background="{DynamicResource Surface2}" Height="32"
                                              AutomationProperties.Name="解密密码"
@@ -6170,7 +6205,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
-                                        <TextBlock Text="按 ID 合并" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="按 ID 合并" FontSize="13.5" FontWeight="Bold"/>
                                         <TextBlock Text="保留两边独有条目，相同 ID 以导入文件为准；完成记录去重合并"
                                                    Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
@@ -6191,7 +6226,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
-                                        <TextBlock Text="覆盖当前数据" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="覆盖当前数据" FontSize="13.5" FontWeight="Bold"/>
                                         <TextBlock Text="用导入文件完全替换当前日程、目标、标签、预设与完成记录"
                                                    Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
@@ -6212,7 +6247,7 @@
         <ControlTemplate x:Key="ExportDialogBodyTemplate" TargetType="ContentControl">
             <DockPanel>
                 <Grid DockPanel.Dock="Top" Margin="20,16,14,10">
-                    <TextBlock Text="导出全部数据" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="导出全部数据" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
                     <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
                             FontFamily="{StaticResource IconFont}" FontSize="11"
                             HorizontalAlignment="Right" ToolTip="关闭（Esc）"
@@ -6254,7 +6289,7 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="包含云备份相关数据" FontSize="13.5" FontWeight="SemiBold"/>
+                                <TextBlock Text="包含云备份相关数据" FontSize="13.5" FontWeight="Bold"/>
                                 <TextBlock Text="包含 WebDAV / S3 配置、账号与密码/密钥；勾选后必须设置密码并整包加密（AES-256-GCM）"
                                            Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
@@ -6271,7 +6306,7 @@
                             Padding="14,12"
                             Visibility="{Binding ExportIncludeCloudSync, Converter={StaticResource BoolToVisible}}">
                         <StackPanel>
-                            <TextBlock Text="设置导出密码（至少 8 位）" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <TextBlock Text="设置导出密码（至少 8 位）" FontSize="13" FontWeight="Bold" Margin="0,0,0,6"/>
                             <PasswordBox x:Name="ExportPasswordBox" Style="{StaticResource SubtlePasswordBox}"
                                          Background="{DynamicResource Surface2}" Height="32"
                                          AutomationProperties.Name="导出密码"
@@ -6317,7 +6352,7 @@
                        VerticalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality"
                        SnapsToDevicePixels="True"/>
-                <TextBlock Text="日新" FontSize="13" FontWeight="SemiBold" Margin="9,0,0,0"
+                <TextBlock Text="日新" FontSize="13" FontWeight="Bold" Margin="9,0,0,0"
                            VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
             </StackPanel>
 
@@ -6391,6 +6426,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="工作区" Style="{StaticResource Eyebrow}"
+                                   FontWeight="ExtraBold"
                                    Margin="18,0,0,0" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextDisabled}"
                                    Visibility="{Binding IsDockExpanded, Converter={StaticResource BoolToVisible}}"/>
@@ -6427,7 +6463,7 @@
                             </Grid>
                         </Button>
                         <TextBlock Text="{Binding AppVersion}"
-                                   Style="{StaticResource Caption}" Margin="10,0,0,2"
+                                   Style="{StaticResource Caption}" FontWeight="Bold" Margin="10,0,0,2"
                                    Foreground="{DynamicResource TextDisabled}"
                                    Visibility="{Binding IsDockExpanded, Converter={StaticResource BoolToVisible}}"/>
                     </StackPanel>
@@ -6458,7 +6494,7 @@
                                             MinWidth="20" Height="20" Padding="6,0"
                                             VerticalAlignment="Center" Margin="6,0,0,0"
                                             Visibility="Collapsed">
-                                        <TextBlock Text="{Binding BadgeCount}" FontSize="11" FontWeight="SemiBold"
+                                        <TextBlock Text="{Binding BadgeCount}" FontSize="11" FontWeight="Bold"
                                                    Foreground="{DynamicResource OnAccent}"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Typography.NumeralAlignment="Tabular"/>
@@ -6469,7 +6505,7 @@
                                                  Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}">
                                         <Setter TargetName="ico" Property="Foreground" Value="{DynamicResource Accent}"/>
                                         <Setter TargetName="lbl" Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-                                        <Setter TargetName="lbl" Property="FontWeight" Value="SemiBold"/>
+                                        <Setter TargetName="lbl" Property="FontWeight" Value="ExtraBold"/>
                                     </DataTrigger>
                                     <MultiDataTrigger>
                                         <MultiDataTrigger.Conditions>
@@ -6525,17 +6561,17 @@
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Ellipse x:Name="focusBarDot" Width="7" Height="7" Fill="{DynamicResource Accent}"
                                              VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBlock Text="{Binding Focus.ModeLabel}" FontSize="11.5" FontWeight="SemiBold"
+                                    <TextBlock Text="{Binding Focus.ModeLabel}" FontSize="11.5" FontWeight="Bold"
                                                Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"
                                                Margin="0,0,8,0"/>
-                                    <TextBlock Text="{Binding Focus.DisplayTitle}" FontSize="13" FontWeight="SemiBold"
+                                    <TextBlock Text="{Binding Focus.DisplayTitle}" FontSize="13" FontWeight="Bold"
                                                Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"
                                                MaxWidth="360" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
 
                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding Focus.TimeText}" FontSize="15" FontWeight="SemiBold"
+                                <TextBlock Text="{Binding Focus.TimeText}" FontSize="15" FontWeight="Bold"
                                            Foreground="{DynamicResource TextPrimary}"
                                            VerticalAlignment="Center" Margin="0,0,12,0"
                                            Typography.NumeralAlignment="Tabular"/>
@@ -6604,11 +6640,11 @@
 
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:LaneVM}">
-                                    <Border x:Name="lane" Style="{StaticResource LaneBorder}">
+                                    <core:SquircleBorder x:Name="lane" Style="{StaticResource LaneBorder}">
                                         <Grid>
-                                            <Border x:Name="laneDropOverlay" Background="{DynamicResource AccentTint}"
+                                            <core:SquircleBorder x:Name="laneDropOverlay" Background="{DynamicResource AccentTint}"
                                                     BorderBrush="{DynamicResource Accent}" BorderThickness="1"
-                                                    CornerRadius="12" Margin="-10,-10,-10,-6" Opacity="0" IsHitTestVisible="False"/>
+                                                    CornerRadius="22" Margin="-8,-10,-8,-6" Opacity="0" IsHitTestVisible="False"/>
                                             <DockPanel>
                                             <Border DockPanel.Dock="Top" Padding="4,0,4,10" Margin="0,0,0,8">
                                                 <Grid>
@@ -6619,7 +6655,7 @@
                                                     <TextBlock x:Name="laneTitle" Text="{Binding Title}"
                                                                Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
                                                     <Border Grid.Column="1" Background="{DynamicResource Surface3}"
-                                                            CornerRadius="9" Padding="7,1" VerticalAlignment="Center">
+                                                            CornerRadius="10" Padding="7,1" VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding Count}"
                                                                    FontSize="11" FontWeight="Medium"
                                                                    Foreground="{DynamicResource TextTertiary}"
@@ -6635,7 +6671,7 @@
                                                     <ItemsControl.Template>
                                                         <ControlTemplate TargetType="ItemsControl">
                                                             <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto"
-                                                                          HorizontalScrollBarVisibility="Disabled" Padding="0,0,2,0">
+                                                                          HorizontalScrollBarVisibility="Disabled" Padding="4,2,6,4" Margin="-4,-2,-4,0">
                                                                 <ItemsPresenter Margin="0,0,0,8"/>
                                                             </ScrollViewer>
                                                         </ControlTemplate>
@@ -6658,7 +6694,7 @@
                                             </Grid>
                                             </DockPanel>
                                         </Grid>
-                                    </Border>
+                                    </core:SquircleBorder>
 
                                     <DataTemplate.Triggers>
                                         <DataTrigger Binding="{Binding IsToday}" Value="True">
@@ -6691,7 +6727,7 @@
                         </ItemsControl>
 
                         <!-- 目标列：放目标，不是任务；任务拖到目标卡片上就挂过去了 -->
-                        <Border Grid.Column="4" Style="{StaticResource LaneBorder}" Margin="5,0,5,0">
+                        <core:SquircleBorder Grid.Column="4" Style="{StaticResource LaneBorder}" Margin="5,0,5,0">
                             <DockPanel>
                                 <Border DockPanel.Dock="Top" Padding="4,0,4,10" Margin="0,0,0,8">
                                     <Grid>
@@ -6701,7 +6737,7 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="目标" Style="{StaticResource Eyebrow}" VerticalAlignment="Center"/>
                                         <Border Grid.Column="1" Background="{DynamicResource Surface3}"
-                                                CornerRadius="9" Padding="7,1" VerticalAlignment="Center">
+                                                CornerRadius="10" Padding="7,1" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding ActiveGoals.Count}"
                                                        FontSize="11" FontWeight="Medium"
                                                        Foreground="{DynamicResource TextTertiary}"
@@ -6712,16 +6748,16 @@
 
                                 <Grid>
                                     <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                                  HorizontalScrollBarVisibility="Disabled" Padding="0,0,2,0">
+                                                  HorizontalScrollBarVisibility="Disabled" Padding="4,2,6,4" Margin="-4,-2,-4,0">
                                         <ItemsControl x:Name="GoalsHost" ItemsSource="{Binding ActiveGoals}" Margin="0,0,0,2">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type vm:GoalVM}">
-                                                    <Border x:Name="goalCard" Tag="goal" Style="{StaticResource CardBorder}"
+                                                    <core:SquircleBorder x:Name="goalCard" Tag="goal" Style="{StaticResource CardBorder}"
                                                             RenderTransformOrigin="0.5,0.5">
                                                         <Grid>
-                                                            <Border x:Name="goalDropOverlay" Background="{DynamicResource AccentTint}"
+                                                            <core:SquircleBorder x:Name="goalDropOverlay" Background="{DynamicResource AccentTint}"
                                                                     BorderBrush="{DynamicResource Accent}" BorderThickness="1"
-                                                                    CornerRadius="10" Margin="-14,-12" Opacity="0" IsHitTestVisible="False"/>
+                                                                    CornerRadius="14" Margin="-14,-12" Opacity="0" IsHitTestVisible="False"/>
                                                             <StackPanel>
                                                             <Grid>
                                                                 <Grid.ColumnDefinitions>
@@ -6779,7 +6815,7 @@
                                                             </ItemsControl>
                                                             </StackPanel>
                                                         </Grid>
-                                                    </Border>
+                                                    </core:SquircleBorder>
                                                     <DataTemplate.Triggers>
                                                         <DataTrigger Binding="{Binding IsExpanded}" Value="True">
                                                             <Setter TargetName="goalTasks" Property="Visibility" Value="Visible"/>
@@ -6830,7 +6866,7 @@
                                     </StackPanel>
                                 </Grid>
                             </DockPanel>
-                        </Border>
+                        </core:SquircleBorder>
                     </core:PageSurface>
 
                     <!-- 视图：24 小时 × 日期 -->
@@ -6930,16 +6966,16 @@
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5"
                   PreviewMouseWheel="TagDetailScroll_PreviewMouseWheel">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
+                <core:SquircleBorder Background="{DynamicResource Surface4}" CornerRadius="24" IsHitTestVisible="False">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                        <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.24"/>
                     </Border.Effect>
-                </Border>
-                <Border Background="{DynamicResource Surface4}"
+                </core:SquircleBorder>
+                <core:SquircleBorder Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="14" ClipToBounds="True">
+                        CornerRadius="24" ClipToCorner="True">
                     <ContentControl x:Name="TagDetailBodyHost" IsTabStop="False" Template="{x:Null}"/>
-                </Border>
+                </core:SquircleBorder>
             </Grid>
         </Grid>
 
@@ -6951,16 +6987,16 @@
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5"
                   KeyDown="Editor_KeyDown">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
+                <core:SquircleBorder Background="{DynamicResource Surface4}" CornerRadius="24" IsHitTestVisible="False">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                        <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.24"/>
                     </Border.Effect>
-                </Border>
-                <Border Background="{DynamicResource Surface4}"
+                </core:SquircleBorder>
+                <core:SquircleBorder Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="14" ClipToBounds="True">
+                        CornerRadius="24" ClipToCorner="True">
                     <ContentControl x:Name="EditorBodyHost" IsTabStop="False" Template="{x:Null}"/>
-                </Border>
+                </core:SquircleBorder>
             </Grid>
         </Grid>
 
@@ -6971,16 +7007,16 @@
             <Grid x:Name="SettingsDialog" Width="540" MaxHeight="640"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
+                <core:SquircleBorder Background="{DynamicResource Surface4}" CornerRadius="24" IsHitTestVisible="False">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                        <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.24"/>
                     </Border.Effect>
-                </Border>
-                <Border Background="{DynamicResource Surface4}"
+                </core:SquircleBorder>
+                <core:SquircleBorder Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="14" ClipToBounds="True">
+                        CornerRadius="24" ClipToCorner="True">
                     <ContentControl x:Name="SettingsBodyHost" IsTabStop="False" Template="{x:Null}"/>
-                </Border>
+                </core:SquircleBorder>
             </Grid>
         </Grid>
 
@@ -6992,16 +7028,16 @@
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5"
                   KeyDown="PresetManager_KeyDown">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
+                <core:SquircleBorder Background="{DynamicResource Surface4}" CornerRadius="24" IsHitTestVisible="False">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                        <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.24"/>
                     </Border.Effect>
-                </Border>
-                <Border Background="{DynamicResource Surface4}"
+                </core:SquircleBorder>
+                <core:SquircleBorder Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="14" ClipToBounds="True">
+                        CornerRadius="24" ClipToCorner="True">
                     <ContentControl x:Name="PresetManagerBodyHost" IsTabStop="False" Template="{x:Null}"/>
-                </Border>
+                </core:SquircleBorder>
             </Grid>
         </Grid>
 
@@ -7012,16 +7048,16 @@
             <Grid x:Name="GoalTreeEditorDialog" Width="940" Height="630"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border x:Name="GoalTreeEditorShadow" Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
+                <core:SquircleBorder x:Name="GoalTreeEditorShadow" Background="{DynamicResource Surface4}" CornerRadius="24" IsHitTestVisible="False">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                        <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.24"/>
                     </Border.Effect>
-                </Border>
-                <Border x:Name="GoalTreeEditorSurface" Background="{DynamicResource Surface4}"
+                </core:SquircleBorder>
+                <core:SquircleBorder x:Name="GoalTreeEditorSurface" Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="14" ClipToBounds="True">
+                        CornerRadius="24" ClipToCorner="True">
                     <ContentControl x:Name="GoalTreeEditorBodyHost" IsTabStop="False" Template="{x:Null}"/>
-                </Border>
+                </core:SquircleBorder>
             </Grid>
         </Grid>
 
@@ -7032,16 +7068,16 @@
             <Grid x:Name="GoalPickerDialog" Width="780" Height="540"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
+                <core:SquircleBorder Background="{DynamicResource Surface4}" CornerRadius="24" IsHitTestVisible="False">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                        <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.24"/>
                     </Border.Effect>
-                </Border>
-                <Border Background="{DynamicResource Surface4}"
+                </core:SquircleBorder>
+                <core:SquircleBorder Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="14" ClipToBounds="True">
+                        CornerRadius="24" ClipToCorner="True">
                     <ContentControl x:Name="GoalPickerBodyHost" IsTabStop="False" Template="{x:Null}"/>
-                </Border>
+                </core:SquircleBorder>
             </Grid>
         </Grid>
 
@@ -7052,16 +7088,16 @@
             <Grid x:Name="DeadlinePickerDialog" Width="312"
                   VerticalAlignment="Center" HorizontalAlignment="Center"
                   Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Border Background="{DynamicResource Surface4}" CornerRadius="14" IsHitTestVisible="False">
+                <core:SquircleBorder Background="{DynamicResource Surface4}" CornerRadius="24" IsHitTestVisible="False">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.28"/>
+                        <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.24"/>
                     </Border.Effect>
-                </Border>
-                <Border Background="{DynamicResource Surface4}"
+                </core:SquircleBorder>
+                <core:SquircleBorder Background="{DynamicResource Surface4}"
                         BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                        CornerRadius="14" Padding="16,14">
+                        CornerRadius="24" Padding="16,14">
                     <ContentControl x:Name="DeadlinePickerBodyHost" IsTabStop="False" Template="{x:Null}"/>
-                </Border>
+                </core:SquircleBorder>
             </Grid>
         </Grid>
 
@@ -7143,7 +7179,7 @@
                         CornerRadius="14" Padding="18,16">
                     <StackPanel>
                     <Grid Margin="0,0,0,6">
-                        <TextBlock Text="选择专注方式" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock Text="选择专注方式" FontSize="15" FontWeight="Bold"/>
                         <Button Style="{StaticResource GhostButton}" Content="&#xE711;"
                                 FontFamily="{StaticResource IconFont}" FontSize="10.5"
                                 HorizontalAlignment="Right" Padding="6,4"
@@ -7188,7 +7224,7 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Ellipse Width="7" Height="7" Fill="{DynamicResource Accent}"
                          VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <TextBlock Text="{Binding UpdateBannerTitle}" FontSize="12.5" FontWeight="SemiBold"
+                <TextBlock Text="{Binding UpdateBannerTitle}" FontSize="12.5" FontWeight="Bold"
                            Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                 <Button Style="{StaticResource PrimaryButton}"
                         Content="{Binding UpdateActionButtonText}"
@@ -7262,7 +7298,7 @@
                     <DropShadowEffect Color="Black" BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.20"/>
                 </Border.Effect>
                 <StackPanel>
-                    <TextBlock Text="截止日期明细" FontSize="11.5" FontWeight="SemiBold"
+                    <TextBlock Text="截止日期明细" FontSize="11.5" FontWeight="Bold"
                                Foreground="{DynamicResource TextTertiary}" Margin="6,2,6,6"/>
                     <ItemsControl x:Name="TimelineDeadlinePopupList">
                         <ItemsControl.ItemTemplate>
@@ -7275,7 +7311,7 @@
                                             <Border x:Name="itemBd" CornerRadius="6"
                                                     Background="Transparent" Padding="{TemplateBinding Padding}">
                                                 <StackPanel>
-                                                    <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold"
+                                                    <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="Bold"
                                                                Foreground="{DynamicResource TextPrimary}"
                                                                TextTrimming="CharacterEllipsis"/>
                                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextTertiary}"
@@ -7311,13 +7347,13 @@
                     HorizontalAlignment="Center" VerticalAlignment="Center"
                     Background="{DynamicResource Surface4}"
                     BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
-                    CornerRadius="12">
+                    CornerRadius="14">
                 <DockPanel>
                     <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource BorderSubtle}"
                             BorderThickness="0,0,0,1" Padding="20,14">
                         <Grid>
                             <StackPanel>
-                                <TextBlock Text="{Binding IntervalSummary.SummaryTitle}" FontSize="16" FontWeight="SemiBold"
+                                <TextBlock Text="{Binding IntervalSummary.SummaryTitle}" FontSize="16" FontWeight="Bold"
                                            Foreground="{DynamicResource TextPrimary}"/>
                                 <TextBlock Style="{StaticResource Caption}" Margin="0,3,0,0"
                                            Typography.NumeralAlignment="Tabular">
@@ -7446,7 +7482,7 @@
                                                             Click="IntervalSummaryReusePrev_Click"
                                                             AutomationProperties.Name="复用上条日程信息"/>
                                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding SegmentLabel}" FontSize="12.5" FontWeight="SemiBold"
+                                                        <TextBlock Text="{Binding SegmentLabel}" FontSize="12.5" FontWeight="Bold"
                                                                    Foreground="{DynamicResource TextPrimary}"/>
                                                         <TextBlock Text="{Binding TimeRangeLabel}" FontSize="11.5"
                                                                    Foreground="{DynamicResource TextTertiary}"

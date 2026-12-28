@@ -61,6 +61,7 @@ import com.daynew.app.focus.FocusSession
 import com.daynew.app.focus.FocusUiState
 import com.daynew.app.ui.components.parseHexColor
 import com.daynew.app.ui.main.ScheduleCardUi
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.rememberDayNewHaptics
 
@@ -87,7 +88,7 @@ fun FocusScreen(
     var idleFreeTitle by rememberSaveable { mutableStateOf("") }
     var completing by remember { mutableStateOf<FocusSession?>(null) }
     val session = state.session
-    val numbers = TextStyle(fontFeatureSettings = "tnum")
+    val numbers = TextStyle(fontFamily = com.daynew.app.ui.theme.DayNewFontFamily, fontFeatureSettings = "tnum")
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         onRefreshPermissions()
@@ -111,10 +112,10 @@ fun FocusScreen(
         // 1. 主计时英雄卡（全面对齐 PC 端 FocusPageTemplate）
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = DayNewShapes.Card,
             color = palette.surface2,
-            border = BorderStroke(1.dp, palette.borderSubtle),
-            shadowElevation = 0.dp,
+            border = BorderStroke(1.dp, palette.cardBorderSubtle),
+            shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
         ) {
             if (session != null) {
                 var runningFreeTitle by remember(session.id) {
@@ -140,7 +141,7 @@ fun FocusScreen(
                     ) {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(DayNewShapes.Badge)
                                 .background(palette.surface3)
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -156,7 +157,7 @@ fun FocusScreen(
                                 text = state.modeLabel,
                                 color = palette.textSecondary,
                                 fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                         Text(
@@ -185,11 +186,12 @@ fun FocusScreen(
                             },
                             singleLine = true,
                             textStyle = TextStyle(
+                                fontFamily = com.daynew.app.ui.theme.DayNewFontFamily,
                                 color = palette.textPrimary,
                                 fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = palette.surface1,
                                 unfocusedContainerColor = palette.surface1,
@@ -203,7 +205,7 @@ fun FocusScreen(
                             text = session.title,
                             color = palette.textPrimary,
                             fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.ExtraBold,
                             lineHeight = 26.sp,
                         )
                     }
@@ -211,7 +213,7 @@ fun FocusScreen(
                     // 大号等宽数字时钟
                     Text(
                         text = if (state.overtime && state.isCountdown) "+${state.clockText}" else state.clockText,
-                        style = numbers.copy(fontSize = 44.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.3).sp),
+                        style = numbers.copy(fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.0).sp),
                         color = if (state.overtime) palette.warning else palette.textPrimary,
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     )
@@ -306,7 +308,7 @@ fun FocusScreen(
                     if (state.isAutoInterval && !conflictTitle.isNullOrBlank()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             color = palette.warning.copy(alpha = 0.14f),
                             border = BorderStroke(1.dp, palette.warning),
                             shadowElevation = 0.dp,
@@ -321,7 +323,7 @@ fun FocusScreen(
                                     text = "日程冲突：「$conflictTitle」（${state.intervalConflictRange.orEmpty()}）已开始",
                                     color = palette.warning,
                                     fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                 )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -349,7 +351,7 @@ fun FocusScreen(
                     if (session.longFocusAlerted) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             color = palette.warning.copy(alpha = 0.14f),
                             border = BorderStroke(1.dp, palette.warning),
                             shadowElevation = 0.dp,
@@ -364,7 +366,7 @@ fun FocusScreen(
                                     text = "已连续专注超过 5 小时，还在继续专注吗？",
                                     color = palette.warning,
                                     fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FocusGhostButton(
@@ -416,7 +418,7 @@ fun FocusScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(DayNewShapes.Badge)
                                 .background(palette.surface3)
                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                         ) {
@@ -424,7 +426,7 @@ fun FocusScreen(
                                 text = "自由专注 · 正计时",
                                 color = palette.accent,
                                 fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                         Text(
@@ -452,7 +454,12 @@ fun FocusScreen(
                             )
                         },
                         singleLine = true,
-                        textStyle = TextStyle(color = palette.textPrimary, fontSize = 14.sp),
+                        textStyle = TextStyle(
+                            fontFamily = com.daynew.app.ui.theme.DayNewFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textPrimary,
+                            fontSize = 14.sp,
+                        ),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(
                             onDone = {
@@ -462,7 +469,7 @@ fun FocusScreen(
                                 onStartFree(title)
                             },
                         ),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = DayNewShapes.Control,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = palette.surface1,
                             unfocusedContainerColor = palette.surface1,
@@ -479,7 +486,7 @@ fun FocusScreen(
                     ) {
                         Text(
                             text = "00:00",
-                            style = numbers.copy(fontSize = 34.sp, fontWeight = FontWeight.SemiBold),
+                            style = numbers.copy(fontSize = 34.sp, fontWeight = FontWeight.ExtraBold),
                             color = palette.textDisabled,
                         )
                         FocusPrimaryButton(
@@ -500,7 +507,7 @@ fun FocusScreen(
         if (session == null) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                shape = DayNewShapes.Control,
                 color = palette.surface2,
                 border = BorderStroke(1.dp, palette.borderSubtle),
                 shadowElevation = 0.dp,
@@ -518,12 +525,12 @@ fun FocusScreen(
                             text = "自动间歇模式（课程表）",
                             color = palette.textPrimary,
                             fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                         )
                         Text(
                             text = "$intervalWorkMinutes 分专注 / $intervalBreakMinutes 分休息",
                             color = palette.accent,
-                            style = numbers.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                            style = numbers.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                     Text(
@@ -572,7 +579,7 @@ fun FocusScreen(
         // 2. 今日待专注日程（对齐 PC 端左列卡片 + 快选按钮）
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
+            shape = DayNewShapes.Control,
             color = palette.surface2,
             border = BorderStroke(1.dp, palette.borderSubtle),
             shadowElevation = 0.dp,
@@ -590,7 +597,7 @@ fun FocusScreen(
                         text = "今日待专注日程",
                         color = palette.textPrimary,
                         fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "${candidates.size} 项",
@@ -618,7 +625,7 @@ fun FocusScreen(
 
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             color = palette.surface3,
                             border = BorderStroke(1.dp, palette.borderSubtle),
                             shadowElevation = 0.dp,
@@ -652,7 +659,7 @@ fun FocusScreen(
                                                 text = card.dto.title,
                                                 color = palette.textPrimary,
                                                 fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontWeight = FontWeight.Bold,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -735,7 +742,7 @@ fun FocusScreen(
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                shape = DayNewShapes.Control,
                 color = palette.surface2,
                 border = BorderStroke(1.dp, palette.borderSubtle),
                 shadowElevation = 0.dp,
@@ -748,7 +755,7 @@ fun FocusScreen(
                         text = "后台提醒与灵动岛权限",
                         color = palette.textPrimary,
                         fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
                     if (!state.notificationAllowed) {
                         Text(
@@ -825,7 +832,7 @@ fun FocusScreen(
         AlertDialog(
             onDismissRequest = { completing = null },
             containerColor = palette.surface4,
-            shape = RoundedCornerShape(12.dp),
+            shape = DayNewShapes.Card,
             title = { Text("完成这次任务？") },
             text = { Text("将完成「${target.title}」并结束计时。重复任务会推进到下一期；只想结束专注请使用“结束”。") },
             confirmButton = {
@@ -861,14 +868,14 @@ private fun FocusPrimaryButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.defaultMinSize(minHeight = 40.dp),
-        shape = RoundedCornerShape(6.dp),
+        shape = DayNewShapes.Badge,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = palette.accent,
             contentColor = palette.onAccent,
         ),
     ) {
-        Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(fontFeatureSettings = "tnum"))
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, style = TextStyle(fontFeatureSettings = "tnum"))
     }
 }
 
@@ -884,7 +891,7 @@ private fun FocusGhostButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.defaultMinSize(minHeight = 40.dp),
-        shape = RoundedCornerShape(6.dp),
+        shape = DayNewShapes.Badge,
         border = BorderStroke(1.dp, palette.borderSubtle),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         colors = ButtonDefaults.outlinedButtonColors(
@@ -905,7 +912,7 @@ private fun FocusSubtleTextButton(
     TextButton(
         onClick = onClick,
         modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-        shape = RoundedCornerShape(6.dp),
+        shape = DayNewShapes.Badge,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Text(text, color = palette.textSecondary, fontSize = 13.sp)
@@ -924,7 +931,7 @@ private fun FocusQuickChipButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.defaultMinSize(minHeight = 34.dp),
-        shape = RoundedCornerShape(6.dp),
+        shape = DayNewShapes.Badge,
         border = BorderStroke(1.dp, palette.borderSubtle),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
         colors = ButtonDefaults.outlinedButtonColors(
@@ -935,7 +942,7 @@ private fun FocusQuickChipButton(
         Text(
             text = text,
             fontSize = 12.sp,
-            fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (accent) FontWeight.Bold else FontWeight.Medium,
             style = TextStyle(fontFeatureSettings = "tnum"),
         )
     }

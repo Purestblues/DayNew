@@ -2116,7 +2116,7 @@ public partial class MainWindow : Window
         {
             targetW = 940;
             targetH = 630;
-            GoalTreeEditorSurface.CornerRadius = new CornerRadius(14);
+            GoalTreeEditorSurface.CornerRadius = new CornerRadius(24);
             GoalTreeEditorSurface.BorderThickness = new Thickness(1);
         }
 
@@ -2156,7 +2156,7 @@ public partial class MainWindow : Window
             GoalTreeEditorDialog.VerticalAlignment = VerticalAlignment.Center;
             GoalTreeEditorDialog.Margin = new Thickness(0);
             GoalTreeEditorShadow.Visibility = Visibility.Visible;
-            GoalTreeEditorSurface.CornerRadius = new CornerRadius(14);
+            GoalTreeEditorSurface.CornerRadius = new CornerRadius(24);
             GoalTreeEditorSurface.BorderThickness = new Thickness(1);
         }
     }
@@ -4665,14 +4665,15 @@ public partial class MainWindow : Window
         Motion.AnimateScale(_pressedCard, 1.0, Motion.Xs);
         Motion.AnimateOpacity(_pressedCard, 0.3, Motion.Xs);
 
-        var ghost = new Border
+        var ghost = new SquircleBorder
         {
             Width = Math.Max(_pressedCard.ActualWidth, 80),
             Height = Math.Max(_pressedCard.ActualHeight, 34),
             Background = (Brush)FindResource("Surface2"),
             BorderBrush = (Brush)FindResource("Accent"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(14),
+            Elevation = 2,
             Padding = new Thickness(14, 12, 14, 12),
             Opacity = 0,
             RenderTransformOrigin = new Point(0.5, 0.5),
@@ -4685,7 +4686,7 @@ public partial class MainWindow : Window
                 Foreground = (Brush)FindResource("TextPrimary"),
                 FontFamily = (FontFamily)FindResource("AppFont"),
                 FontSize = 13.5,
-                FontWeight = FontWeights.SemiBold,
+                FontWeight = FontWeights.Bold,
                 TextWrapping = TextWrapping.Wrap
             }
         };
@@ -4869,20 +4870,20 @@ public partial class MainWindow : Window
 
         if (_createGhost is null)
         {
-            _createGhost = new Border
+            _createGhost = new SquircleBorder
             {
                 Width = MainViewModel.DayWidth - 10,
                 Background = (Brush)FindResource("AccentTint"),
                 BorderBrush = (Brush)FindResource("Accent"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(7),
+                CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(6, 3, 6, 3),
                 IsHitTestVisible = false,
                 Child = new TextBlock
                 {
                     FontFamily = (FontFamily)FindResource("AppFont"),
                     FontSize = 11.5,
-                    FontWeight = FontWeights.SemiBold,
+                    FontWeight = FontWeights.Bold,
                     Foreground = (Brush)FindResource("Accent")
                 }
             };
@@ -5120,12 +5121,12 @@ public partial class MainWindow : Window
         Motion.AnimateScale(_pressedPresetElement, 1.0, Motion.Xs);
         Motion.AnimateOpacity(_pressedPresetElement, 0.35, Motion.Xs);
 
-        var ghost = new Border
+        var ghost = new SquircleBorder
         {
             Background = (Brush)FindResource("Surface2"),
             BorderBrush = (Brush)FindResource("Accent"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(10),
             Padding = new Thickness(10, 4, 10, 4),
             Opacity = 0,
             RenderTransformOrigin = new Point(0.5, 0.5),
@@ -5138,7 +5139,7 @@ public partial class MainWindow : Window
                 Foreground = (Brush)FindResource("TextPrimary"),
                 FontFamily = (FontFamily)FindResource("AppFont"),
                 FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
+                FontWeight = FontWeights.Bold,
                 TextTrimming = TextTrimming.CharacterEllipsis
             }
         };
@@ -5167,7 +5168,7 @@ public partial class MainWindow : Window
                 _presetGhost.BeginAnimation(Canvas.TopProperty, null);
                 _presetGhost.Width = double.NaN;
                 _presetGhost.Height = double.NaN;
-                _presetGhost.CornerRadius = new CornerRadius(7);
+                _presetGhost.CornerRadius = new CornerRadius(10);
                 _presetGhost.Padding = new Thickness(10, 4, 10, 4);
                 _presetGhost.Background = (Brush)FindResource("Surface2");
                 if (label is not null)
@@ -5188,7 +5189,7 @@ public partial class MainWindow : Window
             _presetGhostInBody = true;
             _presetGhost.Width = MainViewModel.DayWidth - 10;
             _presetGhost.Height = height;
-            _presetGhost.CornerRadius = new CornerRadius(7);
+            _presetGhost.CornerRadius = new CornerRadius(10);
             _presetGhost.Padding = height < 28 ? new Thickness(6, 1, 6, 1) : new Thickness(6, 3, 6, 3);
             _presetGhost.Background = (Brush)FindResource("AccentTint");
         }
@@ -5251,14 +5252,14 @@ public partial class MainWindow : Window
 
         var height = Math.Max(22, MainViewModel.DurationMinutes(_pressedBlock.Task) / 60.0 * _vm.PxPerHourValue);
 
-        var ghost = new Border
+        var ghost = new SquircleBorder
         {
             Width = MainViewModel.DayWidth - 10,
             Height = height,
             Background = (Brush)FindResource("Surface2"),
             BorderBrush = (Brush)FindResource("Accent"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(10),
             Padding = height < 28 ? new Thickness(6, 1, 6, 1) : new Thickness(6, 3, 6, 3),
             Opacity = 0,
             RenderTransformOrigin = new Point(0.5, 0.5),
@@ -5271,7 +5272,7 @@ public partial class MainWindow : Window
                 Foreground = (Brush)FindResource("TextPrimary"),
                 FontFamily = (FontFamily)FindResource("AppFont"),
                 FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
+                FontWeight = FontWeights.Bold,
                 TextTrimming = TextTrimming.CharacterEllipsis
             }
         };
@@ -5384,12 +5385,12 @@ public partial class MainWindow : Window
         _resizeCurrentStartMin = _resizeOrigStartMin;
         _resizeCurrentEndMin = _resizeOrigEndMin;
 
-        _resizePill = new Border
+        _resizePill = new SquircleBorder
         {
             Background = (Brush)FindResource("Surface4"),
             BorderBrush = (Brush)FindResource("Accent"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(10),
             Padding = new Thickness(8, 3, 8, 3),
             Effect = Motion.CreateFloatingShadow(10, 3, 0.2),
             IsHitTestVisible = false,
@@ -5397,7 +5398,7 @@ public partial class MainWindow : Window
             {
                 FontFamily = (FontFamily)FindResource("AppFont"),
                 FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
+                FontWeight = FontWeights.Bold,
                 Foreground = (Brush)FindResource("TextPrimary")
             }
         };

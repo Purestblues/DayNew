@@ -134,6 +134,7 @@ import com.daynew.app.ui.screens.TimelineScreen
 import com.daynew.app.update.UpdateStatus
 import com.daynew.app.update.UpdateUiState
 import com.daynew.app.ui.theme.AppThemePack
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.NordFrostPalette
 import com.daynew.app.ui.theme.NordFrostTheme
@@ -492,7 +493,7 @@ internal fun MainScreenContent(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(DayNewShapes.Control)
                             .nordClickable(pressedScale = 0.985f) {
                                 onSelectPage(AppPage.OVERVIEW)
                                 coroutineScope.launch { drawerState.close() }
@@ -504,7 +505,7 @@ internal fun MainScreenContent(
                             text = "日新",
                             color = palette.textPrimary,
                             fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.ExtraBold,
                         )
                         Text(
                             text = "${today.monthValue}月${today.dayOfMonth}日 $weekdayText",
@@ -798,7 +799,7 @@ internal fun MainScreenContent(
                             Row(
                                 modifier = Modifier
                                     .weight(1f, fill = false)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(DayNewShapes.Control)
                                     .nordClickable(enabled = isChromeShown, pressedScale = 0.98f) {
                                         coroutineScope.launch { drawerState.open() }
                                     }
@@ -827,7 +828,7 @@ internal fun MainScreenContent(
                                         text = pageTitle,
                                         color = palette.textPrimary,
                                         fontSize = 17.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -851,7 +852,7 @@ internal fun MainScreenContent(
                                     text = "日新",
                                     color = palette.textSecondary,
                                     fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(end = 2.dp),
                                 )
                                 val syncRotation = if (uiState.syncStatus.isSyncing) {
@@ -1018,7 +1019,7 @@ internal fun MainScreenContent(
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
                                     )
                                 },
                                 colors = NavigationBarItemDefaults.colors(
@@ -1123,7 +1124,7 @@ internal fun MainScreenContent(
                     .padding(start = 16.dp, end = 16.dp, bottom = bottomBarHeightDp + 12.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = DayNewShapes.Card,
                     color = palette.surface4,
                     shadowElevation = 2.dp,
                     border = BorderStroke(1.dp, palette.borderPopup),
@@ -1164,7 +1165,7 @@ internal fun MainScreenContent(
                                 haptics.confirm()
                                 onInstallUpdate()
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = palette.accent,
@@ -1298,12 +1299,12 @@ internal fun MainScreenContent(
             containerColor = palette.surface4,
             titleContentColor = palette.textPrimary,
             textContentColor = palette.textSecondary,
-            shape = RoundedCornerShape(12.dp),
+            shape = DayNewShapes.Card,
             title = {
                 Text(
                     text = "解锁加密备份包",
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
             },
             text = {
@@ -1350,13 +1351,13 @@ internal fun MainScreenContent(
                         haptics.tap()
                         onUnlockEncryptedImport(unlockPassword)
                     },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = DayNewShapes.Control,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accent,
                         contentColor = palette.onAccent,
                     ),
                 ) {
-                    Text("解锁预览", fontWeight = FontWeight.SemiBold)
+                    Text("解锁预览", fontWeight = FontWeight.Bold)
                 }
             },
         )
@@ -1368,12 +1369,12 @@ internal fun MainScreenContent(
             containerColor = palette.surface4,
             titleContentColor = palette.textPrimary,
             textContentColor = palette.textSecondary,
-            shape = RoundedCornerShape(12.dp),
+            shape = DayNewShapes.Card,
             title = {
                 Text(
                     text = "确认导入数据",
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
             },
             text = {
@@ -1417,7 +1418,7 @@ internal fun MainScreenContent(
                             onConfirmImport(false)
                         },
                     ) {
-                        Text("覆盖", color = palette.danger, fontWeight = FontWeight.SemiBold)
+                        Text("覆盖", color = palette.danger, fontWeight = FontWeight.Bold)
                     }
                 }
             },
@@ -1427,13 +1428,13 @@ internal fun MainScreenContent(
                         haptics.confirm()
                         onConfirmImport(true)
                     },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = DayNewShapes.Control,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accent,
                         contentColor = palette.onAccent,
                     ),
                 ) {
-                    Text("按 ID 合并", fontWeight = FontWeight.SemiBold)
+                    Text("按 ID 合并", fontWeight = FontWeight.Bold)
                 }
             },
         )
@@ -1454,7 +1455,7 @@ private fun DockMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(DayNewShapes.Card)
             .background(if (selected) palette.selectionPill else Color.Transparent)
             .nordClickable(pressedScale = 0.985f) {
                 haptics.tap()
@@ -1475,7 +1476,7 @@ private fun DockMenuRow(
                 text = title,
                 color = if (selected) palette.textPrimary else palette.textSecondary,
                 fontSize = 14.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
             )
             if (subtitle != null) {
                 Text(
@@ -1502,9 +1503,9 @@ private fun ThemePackSwatchCard(
     Surface(
         modifier = modifier
             .defaultMinSize(minHeight = 84.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(DayNewShapes.Control)
             .nordClickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
+        shape = DayNewShapes.Control,
         color = if (selected) palette.accentTint else palette.surface3,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
@@ -1523,7 +1524,7 @@ private fun ThemePackSwatchCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(34.dp)
-                        .clip(RoundedCornerShape(6.dp)),
+                        .clip(DayNewShapes.Badge),
                 ) {
                     ThemePreviewHalf(
                         preview = light,
@@ -1544,7 +1545,7 @@ private fun ThemePackSwatchCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(34.dp)
-                        .clip(RoundedCornerShape(6.dp)),
+                        .clip(DayNewShapes.Badge),
                 )
             }
 
@@ -1558,13 +1559,13 @@ private fun ThemePackSwatchCard(
                         text = pack.displayName,
                         color = palette.textPrimary,
                         fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = DayNewShapes.Badge,
                         color = palette.surface2,
                         border = BorderStroke(0.5.dp, palette.borderSubtle),
                         shadowElevation = 0.dp,
@@ -1718,9 +1719,9 @@ private fun SettingsPage(
             containerColor = palette.surface4,
             titleContentColor = palette.textPrimary,
             textContentColor = palette.textSecondary,
-            shape = RoundedCornerShape(12.dp),
+            shape = DayNewShapes.Card,
             title = {
-                Text("导出全部数据", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("导出全部数据", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1743,7 +1744,7 @@ private fun SettingsPage(
                                 text = "包含云备份相关数据",
                                 color = palette.textPrimary,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                             )
                             Text(
                                 text = "含 WebDAV / S3 账号与密码/密钥；勾选后强制加密",
@@ -1815,13 +1816,13 @@ private fun SettingsPage(
                         val stamp = LocalDate.now()
                         exportDocLauncher.launch("daynew-$stamp.daynew.zip")
                     },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = DayNewShapes.Control,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accent,
                         contentColor = palette.onAccent,
                     ),
                 ) {
-                    Text("选择位置并导出", fontWeight = FontWeight.SemiBold)
+                    Text("选择位置并导出", fontWeight = FontWeight.Bold)
                 }
             },
         )
@@ -1845,10 +1846,10 @@ private fun SettingsPage(
     ) {
         item {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = DayNewShapes.Card,
                 color = palette.surface2,
-                shadowElevation = 0.dp,
-                border = BorderStroke(1.dp, palette.borderSubtle),
+                shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                border = BorderStroke(1.dp, palette.cardBorderSubtle),
             ) {
                 Column(
                     modifier = Modifier
@@ -1862,7 +1863,7 @@ private fun SettingsPage(
                             text = "外观主题",
                             color = palette.textPrimary,
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                         )
                         Text(
                             text = uiState.themePack.modeHint,
@@ -1886,12 +1887,12 @@ private fun SettingsPage(
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
                                     .alpha(if (modeEnabled) 1f else 0.42f)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(DayNewShapes.Control)
                                     .clickable(enabled = modeEnabled) {
                                         haptics.tap()
                                         onSelectThemeMode(modeValue)
                                     },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = DayNewShapes.Control,
                                 color = if (selected) palette.accentTint else palette.surface3,
                                 border = BorderStroke(1.dp, if (selected) palette.accent else palette.borderSubtle),
                                 shadowElevation = 0.dp,
@@ -1905,7 +1906,7 @@ private fun SettingsPage(
                                             else -> palette.textSecondary
                                         },
                                         fontSize = 13.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     )
                                 }
                             }
@@ -1995,10 +1996,10 @@ private fun SettingsPage(
             var workText by remember(uiState.focusIntervalWorkMinutes) { mutableStateOf(uiState.focusIntervalWorkMinutes.toString()) }
             var breakText by remember(uiState.focusIntervalBreakMinutes) { mutableStateOf(uiState.focusIntervalBreakMinutes.toString()) }
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = DayNewShapes.Card,
                 color = palette.surface2,
-                shadowElevation = 0.dp,
-                border = BorderStroke(1.dp, palette.borderSubtle),
+                shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                border = BorderStroke(1.dp, palette.cardBorderSubtle),
             ) {
                 Column(
                     modifier = Modifier
@@ -2010,7 +2011,7 @@ private fun SettingsPage(
                         text = "专注自动间歇节奏",
                         color = palette.textPrimary,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "课程表模式每轮专注与休息时长（1–240 分钟），可跨端导出备份",
@@ -2027,7 +2028,7 @@ private fun SettingsPage(
                             onValueChange = { workText = it.filter(Char::isDigit).take(3) },
                             label = { Text("专注(分)", fontSize = 11.5.sp) },
                             singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             modifier = Modifier.weight(1f),
                         )
                         OutlinedTextField(
@@ -2035,7 +2036,7 @@ private fun SettingsPage(
                             onValueChange = { breakText = it.filter(Char::isDigit).take(3) },
                             label = { Text("休息(分)", fontSize = 11.5.sp) },
                             singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             modifier = Modifier.weight(1f),
                         )
                         Button(
@@ -2047,14 +2048,14 @@ private fun SettingsPage(
                                 onUpdateIntervalMinutes(w, b)
                                 onShowToast("已保存间歇节奏：$w / $b 分钟")
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = palette.accent,
                                 contentColor = palette.onAccent,
                             ),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Text("保存", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("保存", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2067,7 +2068,7 @@ private fun SettingsPage(
                                     onUpdateIntervalMinutes(w, b)
                                     onShowToast("已切换为 $w/$b 分钟")
                                 },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = DayNewShapes.Control,
                                 border = BorderStroke(1.dp, if (selected) palette.accent else palette.borderSubtle),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             ) {
@@ -2085,10 +2086,10 @@ private fun SettingsPage(
 
         item {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = DayNewShapes.Card,
                 color = palette.surface2,
-                shadowElevation = 0.dp,
-                border = BorderStroke(1.dp, palette.borderSubtle),
+                shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                border = BorderStroke(1.dp, palette.cardBorderSubtle),
             ) {
                 Column(
                     modifier = Modifier
@@ -2111,7 +2112,7 @@ private fun SettingsPage(
                                 text = "云端多端同步（WebDAV / S3）",
                                 color = palette.textPrimary,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                             )
                             Text(
                                 text = if (selectedProvider == "s3") {
@@ -2132,7 +2133,7 @@ private fun SettingsPage(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(DayNewShapes.Control)
                             .background(palette.surface3)
                             .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2142,7 +2143,7 @@ private fun SettingsPage(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(DayNewShapes.Control)
                                     .background(if (active) palette.accentTint else Color.Transparent)
                                     .clickable {
                                         selectedProvider = key
@@ -2155,7 +2156,7 @@ private fun SettingsPage(
                                     text = label,
                                     color = if (active) palette.accent else palette.textSecondary,
                                     fontSize = 12.5.sp,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -2283,7 +2284,7 @@ private fun SettingsPage(
                                     onTestWebDav(serverUrl, username, passwordInput)
                                 }
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f),
                         ) {
@@ -2308,7 +2309,7 @@ private fun SettingsPage(
                                     passwordInput = ""
                                 }
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f),
                         ) {
@@ -2317,7 +2318,7 @@ private fun SettingsPage(
                         Button(
                             onClick = onSyncNow,
                             enabled = !syncStatus.isSyncing,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = palette.accent,
@@ -2355,10 +2356,10 @@ private fun SettingsPage(
 
         item {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = DayNewShapes.Card,
                 color = palette.surface2,
-                shadowElevation = 0.dp,
-                border = BorderStroke(1.dp, palette.borderSubtle),
+                shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                border = BorderStroke(1.dp, palette.cardBorderSubtle),
             ) {
                 Column(
                     modifier = Modifier
@@ -2370,7 +2371,7 @@ private fun SettingsPage(
                         text = "节点提醒与系统权限",
                         color = palette.textPrimary,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
                     StatusRow(
                         "通知权限",
@@ -2406,7 +2407,7 @@ private fun SettingsPage(
                                     onClick = {
                                         notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = DayNewShapes.Control,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                     modifier = Modifier.weight(1f),
                                 ) {
@@ -2422,7 +2423,7 @@ private fun SettingsPage(
                                         runCatching { context.startActivity(intent) }
                                         onRefreshPermissions()
                                     },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = DayNewShapes.Control,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                     modifier = Modifier.weight(1f),
                                 ) {
@@ -2443,7 +2444,7 @@ private fun SettingsPage(
                                         }
                                         onRefreshPermissions()
                                     },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = DayNewShapes.Control,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                     modifier = Modifier.weight(1f),
                                 ) {
@@ -2467,7 +2468,7 @@ private fun SettingsPage(
                                     onShowToast("已发送测试提醒通知")
                                 }
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = palette.accent,
@@ -2490,7 +2491,7 @@ private fun SettingsPage(
                                     onShowToast("已预约 10 秒后提醒，请切回桌面或锁屏测试")
                                 }
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f),
                         ) {
@@ -2503,10 +2504,10 @@ private fun SettingsPage(
 
         item {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = DayNewShapes.Card,
                 color = palette.surface2,
-                shadowElevation = 0.dp,
-                border = BorderStroke(1.dp, palette.borderSubtle),
+                shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                border = BorderStroke(1.dp, palette.cardBorderSubtle),
             ) {
                 Column(
                     modifier = Modifier
@@ -2518,7 +2519,7 @@ private fun SettingsPage(
                         text = "本地原子存储与同步契约状态",
                         color = palette.textPrimary,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
                     StatusRow("设备标识", uiState.deviceId)
                     StatusRow("活跃日程", "${uiState.totalScheduleCount} 条")
@@ -2546,7 +2547,7 @@ private fun SettingsPage(
                                 haptics.tap()
                                 showExportDialog = true
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f),
                         ) {
@@ -2564,7 +2565,7 @@ private fun SettingsPage(
                                     )
                                 )
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f),
                         ) {
@@ -2578,10 +2579,10 @@ private fun SettingsPage(
         item {
             var mirrorInput by remember(updateMirrorPrefix) { mutableStateOf(updateMirrorPrefix) }
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = DayNewShapes.Card,
                 color = palette.surface2,
-                shadowElevation = 0.dp,
-                border = BorderStroke(1.dp, palette.borderSubtle),
+                shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                border = BorderStroke(1.dp, palette.cardBorderSubtle),
             ) {
                 Column(
                     modifier = Modifier
@@ -2602,7 +2603,7 @@ private fun SettingsPage(
                                 text = "应用更新",
                                 color = palette.textPrimary,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                             )
                             Text(
                                 text = updateState.statusMessage,
@@ -2683,7 +2684,7 @@ private fun SettingsPage(
                                 haptics.tap()
                                 onSaveUpdateMirror(mirrorInput)
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         ) {
                             Text("保存", fontSize = 12.5.sp)
@@ -2700,7 +2701,7 @@ private fun SettingsPage(
                                 onCheckUpdate()
                             },
                             enabled = !updateState.isBusy,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = DayNewShapes.Control,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f),
                         ) {
@@ -2717,7 +2718,7 @@ private fun SettingsPage(
                                     haptics.confirm()
                                     onInstallUpdate()
                                 },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = DayNewShapes.Control,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = palette.accent,
@@ -2790,10 +2791,10 @@ private fun WorkHoursSettingsCard(
     var editingSlot by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = DayNewShapes.Card,
         color = palette.surface2,
-        shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, palette.borderSubtle),
+        shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+        border = BorderStroke(1.dp, palette.cardBorderSubtle),
     ) {
         Column(
             modifier = Modifier
@@ -2811,7 +2812,7 @@ private fun WorkHoursSettingsCard(
                         text = "时间轴工作时段",
                         color = palette.textPrimary,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "在时间轴背景略突出显示工作/学习时段，支持导出与跨端同步",
@@ -2856,7 +2857,7 @@ private fun WorkHoursSettingsCard(
                                 modifier = Modifier.weight(1f),
                             )
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = DayNewShapes.Control,
                                 color = palette.surface3,
                                 border = BorderStroke(1.dp, palette.borderSubtle),
                                 shadowElevation = 0.dp,
@@ -2878,7 +2879,7 @@ private fun WorkHoursSettingsCard(
                             val fallback = if (startActive) (9 to 0) else (18 to 0)
                             val (initH, initM) = com.daynew.app.ui.components.parseHourMinute(raw, allow2400 = endActive) ?: fallback
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = DayNewShapes.Control,
                                 color = palette.surface3,
                                 border = BorderStroke(1.dp, palette.borderSubtle),
                                 shadowElevation = 0.dp,
@@ -2897,13 +2898,13 @@ private fun WorkHoursSettingsCard(
                                             text = if (startActive) "调整开始时间" else "调整结束时间（可选 24:00）",
                                             color = palette.textPrimary,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Bold,
                                         )
                                         Text(
                                             text = "完成",
                                             color = palette.accent,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Bold,
                                             modifier = Modifier
                                                 .clickable { editingSlot = null }
                                                 .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -2933,7 +2934,7 @@ private fun WorkHoursSettingsCard(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = DayNewShapes.Control,
                         color = palette.surface3,
                         border = BorderStroke(1.dp, palette.borderSubtle),
                         shadowElevation = 0.dp,
@@ -2942,11 +2943,11 @@ private fun WorkHoursSettingsCard(
                             .clickable(onClick = onAdd),
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                            Text(text = "＋ 添加时段", color = palette.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(text = "＋ 添加时段", color = palette.accent, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = DayNewShapes.Control,
                         color = palette.surface3,
                         border = BorderStroke(1.dp, palette.borderSubtle),
                         shadowElevation = 0.dp,

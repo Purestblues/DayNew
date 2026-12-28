@@ -43,6 +43,7 @@ import com.daynew.app.ui.components.DayNewIcons
 import com.daynew.app.ui.components.ScheduleCard
 import com.daynew.app.ui.components.parseHexColor
 import com.daynew.app.ui.main.GoalProgressUi
+import com.daynew.app.ui.theme.DayNewShapes
 import com.daynew.app.ui.theme.LocalNordPalette
 import com.daynew.app.ui.theme.NordMotion
 import com.daynew.app.ui.theme.nordClickable
@@ -71,10 +72,10 @@ fun GoalsScreen(
         if (goalProgressList.isEmpty()) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = DayNewShapes.Card,
                     color = palette.surface2,
-                    shadowElevation = 0.dp,
-                    border = BorderStroke(1.dp, palette.borderSubtle),
+                    shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                    border = BorderStroke(1.dp, palette.cardBorderSubtle),
                 ) {
                     Text(
                         text = "暂无远景目标，可点击右下角「+」创建目标并挂接日程。",
@@ -102,7 +103,7 @@ fun GoalsScreen(
                             placementSpec = tween(180, easing = NordMotion.Standard),
                             fadeOutSpec = tween(140, easing = NordMotion.Leave),
                         )
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(DayNewShapes.Card)
                         .nordClickable(pressedScale = 0.985f) {
                             expandedGoalIds = if (isExpanded) {
                                 expandedGoalIds - item.goal.id
@@ -110,10 +111,10 @@ fun GoalsScreen(
                                 expandedGoalIds + item.goal.id
                             }
                         },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = DayNewShapes.Card,
                     color = palette.surface2,
-                    shadowElevation = 0.dp,
-                    border = BorderStroke(1.dp, palette.borderSubtle),
+                    shadowElevation = if (palette.isDark) 0.dp else 1.5.dp,
+                    border = BorderStroke(1.dp, palette.cardBorderSubtle),
                 ) {
                     Column(
                         modifier = Modifier
@@ -177,7 +178,7 @@ fun GoalsScreen(
                                         text = item.goal.title,
                                         color = if (item.goal.isCompleted) palette.textDisabled else palette.textPrimary,
                                         fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = FontWeight.Bold,
                                         textDecoration = if (item.goal.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -221,14 +222,14 @@ fun GoalsScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
                                 .height(6.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(DayNewShapes.Badge)
                                 .background(palette.surface3),
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(fraction = ratio.coerceIn(0f, 1f))
                                     .height(6.dp)
-                                    .clip(RoundedCornerShape(4.dp))
+                                    .clip(DayNewShapes.Badge)
                                     .background(if (item.goal.isCompleted) palette.textDisabled else color),
                             )
                         }

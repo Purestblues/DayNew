@@ -418,7 +418,7 @@ private fun PaneHeader(
             style = TextStyle(
                 color = colors.textPrimary,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
             ),
         )
         Spacer(modifier = GlanceModifier.width(4.dp))
@@ -435,17 +435,17 @@ private fun PaneHeader(
             Box(
                 modifier = GlanceModifier
                     .background(colors.dangerBg)
-                    .cornerRadius(4.dp)
+                    .cornerRadius(6.dp)
                     .padding(horizontal = 4.dp, vertical = 1.dp),
             ) {
-                Text(
-                    text = "逾$overdueCount",
-                    style = TextStyle(
-                        color = colors.danger,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                )
+                    Text(
+                        text = "逾$overdueCount",
+                        style = TextStyle(
+                            color = colors.danger,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
             }
         }
         Spacer(modifier = GlanceModifier.defaultWeight())
@@ -454,7 +454,7 @@ private fun PaneHeader(
                 modifier = GlanceModifier
                     .size(22.dp)
                     .background(colors.accent)
-                    .cornerRadius(8.dp)
+                    .cornerRadius(10.dp)
                     .clickable(actionStartActivity(quickCreateIntent)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -564,7 +564,7 @@ private fun DeadlineListPane(
                     modifier = GlanceModifier
                         .fillMaxWidth()
                         .background(if (item.isOverdue) colors.dangerBg else colors.surface2)
-                        .cornerRadius(9.dp)
+                        .cornerRadius(10.dp)
                         .clickable(actionStartActivity(targetIntent))
                         .padding(horizontal = 7.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -576,7 +576,7 @@ private fun DeadlineListPane(
                             style = TextStyle(
                                 color = colors.textPrimary,
                                 fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.Bold,
                             ),
                         )
                         Text(
@@ -585,7 +585,7 @@ private fun DeadlineListPane(
                             style = TextStyle(
                                 color = if (item.isOverdue) colors.danger else colors.textSecondary,
                                 fontSize = 9.5.sp,
-                                fontWeight = if (item.isOverdue) FontWeight.Bold else FontWeight.Normal,
+                                fontWeight = if (item.isOverdue) FontWeight.Bold else FontWeight.Medium,
                             ),
                         )
                     }
@@ -625,7 +625,7 @@ private fun TodayWidgetRow(
         modifier = GlanceModifier
             .fillMaxWidth()
             .background(colors.surface2)
-            .cornerRadius(9.dp)
+            .cornerRadius(10.dp)
             .padding(
                 horizontal = if (compact) 6.dp else 8.dp,
                 vertical = if (compact) 5.dp else 7.dp,
@@ -636,7 +636,7 @@ private fun TodayWidgetRow(
             modifier = GlanceModifier
                 .size(if (compact) 18.dp else 20.dp)
                 .background(if (item.isOverdue) colors.dangerBg else colors.surface3)
-                .cornerRadius(9.dp)
+                .cornerRadius(10.dp)
                 .clickable(
                     actionRunCallback<ToggleTaskActionCallback>(
                         actionParametersOf(ToggleTaskActionCallback.KEY_SCHEDULE_ID to item.dto.id),
@@ -665,7 +665,7 @@ private fun TodayWidgetRow(
                 style = TextStyle(
                     color = colors.textPrimary,
                     fontSize = if (compact) 11.5.sp else 12.5.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Bold,
                 ),
             )
             if (item.isOverdue || item.timeLabel != null) {
@@ -675,7 +675,7 @@ private fun TodayWidgetRow(
                     style = TextStyle(
                         color = if (item.isOverdue) colors.danger else colors.textSecondary,
                         fontSize = 9.5.sp,
-                        fontWeight = if (item.isOverdue) FontWeight.Bold else FontWeight.Normal,
+                        fontWeight = if (item.isOverdue) FontWeight.Bold else FontWeight.Medium,
                     ),
                 )
             }
